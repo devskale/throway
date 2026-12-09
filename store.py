@@ -146,7 +146,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.62.0"
+VERSION = "1.63.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -1018,7 +1018,8 @@ _META_MOBILE = ("<meta name=viewport content='width=device-width,initial-scale=1
 # Mobile-first rules live here once: touch-friendly rows (44px tap targets),
 # truncating filenames, thumb boxes, responsive padding.
 _BASE_CSS = (
-    ":root{--bg:#fff;--card:#fafafa;--card2:#f4f4f5;--ink:#111827;--muted:#6b7280;--line:#e5e7eb;--accent:#2563eb}"
+    ":root{--bg:#fff;--card:#fafafa;--card2:#f4f4f5;--ink:#111827;--muted:#6b7280;--line:#e5e7eb;--accent:#2563eb;--danger:#dc2626}"
+    "@media (prefers-color-scheme: dark){:root{--bg:#0b1220;--card:#111a2b;--card2:#0f1626;--ink:#e5e7eb;--muted:#9ca3af;--line:#273449;--accent:#60a5fa;--danger:#f87171}body{color-scheme:dark}}"
     "*{box-sizing:border-box}"
     "body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--ink);line-height:1.55;min-height:100vh;-webkit-text-size-adjust:100%}"
     "main{max-width:720px;margin:0 auto;padding:3rem 1.5rem}"
@@ -2896,7 +2897,8 @@ WHERE TO GET MORE
 {_META_MOBILE}
 <title>throway — releases v{VERSION}</title>
 <style>
-  :root{{--bg:#fff;--card:#fafafa;--ink:#111827;--muted:#6b7280;--line:#e5e7eb;--accent:#2563eb}}
+  :root{{--bg:#fff;--card:#fafafa;--ink:#111827;--muted:#6b7280;--line:#e5e7eb;--accent:#2563eb;--danger:#dc2626}}
+  @media (prefers-color-scheme: dark){{:root{{--bg:#0b1220;--card:#111a2b;--card2:#0f1626;--ink:#e5e7eb;--muted:#9ca3af;--line:#273449;--accent:#60a5fa;--danger:#f87171}}body{{color-scheme:dark}}}}
   *{{box-sizing:border-box}}
   body{{margin:0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--ink);line-height:1.6;min-height:100vh}}
   main{{max-width:820px;margin:0 auto;padding:3rem 1.5rem 5rem}}

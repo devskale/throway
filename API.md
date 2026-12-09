@@ -250,6 +250,11 @@ The browser surfaces now expose what the API could do all along:
   file counter); the editor has *Save* (⌘/Ctrl+S) / *Append to file*, an
   "unsaved changes" status and a leave-guard; 404 pages say "Link expired
   or not found" (the technical hint lives in the collapsed agent block).
+- **Dark mode + QR (1.63.0):** homepage, dir pages, editor, 404 and the
+  releases page follow `prefers-color-scheme: dark` (CSS variables, no
+  hard-coded colors; danger actions red in both modes). The upload result
+  shows a **QR code** of the link next to the share button (qrcodejs from
+  the same CDN as Dropzone — progressive enhancement, no QR without it).
 
 ## Concurrency — ETag / If-Match (since 1.62.0)
 

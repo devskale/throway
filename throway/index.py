@@ -23,6 +23,8 @@ import html as _html
 DROPZONE_VERSION = "5.9.3"
 DROPZONE_CSS = f"https://cdn.jsdelivr.net/npm/dropzone@{DROPZONE_VERSION}/dist/min/dropzone.min.css"
 DROPZONE_JS = f"https://cdn.jsdelivr.net/npm/dropzone@{DROPZONE_VERSION}/dist/min/dropzone.min.js"
+# 1.63.0: QR-Code im Ergebnis (Desktop -> Handy), progressive enhancement wie Dropzone
+QR_JS = "https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"
 
 # same mobile/tint metas as store._META_MOBILE (shared presentation
 # constant; joins the shared-mechanics theme when candidate 4 lands)
@@ -216,6 +218,7 @@ def page(stats):
          "</nav>"
          "<details class='agents'><summary>Agent info — this page is machine-readable</summary><pre>" + _html.escape(stats["agent_description"]) + "</pre></details>"
          f"<script src='{DROPZONE_JS}'></script>"
+         f"<script src='{QR_JS}'></script>"
          f"<script src='{prefix}/assets/{_INDEX_JS_URL}?v={version}' defer></script>"
          "</main></body></html>")
     return h

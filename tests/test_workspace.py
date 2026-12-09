@@ -266,6 +266,33 @@ def test_polish_161(srv):
     assert "<details class=agenthint" in h and "For scripts &amp; AI agents" in h
 
 
+def test_dark_and_qr_163(srv):
+    """1.63.0: Dark Mode per prefers-color-scheme (Variablen statt Hartfarben)
+    und QR im Ergebnis (qrcodejs-CDN, progressive enhancement)."""
+    st, _, css = srv.get("/assets/index.css", headers=NAV)
+    c = css.decode()
+    assert "prefers-color-scheme: dark" in c and "--tab-active:#1b2740" in c and "accent-color:var(--accent)" in c
+    assert "background:var(--okbg)" in c and "#result .acts .btn{" in c and "color:#fff}" in c
+    assert "#result .acts [data-del]{background:var(--bg);color:var(--danger)" in c and "#result .qrrow{" in c
+    assert "#eff6ff" not in c.replace("--okbg:#eff6ff", "")          # Hartfarbe nur noch als Variable
+    st, _, js = srv.get("/assets/index.js", headers=NAV)
+    j = js.decode()
+    assert "new QRCode(" in j and 'class=qr id=qr' in j and j.count('class=qr id=qr') == 1   # genau ein QR-Div
+    assert '<div class=qrrow>\' + share + qr + \'</div>' in j
+    st, _, h = srv.get("/", headers=NAV)
+    assert "qrcodejs@1.0.0/qrcode.min.js" in h.decode()
+    # Kern-Seiten: Basis-CSS traegt Dark + Danger-Variable, keine Hartfarben mehr
+    srv.post("/?dir=1&name=dark-1")
+    body, ctype = multipart([("n.txt", b"x", "text/plain")])
+    srv.post("/d/dark-1", data=body, headers={"Content-Type": ctype})
+    for p in ("/d/dark-1", "/d/dark-1/n.txt?edit=1", "/nope-dark"):
+        st, _, body = srv.get(p, headers=NAV)
+        t = body.decode()
+        assert "prefers-color-scheme: dark" in t and "--danger:#f87171" in t, p
+        assert t.count("#dc2626") == 1 and "--danger:#dc2626" in t and "background:#fff" not in t, p
+    # /releases ist im Test-Fixture nicht renderbar (keine RELEASES.md im App-Copy)
+
+
 def test_homepage_has_no_js_fallback_and_css_rules(srv):
     st, _, body = srv.get("/", headers=NAV)
     h = body.decode()

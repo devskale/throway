@@ -22,9 +22,11 @@ only when semantics change), pushed.
 ## Deploy
 
 ```bash
-rsync -a store.py AGENTS.md API.md README.md lubu:/var/www/store/
+rsync -a store.py AGENTS.md API.md README.md RELEASES.md CODING_RULES.md CONTEXT.md lubu:/var/www/store/
 rsync -a --delete throway lubu:/var/www/store/   # NO trailing slash on throway/
-# AGENTS.md/API.md/README.md: die lubu-Kopien sind Agent-/Leser-Kontext
+# AGENTS.md/API.md/README.md/RELEASES.md/CODING_RULES.md/CONTEXT.md: die lubu-
+# Kopien sind Agent-/Leser-Kontext — AGENTS.md dort verweist auf CODING_RULES
+# und CONTEXT (seit 1.63.0 im Ritual; davor lagen sie Wochen zurueck)
 ```
 
 A trailing slash on the package dir flattens its contents into

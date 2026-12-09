@@ -1,11 +1,31 @@
 # throway — Releases
 
-**Current version:** `1.62.0`
+**Current version:** `1.63.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.63.0 — 2026-12-09 — Dark Mode + QR-Code; Deploy-Ritual synchronisiert die Doku
+
+- **Dark Mode** (`prefers-color-scheme: dark`) auf Homepage, Dir-Seite,
+  Editor, 404 und Releases: Hartfarben durch Variablen ersetzt
+  (`--danger`, `--tab-active`, `--okbg/--okline`; 10× `background:#fff`
+  und 4× `#dc2626` in dirs.py/index.css), dunkles `color-scheme` für
+  native Controls, Checkboxen per `accent-color` sichtbar. Bewiesen per
+  CDP-Media-Emulation (Screenshots Dark/Light, computed styles).
+- **QR-Code** im Upload-Ergebnis (Desktop → Handy): qrcodejs vom selben
+  CDN wie Dropzone, progressive enhancement; QR rechts, Share-Button links
+  in einer Zeile.
+- **Gefunden beim Review:** die Anker-Buttons „open"/„edit" im Ergebnis
+  waren unsichtbar (`#result a{color:var(--accent)}` schlug `.btn`) — jetzt
+  weiß; „delete" dort jetzt als Danger. Das QR-Div war doppelt im DOM.
+- **Deploy-Ritual:** `RELEASES.md`, `CODING_RULES.md`, `CONTEXT.md` jetzt
+  im rsync (die lubu-`AGENTS.md` verweist auf beide; vorher Wochen alt).
+- Housekeeping lubu: stale `.git` (1.15.0, 1,3 MB) + 23 `store.py.bak-*`
+  (1,6 MB) aus `/var/www/store` entfernt.
+- Tests: `test_dark_and_qr_163` (+1). Suite 285. Regression-Flows 34/34.
 
 ## 1.62.0 — 2026-12-09 — Agent-Härte: ETag/If-Match, Account-Token für Scripts, `/api` geschichtet
 

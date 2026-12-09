@@ -124,12 +124,20 @@
     if (!d.dir && !d.bundle && d.editable) acts += '<a class=btn href="' + esc(d.url) + '?edit=1" target=_blank>edit</a>';
     acts += '<button class=btn data-del>delete</button>';
     html += '<div class=acts>' + acts + '</div>';
-    /* native share sheet on smartphones (WhatsApp, mail, …) when available */
-    if (navigator.share) {
-      html += '<div class=sharerow><button class=btn data-share>\u21d7 share link</button></div>';
-    }
+    /* 1.63.0: QR der URL — Desktop-Nutzer scannen sich den Link aufs Handy.
+       Kommt aus dem qrcodejs-CDN (progressive enhancement: fehlt das Skript,
+       gibt es einfach keinen QR). */
+    var qr = (window.QRCode && !d.bundle) ? '<div class=qr id=qr title="scan to open on your phone"></div>' : '';
+    /* QR + native share sheet (smartphones) in einer Zeile unter den Aktionen */
+    var share = navigator.share ? '<button class=btn data-share>\u21d7 share link</button>' : '';
+    if (qr || share) html += '<div class=qrrow>' + share + qr + '</div>';
     resultEl.innerHTML = html;
     resultEl.style.display = 'block';
+    var qrel = document.getElementById('qr');
+    if (qrel && window.QRCode) {
+      try { new QRCode(qrel, { text: d.url, width: 148, height: 148, correctLevel: QRCode.CorrectLevel.M }); }
+      catch (e) { qrel.remove(); }
+    }
     copyBtns(resultEl);
     var del = resultEl.querySelector('[data-del]');
     if (del) del.addEventListener('click', function () {
