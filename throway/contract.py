@@ -60,6 +60,7 @@ _ERRORS = (
     {"code": "forbidden", "http": 403, "meaning": "action not allowed on this object", "retry": "do not retry"},
     {"code": "not_found", "http": 404, "meaning": "id/name unknown, expired or deleted", "retry": "do not retry with the same id"},
     {"code": "missing_length", "http": 411, "meaning": "no Content-Length on a bodied request", "retry": "send Content-Length, then retry"},
+    {"code": "precondition_failed", "http": 412, "meaning": "If-Match did not match — the file changed since you read it (ETag)", "retry": "GET again (ETag header), merge, retry with the new If-Match"},
     {"code": "too_large", "http": 413, "meaning": "file > {MAX_FILE_MB}MB (pics: {PICS_MAX_FILE_MB}MB)", "retry": "do not retry unchanged"},
     {"code": "rate_limited", "http": 429, "meaning": "too many requests ({RATE_LIMIT}/min/IP)", "retry": "WAIT: `Retry-After` header (seconds) + `retry_after` field; then retry unchanged"},
     {"code": "pool_full", "http": 507, "meaning": "pics pool exhausted", "retry": "WAIT: `Retry-After` ({PICS_RETRY_AFTER}s); admin must delete or wait for expiry"},

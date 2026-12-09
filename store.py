@@ -81,9 +81,30 @@ PREFIX = os.environ.get("THROWAWAY_PREFIX", "/throway").rstrip("/")
 # ist (429/507).
 _ERR_CODES = {400: "bad_request", 401: "write_denied", 403: "forbidden",
               404: "not_found", 405: "method_not_allowed",
-              411: "length_required", 413: "too_large",
+              411: "length_required", 412: "precondition_failed", 413: "too_large",
               429: "rate_limited", 500: "server_error",
               507: "pool_full"}
+
+def _etag_of(fp):
+    """1.62.0: starker ETag (sha256 der Bytes, 20 hex) — If-Match auf
+    PUT/PATCH (412 statt stillem Ueberschreiben), If-None-Match -> 304."""
+    h = hashlib.sha256()
+    with open(fp, "rb") as f:
+        while chunk := f.read(1 << 16):
+            h.update(chunk)
+    return '"' + h.hexdigest()[:20] + '"'
+
+
+def _etag_match(client, etag):
+    """If-Match/If-None-Match-Wert (evtl. W/, mehrere, *) gegen einen ETag."""
+    c = re.sub(r"^W/", "", client.strip()).strip()
+    if c == "*":
+        return True
+    for part in c.split(","):
+        if part.strip().strip('"') == etag.strip('"'):
+            return True
+    return False
+
 
 def _default_hint(code):
     """1.59.0 (affordances): fail-loud — jede Fehlerart nennt ihren
@@ -96,6 +117,9 @@ def _default_hint(code):
         return ("tokens are shown exactly once at creation (dir write_token) or are "
                 "the server-side retain token; reads stay open — see "
                 f"{PUBLIC_BASE}/help/dirs and /help/retention")
+    if code == 412:
+        return (f"the object changed since you read it — GET it again (ETag header), merge, "
+                f"retry with If-Match: <the new ETag>; see {PUBLIC_BASE}/help/edit")
     if code == 413:
         return f"per-file limit — current limits: {PUBLIC_BASE}/help/limits"
     if code == 507:
@@ -122,7 +146,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.61.0"
+VERSION = "1.62.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -803,7 +827,16 @@ itself is editable:false; only its text/* or application/json files are.
 IMPORTANT: editable is a CONTENT question (is the payload text?), not a
 permission. A dir with editable:false may well be writable — check the
 "writable" boolean (permission: are writes accepted without a token?).
-See /help/dirs for the full editable-vs-writable distinction.""",
+See /help/dirs for the full editable-vs-writable distinction.
+
+CONCURRENCY (since 1.62.0) — no silent overwrites:
+   Every file GET/HEAD carries a strong ETag (sha256 of the bytes).
+   PUT/PATCH with  If-Match: "<etag>"  writes only if the file still has that
+   ETag; otherwise 412 precondition_failed with the current ETag in the body
+   (current_etag) -> GET again, merge, retry with the new If-Match. Without
+   If-Match the old last-write-wins behaviour applies (compatible).
+   If-None-Match on GET -> 304 Not Modified. The browser editor (?edit=1)
+   sends If-Match and tells you on 412 that someone else changed the file.""",
     },
     "delete": {
         "title": "Delete",
@@ -888,7 +921,12 @@ HELP["account"] = {
    WHAT IT UNLOCKS
    - &ttl= on upload: files AND dirs up to {TTL_MAX_D} days (anonymous: {TTL_HOURS}h / 7d).
    - PUT /<id>?ttl=<h|d> (empty body) extends an existing file later.
-   Anonymous beyond the cap -> 403 forbidden with a hint — never a silent clamp.""",
+   Anonymous beyond the cap -> 403 forbidden with a hint — never a silent clamp.
+   SCRIPTS (since 1.62.0): the login/verify/reset JSON includes "token" —
+   send it as X-Throway-Session: <token> or Authorization: Bearer <token>;
+   no cookie jar needed. A session token in the Bearer header is never
+   mistaken for the retain token (a Bearer retain token keeps its meaning;
+   ?retain=1 with a session token stays 401).""",
 }
 HELP.update(dirs.HELP_TOPICS)
 
@@ -1088,8 +1126,14 @@ class _RequestKit:
     def send(self, code, body=b"", ctype="text/plain", extra=None):
         return self._h._send(code, body, ctype, extra)
 
-    def err(self, code, msg, retry_after=None, hint=None):
-        return self._h._err(code, msg, retry_after=retry_after, hint=hint)
+    def err(self, code, msg, retry_after=None, hint=None, fields=None):
+        return self._h._err(code, msg, retry_after=retry_after, hint=hint, fields=fields)
+
+    def if_match_ok(self, fp):
+        return self._h._if_match_ok(fp)
+
+    def etag_of(self, fp):
+        return _etag_of(fp)
 
     def gone(self, msg="expired"):
         return self._h._gone(msg)
@@ -1204,7 +1248,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def _session_user(self):
         """Norm der aktiven registrierten Session oder None. Cookie-Wert
-        wird nur als SHA-256 gegen den Store geprüft (never stored raw)."""
+        wird nur als SHA-256 gegen den Store geprüft (never stored raw).
+        1.62.0: Scripts ohne Cookie-Jar schicken das Session-Token als
+        X-Throway-Session oder Authorization: Bearer (Login-JSON: token)."""
+        a = (self.headers.get("Authorization") or "")
+        tok = a[7:].strip() if a.lower().startswith("bearer ") else ""
+        if not tok:
+            tok = (self.headers.get("X-Throway-Session") or "").strip()
+        if tok:
+            return authreg.session_norm(tok)
         c = (self.headers.get("Cookie") or "")
         for part in c.split(";"):
             k, _, v = part.strip().partition("=")
@@ -1238,6 +1290,12 @@ class Handler(BaseHTTPRequestHandler):
 
     # ── auth-Routen (Blueprint-Endpunkt-Vertrag, LOGIN-FLOW.md) ─────
     AUTH_REGISTERED_OK = {"ok": True, "message": "If this address is eligible, a mail is on its way."}
+
+    @staticmethod
+    def _token_fields(tok):
+        """1.62.0: das Session-Token fuer Scripts (Cookie bleibt HttpOnly)."""
+        return {"token": tok,
+                "auth": "send as X-Throway-Session: <token> or Authorization: Bearer <token>"}
 
     def _auth_json(self, code, obj, extra=None):
         if code >= 400 and "code" not in obj:      # 1.53.4: stabiler code auf JEDEM fehler
@@ -1297,7 +1355,7 @@ class Handler(BaseHTTPRequestHandler):
             if r:
                 authreg.maybe_send_welcome(r["email"], r["was_pending"])
                 tok = authreg.issue_session(r["user"])
-                return self._auth_json(200, {"ok": True, "user": r["user"]},
+                return self._auth_json(200, {"ok": True, "user": r["user"], **self._token_fields(tok)},
                                         extra=self._session_cookie_headers(tok))
             return self._auth_json(400, {"error": "link invalid or expired — request a new one"})
         elif path == "/api/auth/resend":
@@ -1309,7 +1367,7 @@ class Handler(BaseHTTPRequestHandler):
             if r.get("status") == "ok":
                 authreg.revoke_sessions(r["user"])   # OWASP: identity change
                 tok = authreg.issue_session(r["user"])
-                return self._auth_json(200, {"ok": True, "user": r["user"]},
+                return self._auth_json(200, {"ok": True, "user": r["user"], **self._token_fields(tok)},
                                         extra=self._session_cookie_headers(tok))
             if r.get("status") == "weak-passphrase":
                 return self._auth_json(400, {"error": "passphrase needs at least 8 characters"})
@@ -1319,7 +1377,7 @@ class Handler(BaseHTTPRequestHandler):
             if not norm:
                 return self._auth_json(401, {"error": "invalid credentials"})
             tok = authreg.issue_session(norm)
-            return self._auth_json(200, {"ok": True, "user": norm},
+            return self._auth_json(200, {"ok": True, "user": norm, **self._token_fields(tok)},
                                     extra=self._session_cookie_headers(tok))
         elif path == "/api/auth/logout":
             c = (self.headers.get("Cookie") or "")
@@ -1366,7 +1424,7 @@ class Handler(BaseHTTPRequestHandler):
             k = self._kit_obj = _RequestKit(self)
         return k
 
-    def _err(self, code, msg, retry_after=None, hint=None):
+    def _err(self, code, msg, retry_after=None, hint=None, fields=None):
         """Structured error (1.41.2 / P1): code + message, plus a
         Retry-After header/body field where waiting is the right move.
         hint (1.57.0): fail-loud error bodies — ein kurzer, maschinen-
@@ -1381,12 +1439,31 @@ class Handler(BaseHTTPRequestHandler):
             hint = _default_hint(code)     # 1.59.0: jede Fehlerart nennt ihren naechsten Schritt
         if hint:
             payload["hint"] = hint
+        if fields:
+            payload.update(fields)
         if code == 404 and self._browser_nav():
             return self._send(404, _html_404(msg, hint), "text/html")
         # 1.59.0: Fehler zeigen auf ihr Topic (errors), /api als describedby
         extra.setdefault("Link", f'<{PUBLIC_BASE}/help/errors>; rel="help", '
                                  f'<{PUBLIC_BASE}/api>; rel="describedby"')
         return self._send(code, json.dumps(payload), "application/json", extra)
+
+    def _if_match_ok(self, fp):
+        """1.62.0: If-Match auf PUT/PATCH — kein stilles Ueberschreiben mehr.
+        Header fehlt: altes Verhalten (last write wins, kompatibel). Passt
+        er nicht: 412 mit dem aktuellen ETag (current_etag), damit der
+        Caller neu liest, merged und mit dem neuen ETag wiederholt."""
+        im = (self.headers.get("If-Match") or "").strip()
+        if not im or im == "*":
+            return True
+        cur = _etag_of(fp)
+        if _etag_match(im, cur):
+            return True
+        self._err(412, "precondition failed: the file changed since you read it",
+                  hint="GET the file again (ETag header), merge your changes, retry with "
+                       "If-Match: <the new ETag> — see /help/edit",
+                  fields={"current_etag": cur})
+        return False
 
     def _browser_nav(self):
         """1.60.0: eine Browser-NAVIGATION (Accept enthaelt text/html, kein
@@ -1545,6 +1622,18 @@ class Handler(BaseHTTPRequestHandler):
         size = os.path.getsize(fp)
         is_inline = any(ctype.startswith(p) for p in INLINE_TYPES)
         hint = {'Link': f'<{PUBLIC_BASE}/api>; rel="help"'} if self._is_agent() else None
+        # 1.62.0: starker ETag + If-None-Match -> 304 (Bedingungale GETs)
+        etag = _etag_of(fp)
+        inm = (self.headers.get("If-None-Match") or "").strip()
+        if inm and _etag_match(inm, etag):
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            for k, v in (hint or {}).items():
+                self.send_header(k, v)
+            if cache:
+                self.send_header("Cache-Control", cache)
+            self.end_headers()
+            return
         # Social-card crawlers (Twitterbot & co.) get the page bytes PLUS
         # og:/twitter: meta injected — real browsers/agents stay untouched.
         # ?raw=1 is the byte-exact escape: no injection either.
@@ -1560,6 +1649,7 @@ class Handler(BaseHTTPRequestHandler):
             fname = _safe_name(orig) or fid
             self.send_header("Content-Disposition",
                              f'attachment; filename="{fname}"')
+            self.send_header("ETag", etag)
             for k, v in (hint or {}).items():
                 self.send_header(k, v)
             if cache:
@@ -1573,6 +1663,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", ct)
             self.send_header("Content-Length", str(size))
             self.send_header("Content-Disposition", "inline")
+            self.send_header("ETag", etag)
             for k, v in (hint or {}).items():
                 self.send_header(k, v)
             if cache:
@@ -1924,7 +2015,7 @@ class Handler(BaseHTTPRequestHandler):
                     content = _f.read()
                 return dirs.editor_page(self._kit(), title=orig or fid, content=content,
                                         put_url=url, patch_url=url, back_url=url,
-                                        raw_url=url)
+                                        raw_url=url, etag=_etag_of(fp))
             return self._not_text_page(orig or fid, f"{PREFIX}/")
         if self._maybe_serve_markdown(fp, ctype, orig, fid):
             return
@@ -2609,12 +2700,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._err(411, "length required")
         if len(data) > MAX_FILE:
             return self._err(413, f"too large (max {MAX_FILE // (1024 * 1024)}MB)")
+        if not self._if_match_ok(fp):      # 1.62.0: kein stilles Ueberschreiben
+            return
         with open(fp, "wb") as f:
             f.write(data)
         if retain.valid(retain.token_from(self)):
             self._retain_meta(fid)     # token write implies retention
         evict(THROW_POOL_SIZE)
-        self._send(200, self._text_result(fid), "application/json")
+        self._send(200, self._text_result(fid), "application/json",
+                   {"ETag": _etag_of(fp), "Link": f'<{PUBLIC_BASE}/help/edit>; rel="help"'})
 
     def do_PATCH(self):
         """Append text to existing content."""
@@ -2652,12 +2746,15 @@ class Handler(BaseHTTPRequestHandler):
         cur = os.path.getsize(fp)
         if cur + len(data) > MAX_FILE:
             return self._err(413, f"too large (max {MAX_FILE // (1024 * 1024)}MB)")
+        if not self._if_match_ok(fp):      # 1.62.0: kein stilles Ueberschreiben
+            return
         with open(fp, "ab") as f:
             f.write(data)
         if retain.valid(retain.token_from(self)):
             self._retain_meta(fid)     # token write implies retention
         evict(THROW_POOL_SIZE)
-        self._send(200, self._text_result(fid), "application/json")
+        self._send(200, self._text_result(fid), "application/json",
+                   {"ETag": _etag_of(fp), "Link": f'<{PUBLIC_BASE}/help/edit>; rel="help"'})
 
     def _home_help(self):
         """GET / (agent curl). A structured --help style summary: a compact
@@ -2872,7 +2969,7 @@ function copyDesc() {{
                     "method": "POST",
                     "url": PUBLIC_BASE + "/?name=<filename>[&ttl=<h|d>][&share=<name>][&once=1]",
                     "body": "raw file bytes (or multipart/form-data with a file part)",
-                    "note": "default lifetime is 4h; optional &ttl=<h|d> extends a single file — anonymous ttl= is capped at {TTL_HOURS}h (403 beyond; a free registered session unlocks up to {TTL_MAX_D} days: POST /api/auth/register, see /help/account); optional &share=<name> stores it under a chosen memorable name (create-or-get, 5-32 chars [a-z0-9-], >=1 letter, not reserved) at /d/<name> with sliding lifetime (default 7d; anonymous ttl= capped at 7d, registered up to {TTL_MAX_D}d); optional &once=1 = burn-after-reading (single files only, not with &share=): the file auto-deletes after the first download; with a retain token (Authorization: Bearer <token> or ?token=, see /help/retention) the upload NEVER expires and is exempt from pool eviction", 
+                    "note": "POST a file (raw body or multipart), get a URL. &ttl= extends — anonymous capped at {TTL_HOURS}h (403 beyond; a free registered session unlocks {TTL_MAX_D} days: POST /api/auth/register, /help/account). &share=<name> = memorable URL; &once=1 = burn-after-reading; retain token = never expires. Edits: ETag + If-Match (/help/edit). Details: /help/files", 
                     "response": {"id": "str", "url": "str", "size": "int", "name": "str", "content_type": "str", "editable": "bool (content: text payload, PUT/PATCH work)", "writable": "bool (permission: writes accepted without token)", "tags?": ["str"], "persistence": {"type": "single|dir|bundle", "expires_at": "str|null", "extendable_by": "none|activity", "max_age": "int|null", "retention?": "indefinite"}, "expires_in": "int|null", "expires_at": "str|null"},
                 },
                 "upload_bundle": {
@@ -2887,7 +2984,7 @@ function copyDesc() {{
                 "browse_files": {"method": "GET", "url": PUBLIC_BASE + "/browse?tag=<t>[&q=<substr>][&sort=created|name|size|expires][&order=asc|desc]", "note": "JSON listing of live single files for agents (HTML page for browsers). Filter by one or more &tag= values (AND), by name/tag substring &q=; sort with &sort= (default created) and &order= (default desc). Each entry: id, url, name, content_type, size, tags, created_at, expires_at."},
                 "tag_file": {"method": "POST", "url": PUBLIC_BASE + "/<id>?tag=<t>[&tag=<t2>][&untag=<t3>]", "note": "update tags on an existing single file without touching its content or expiry. Tags: lowercase [a-z0-9-], 1-24 chars, max 5 per file."},
                 "download_bundle_file": {"method": "GET", "url": PUBLIC_BASE + "/<id>/<filename>", "note": "serve a single file from a bundle; append &thumb=1 for a small cached WebP preview (raster images only; falls back to the original bytes)"},
-                "create_dir": {"method": "POST", "url": PUBLIC_BASE + "/?dir=1[&name=<name>][&listed=1][&tag=<tag>][&ttl=<h|d>][&write=1|<token>]", "note": "create a dir: unnamed (opaque hex id) or named (create-or-get, 5-32 chars [a-z0-9-], >=1 letter, not reserved); listed=1 to appear in GET /d; tags up to 5; ttl = sliding lifetime, default {DIR_DEFAULT_D}d — anonymous capped at 7d, registered sessions up to {TTL_MAX_D} days (see /help/account); each add/edit/delete slides expires_at forward (capped 30d). Flags honored only on first creation. Optional &write=1 protects writes: the response contains write_token (shown once); writes then need it as the X-Throway-Write header or ?write=<token> (401 otherwise); reads/history/zip stay open; &show=1 (retain token) creates a SHOW-DIR: indefinite AND publicly writable — everyone with the URL may add/edit/delete files, whole-dir delete stays token-gated; flags (incl. show=1) honored only on first creation — flip an existing dir via POST /d/<key>?show=1. Multipart file parts on the create call become the dir's initial files; POSTing parts to an EXISTING named dir ADDS them like POST /d/<key> (retry-safe, write gates apply) — P5 bridge. ?json=1 / ?html=1 force the listing representation (P6)", "response": {"id": "str", "url": "str", "dir": True, "editable": False, "writable": "bool (permission: true = open dir, writes without token; false = write/retain token needed — NEVER read-only)", "persistence": {"type": "dir", "expires_at": "str", "extendable_by": "activity", "max_age": "int"}, "files": [{"name": "str", "url": "str", "size": "int", "content_type": "str", "editable": "bool"}], "expires_at": "str", "max_age": "int", "name": "str?", "listed": "bool?", "open?": "bool (show-dir)", "tags": ["str"]}},
+                "create_dir": {"method": "POST", "url": PUBLIC_BASE + "/?dir=1[&name=<name>][&listed=1][&tag=<tag>][&ttl=<h|d>][&write=1|<token>]", "note": "create a dir — unnamed (hex id) or named (create-or-get, 5-32 chars [a-z0-9-]); flags (listed, tag, ttl, write, show) apply on first creation only; multipart parts become the initial files; ttl default {DIR_DEFAULT_D}d (anonymous capped at 7d, registered up to {TTL_MAX_D} days, see /help/account). &write=1 returns write_token once (writes need X-Throway-Write); &show=1 (retain token) = public show-dir. Add later: POST /d/<key>[?create=1]; edits carry ETags (If-Match). Details: /help/dirs", "response": {"id": "str", "url": "str", "dir": True, "editable": False, "writable": "bool (permission: true = open dir, writes without token; false = write/retain token needed — NEVER read-only)", "persistence": {"type": "dir", "expires_at": "str", "extendable_by": "activity", "max_age": "int"}, "files": [{"name": "str", "url": "str", "size": "int", "content_type": "str", "editable": "bool"}], "expires_at": "str", "max_age": "int", "name": "str?", "listed": "bool?", "open?": "bool (show-dir)", "tags": ["str"]}},
                 "add_to_dir": {"method": "POST", "url": PUBLIC_BASE + "/d/<key>", "body": "multipart/form-data file parts, or a raw body (filename from ?name=, default: the dir name)", "note": "add files to a dir; slides expires_at forward by ttl; 401 without the X-Throway-Write token when the dir is write-protected; 404 + hint when the dir does not exist — ?create=1 creates a missing named dir and adds the parts in one call; raw-body content type comes from the request or is guessed from the filename (1.58.1)"},
                 "get_dir": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>", "note": "JSON listing for agents, HTML page for browsers"},
                 "get_dir_file": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>/<file>", "note": "fetch one file from a dir; append &thumb=1 for a small cached WebP preview (raster images only; falls back to the original bytes)"},
@@ -2909,11 +3006,40 @@ function copyDesc() {{
                 "help": {"method": "GET", "url": PUBLIC_BASE + "/help", "note": "modular help index (JSON for agents, HTML for browsers); each topic fetched separately at /help/<topic> so agents gather only what they need"},
                 "releases": {"method": "GET", "url": PUBLIC_BASE + "/releases", "note": "release notes; raw markdown for agents, rendered HTML for browsers"},
                 "auth_register": {"method": "POST", "url": PUBLIC_BASE + "/api/auth/register", "body": "JSON: email, passphrase (>= 8 chars)", "note": "free email account — unlocks lifetimes up to 14d for files and dirs (and PUT /<id>?ttl= extension); a verify link is mailed (30 min). Same prefix: POST /api/auth/verify (token), /api/auth/resend (email), /api/auth/reset-request (email), /api/auth/reset (token, passphrase). Anonymous ttl= beyond the cap -> 403 with hint. See /help/account."},
-                "auth_login": {"method": "POST", "url": PUBLIC_BASE + "/api/auth/login", "body": "JSON: email, passphrase", "note": "sets an HttpOnly session cookie (agents keep the Set-Cookie); 401 on bad credentials; POST /api/auth/logout ends the session"},
+                "auth_login": {"method": "POST", "url": PUBLIC_BASE + "/api/auth/login", "body": "JSON: email, passphrase", "note": "returns the session token (JSON token) — scripts send it as X-Throway-Session or Authorization: Bearer; browsers get an HttpOnly cookie; 401 on bad credentials; POST /api/auth/logout ends the session"},
                 "auth_whoami": {"method": "GET", "url": PUBLIC_BASE + "/api/auth/whoami", "note": "current session as JSON with a user key (email or null); GET /api/auth/config has the registration mode (open, invite or closed) and ttl_max_registered"},
             },
         }
         spec["endpoints"].update(pics.api_endpoints(PUBLIC_BASE))
+        # 1.62.0 (A6, progressive discovery): jede Route traegt ihren
+        # Namespace (ns) und einen Help-Pointer; ?ns=core|pics|account|meta
+        # schichtet die Liste (Default weiter: alle — kompatibel).
+        _HELP_BY = {"upload": "files", "upload_bundle": "bundles", "download": "view",
+                    "import_url": "files", "browse_files": "files", "tag_file": "files",
+                    "download_bundle_file": "view", "create_dir": "dirs", "add_to_dir": "dirs",
+                    "get_dir": "dirs", "get_dir_file": "dirs", "dir_zip": "dirs",
+                    "get_dir_history": "dirs", "edit_dir_file": "dirs", "append_dir_file": "dirs",
+                    "delete_dir_file": "dirs", "delete_dir": "dirs", "list_dirs": "dirs",
+                    "delete": "delete", "show_dir": "retention", "retain": "retention",
+                    "edit_text": "edit", "append_text": "edit", "contract": "contract",
+                    "write_for_agents": "contract", "copy_for_agents": "contract",
+                    "help": "contract", "releases": "contract"}
+        for _k, _ep in spec["endpoints"].items():
+            if _k.startswith("pics_"):
+                _ep["ns"], _ep["help"] = "pics", PUBLIC_BASE + "/help/pics"
+            elif _k.startswith("auth_"):
+                _ep["ns"], _ep["help"] = "account", PUBLIC_BASE + "/help/account"
+            elif _k in _HELP_BY:
+                _topic = _HELP_BY[_k]
+                _ep["ns"] = "meta" if _topic == "contract" else "core"
+                _ep["help"] = f"{PUBLIC_BASE}/help/{_topic}"
+        spec["namespaces"] = {_ns: sum(1 for e in spec["endpoints"].values() if e.get("ns") == _ns)
+                              for _ns in ("core", "pics", "account", "meta")}
+        _q = self.path.split("?", 1)[1] if "?" in self.path else ""
+        _nsq = next((kv.partition("=")[2] for kv in _q.split("&") if kv.startswith("ns=")), "")
+        if _nsq in spec["namespaces"]:
+            spec["endpoints"] = {_k: e for _k, e in spec["endpoints"].items() if e.get("ns") == _nsq}
+            spec["ns"] = _nsq
         for _ep in spec["endpoints"].values():
             if isinstance(_ep.get("note"), str):
                 _ep["note"] = contract.substitute(_ep["note"], lim)

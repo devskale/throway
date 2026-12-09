@@ -251,6 +251,24 @@ The browser surfaces now expose what the API could do all along:
   "unsaved changes" status and a leave-guard; 404 pages say "Link expired
   or not found" (the technical hint lives in the collapsed agent block).
 
+## Concurrency — ETag / If-Match (since 1.62.0)
+
+Every file `GET`/`HEAD` carries a strong `ETag` (sha256 of the bytes).
+Send it back on `PUT`/`PATCH` to avoid silent overwrites — the common case
+is two agents (or an agent and a human in the browser editor) editing the
+same note:
+
+```bash
+ET=$(curl -sI -A curl "$BASE/d/notes/todo.txt" | awk 'tolower($1)=="etag:"{print $2}' | tr -d '\r')
+curl -T todo.txt -H "If-Match: $ET" "$BASE/d/notes/todo.txt"      # 200 + new ETag
+curl -T mine.txt  -H "If-Match: $ET" "$BASE/d/notes/todo.txt"      # 412 — changed meanwhile
+# -> {"code":"precondition_failed", "current_etag":"\"…\"", "hint":"GET the file again …"}
+```
+
+Without `If-Match` the old last-write-wins behaviour applies (compatible);
+`If-Match: *` means "exists". `If-None-Match` on `GET` answers `304` for an
+unchanged file. The browser editor sends `If-Match` and says so on `412`.
+
 ## Dirs — write protection (optional, since 1.29.0)
 
 Create a dir with `&write=1` (server generates a token) or
@@ -349,7 +367,10 @@ curl -b cookies.txt "$BASE/api/auth/whoami"  # {"user": "me@example.org"}
 Registered: `&ttl=` on upload up to **14d** for files *and* dirs, and
 `PUT /<id>?ttl=<h|d>` (empty body) extends an existing file later.
 Anonymous beyond the cap → `403 forbidden` with a `hint` — never a silent
-clamp. Also: `POST /api/auth/verify` `{token}`, `/api/auth/resend`
+clamp. **Scripts (since 1.62.0):** the `login`/`verify`/`reset` JSON includes
+`token` — send it as `X-Throway-Session: <token>` or `Authorization: Bearer
+<token>`, no cookie jar needed (a session token in the Bearer header is not
+a retain token). Also: `POST /api/auth/verify` `{token}`, `/api/auth/resend`
 `{email}`, `/api/auth/reset-request` `{email}`, `/api/auth/reset`
 `{token, passphrase}`, `POST /api/auth/logout`, `GET /api/auth/config`
 (registration mode, `ttl_max_registered`). Details: `GET /help/account`.
@@ -359,7 +380,8 @@ clamp. Also: `POST /api/auth/verify` `{token}`, `/api/auth/resend`
 Every error JSON carries `code` and — where a next step exists — a `hint`
 (`404` expired-or-unknown, `401` where the token came from, `413` →
 `/help/limits`, `403` ttl cap → `/help/account`, dir container → edit a
-file inside). JSON responses carry `Link: <…/help/<topic>>; rel="help"`
+file inside, `412` If-Match conflict → re-read and merge, `current_etag`
+in the body). JSON responses carry `Link: <…/help/<topic>>; rel="help"`
 pointing at their own topic (`files`, `bundles`, `dirs`, `errors`).
 
 ## Endpoint-Index (Namen aus `/api`)
@@ -416,8 +438,13 @@ schlägt beim Push an.)
 ## Contract endpoint
 ```bash
 curl "https://skale.dev/throway/api"
+curl "https://skale.dev/throway/api?ns=pics"     # one namespace only
 ```
-Returns current limits + endpoint descriptions as JSON.
+Returns current limits + endpoint descriptions as JSON. Since 1.62.0 every
+endpoint carries `ns` (`core` | `pics` | `account` | `meta`) and a `help`
+pointer to its topic; `namespaces` holds the counts and `?ns=` filters the
+list — the default stays the full list, and long notes are trimmed to one
+line + `Details: /help/<topic>`.
 
 ## Help (modular, API-gatherable)
 ```bash

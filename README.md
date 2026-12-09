@@ -127,6 +127,8 @@ curl -X DELETE "https://skale.dev/throway/<id>"
 | Dir lifetime | **sliding** (default 7 days; every add/edit/delete extends; `ttl=`: anonymous ≤ 7d, account up to 14d) |
 | Dir history | **last 50 edits** per dir |
 | Browser workspace | dir pages have **add files** (no-JS form), per-file **edit / raw / delete**, zip, history, copy, delete; `?edit=1` opens a text editor (PUT/PATCH); HTML 404 pages for expired links (since 1.60.0) |
+| Concurrency | every file GET/HEAD carries an **`ETag`**; `If-Match` on PUT/PATCH → `412` instead of a silent overwrite; `If-None-Match` → `304` (since 1.62.0) |
+| Account API | `POST /api/auth/login` returns a `token` — send as `X-Throway-Session` or `Authorization: Bearer` to unlock `ttl=` up to 14 days without cookies; `/api?ns=pics` filters the contract by namespace (since 1.62.0) |
 | Max file size | **5 MB** |
 | Pool size | **100 MB** (oldest evicted first) |
 | Rate limit | **100 req/min** per IP |

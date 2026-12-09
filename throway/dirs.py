@@ -553,7 +553,8 @@ def get(kit, key, parts, query):
                                put_url=f"{base}/{quote(fname)}", patch_url=f"{base}/{quote(fname)}",
                                back_url=base, raw_url=f"{base}/{quote(fname)}",
                                history_url=f"{base}/history",
-                               protected=bool(m.get("write_token")) and not m.get("open"))
+                               protected=bool(m.get("write_token")) and not m.get("open"),
+                               etag=kit.etag_of(fpath))
         if kit.serve_markdown(fpath, ctype, fname, fname):
             return
         return kit.serve_file(fpath, ctype, fname, force_dl, f"{NS}/{key}/{fname}")
@@ -594,7 +595,7 @@ def _serve_index(kit, index_path, dirpath, key):
     kit.send(200, html, "text/html; charset=utf-8", {"Content-Disposition": "inline"})
 
 
-def response(kit, key, dirpath, meta, write_token=None):
+def response(kit, key, dirpath, meta, write_token=None, etag=None):
     """JSON response for a dir (agents). write_token appears only in
     the creation response — never re-revealed on create-or-get."""
     files = []
@@ -647,6 +648,8 @@ def response(kit, key, dirpath, meta, write_token=None):
         resp["tags"] = meta["tags"]
     hdrs = {"X-Expires": str(expires)} if expires is not None else {}
     hdrs["Link"] = f'<{kit.public_base}/help/dirs>; rel="help"'   # 1.59.0: Topic-Link
+    if etag:
+        hdrs["ETag"] = etag                                           # 1.62.0: neuer Stand nach PUT/PATCH
     return kit.send(200, json.dumps(resp), "application/json", hdrs)
 
 
@@ -803,7 +806,7 @@ def redirect_dir(kit, key):
 
 
 def editor_page(kit, *, title, content, put_url, patch_url, back_url, raw_url,
-                history_url=None, protected=False):
+                history_url=None, protected=False, etag=None):
     """1.60.0: GET …?edit=1 — Text-Editor-Seite fuer Browser (Agenten und
     Nicht-Text bekommen weiterhin die Rohdatei). PUT ersetzt, PATCH haengt
     an; der fetch setzt Accept: application/json (keine Navigation, kein PRG)."""
@@ -834,19 +837,24 @@ def editor_page(kit, *, title, content, put_url, patch_url, back_url, raw_url,
          f"{links}<a class=btn id=back href='{esc(back_url)}'>← back</a></div>"
          "<div id=status></div>"
          "<script>"
-         + "var U=" + json.dumps({"put": put_url, "patch": patch_url, "back": back_url}) + ";"
+         + "var U=" + json.dumps({"put": put_url, "patch": patch_url, "back": back_url, "etag": etag}) + ";"
          "var t=document.getElementById('t'),s=document.getElementById('status');var orig=t.value;"
          "t.addEventListener('input',function(){s.className='';s.textContent=t.value===orig?'':'unsaved changes'});"
          "window.addEventListener('beforeunload',function(e){if(t.value!==orig){e.preventDefault();e.returnValue=''}});"
          "document.getElementById('back').addEventListener('click',function(e){if(t.value!==orig&&!confirm('Discard unsaved changes?')){e.preventDefault()}});"
          "document.addEventListener('keydown',function(e){if((e.metaKey||e.ctrlKey)&&(e.key==='s'||e.key==='S')){e.preventDefault();send('PUT',U.put)}});"
          "function hdrs(){var h={'Content-Type':'text/plain; charset=utf-8','Accept':'application/json'};"
+         # 1.62.0: kein stilles Ueberschreiben — der Editor schickt den ETag des geladenen Stands
+         "if(U.etag){h['If-Match']=U.etag}"
          "var w=document.getElementById('wt');if(w&&w.value.trim()){h['X-Throway-Write']=w.value.trim()}return h}"
          "function send(m,u){s.className='';s.textContent='saving…';"
          "fetch(u,{method:m,body:t.value,headers:hdrs()})"
-         ".then(function(r){return r.json().catch(function(){return {}}).then(function(j){return [r.ok,j]})})"
-         ".then(function(x){if(x[0]){orig=t.value;s.textContent='saved ✓';setTimeout(function(){location.href=U.back},600)}"
-         "else{s.className='err';s.textContent=(x[1].error||'failed')+(x[1].hint?' — '+x[1].hint:'')}})"
+         ".then(function(r){return r.json().catch(function(){return {}}).then(function(j){return [r.ok,j,r]})})"
+         ".then(function(x){var ok=x[0],j=x[1],r=x[2];"
+         "if(r.status===412){U.etag=j.current_etag||U.etag;s.className='err';"
+         "s.textContent='Someone else changed this file since you opened the editor. Save again to overwrite their version, or reload to see it.';return}"
+         "if(ok){var e=r.headers.get('ETag');if(e){U.etag=e}orig=t.value;s.textContent='saved ✓';setTimeout(function(){location.href=U.back},600)}"
+         "else{s.className='err';s.textContent=(j.error||'failed')+(j.hint?' — '+j.hint:'')}})"
          ".catch(function(e){s.className='err';s.textContent=''+e})}"
          "document.getElementById('save').onclick=function(){send('PUT',U.put)};"
          "document.getElementById('append').onclick=function(){send('PATCH',U.patch)};"
@@ -879,6 +887,8 @@ def edit(kit, key, parts, append):
     ctype = m.get("files", {}).get(fname) or ""
     if not kit.is_editable(ctype):
         return kit.err(400, "only text files can be edited")
+    if not kit.if_match_ok(fpath):     # 1.62.0: If-Match -> 412 statt stillem Ueberschreiben
+        return
     data = kit.read_body()
     if data is None:
         return kit.err(411, "length required")
@@ -904,7 +914,7 @@ def edit(kit, key, parts, append):
         entry["new_bytes"] = len(data)
     _append_history(kit, key, entry)
     kit.evict_pool()
-    return response(kit, key, dirpath, m)
+    return response(kit, key, dirpath, m, etag=kit.etag_of(fpath))
 
 
 @_locked

@@ -42,12 +42,13 @@ def test_limits_values_match_config():
     assert lim["PUBLIC_BASE"] == store.PUBLIC_BASE
 
 
-def test_errors_are_the_nine_stable_codes():
+def test_errors_are_the_ten_stable_codes():
+    """Seit 1.62.0 zehn: 412 precondition_failed (ETag/If-Match)."""
     errs = contract.errors()
-    assert len(errs) == 9
+    assert len(errs) == 10
     codes = [e["code"] for e in errs]
-    assert len(set(codes)) == 9
-    assert {e["http"] for e in errs} == {400, 401, 403, 404, 411, 413, 429, 507, 501}
+    assert len(set(codes)) == 10
+    assert {e["http"] for e in errs} == {400, 401, 403, 404, 411, 412, 413, 429, 507, 501}
 
 
 def test_render_errors_help_complete_and_substituted():

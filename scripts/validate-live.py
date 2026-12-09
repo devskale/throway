@@ -102,7 +102,28 @@ AUTH = None
 UA = {"User-Agent": "curl/8.0"}
 
 
+_REQ_TIMES = []
+
+
+def _pace():
+    """1.62.0: Produktions-Rate-Limit ist 100/min/IP — zwei Laeufe in einer
+    Minute liessen den Schwanz des Laufs 429en (Schein-FAILs). Gegen --base
+    (nicht lokal) wird bei ~88 Requests/60 s pausiert, bis das Fenster frei
+    ist: der Live-Gegencheck wird deterministisch."""
+    if BASE.startswith("http://127.0.0.1"):
+        return
+    now = time.time()
+    _REQ_TIMES[:] = [t for t in _REQ_TIMES if t > now - 60]
+    if len(_REQ_TIMES) >= 88:
+        wait = (_REQ_TIMES[0] + 61) - now
+        if wait > 0:
+            print(f"  … pacing {wait:.0f}s (Rate-Limit 100/min/IP)", flush=True)
+            time.sleep(wait)
+    _REQ_TIMES.append(time.time())
+
+
 def req(method, path, data=None, headers=None):
+    _pace()
     r = urllib.request.Request(BASE + path, data=data, method=method)
     for k, v in {**UA, **(headers or {})}.items():
         r.add_header(k, v)

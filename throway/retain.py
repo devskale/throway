@@ -72,7 +72,16 @@ def request_retention(handler):
     if token:
         if valid(token):
             return True, None
-        return False, (401, {"code": "write_denied", "error": "invalid retain token"})
+        # 1.62.0: ein Account-SESSION-Token im Bearer ist kein Retain-Token
+        # (gleicher Header, andere Bedeutung) — kein 401 "invalid retain
+        # token", sondern weiter wie ein bodenloser Request: ?retain=1 bleibt
+        # der uebliche 401, ohne retain=1 wirkt die Session via TTL-Cap.
+        try:
+            from throway import authreg as _authreg
+        except Exception:
+            _authreg = None
+        if _authreg is None or not _authreg.session_norm(token):
+            return False, (401, {"code": "write_denied", "error": "invalid retain token"})
     qs = query_string(handler)
     if "retain=1" in qs or "show=1" in qs:
         if not ENABLED:

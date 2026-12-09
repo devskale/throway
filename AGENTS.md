@@ -83,6 +83,17 @@ Full table: `GET /help/errors`.
 - **The store is ephemeral and shared.** Anyone with a URL can read,
   edit or delete that object. Never put secrets in it.
 - **IDs are opaque.** Never parse meaning into an id.
+- **No silent overwrites (since 1.62.0):** every file GET/HEAD carries a
+  strong `ETag`; send `If-Match: "<etag>"` on PUT/PATCH — a stale tag is
+  `412 precondition_failed` with `current_etag` (re-read, merge, retry).
+  Without `If-Match` last-write-wins still applies. `If-None-Match` → 304.
+- **Registered session for scripts (since 1.62.0):** `POST /api/auth/login`
+  returns `token`; send it as `X-Throway-Session` or `Authorization: Bearer`
+  — unlocks `ttl=` up to 14d without a cookie jar. A session token in the
+  Bearer header is never a retain token (`?retain=1` stays 401).
+- **`/api` is layered (since 1.62.0):** every endpoint has `ns`
+  (`core|pics|account|meta`) + a `help` pointer; `GET /api?ns=pics` filters;
+  the default stays the full list.
 - **Use `?name=`** on uploads so content type + download filename are
   right (especially images).
 - **Lifetime:** files/bundles default 4h; anonymous `ttl=` is capped at
@@ -144,7 +155,9 @@ Import via `?url=`. Pool voll → 507, nie Eviction. Details:
 
 Siehe **`GET /help/errors`** (Code-Tabelle + Retry-Strategie, seit
 1.47.0). Kurz: nur 429 (`rate_limited`, `Retry-After`) und 507
-(`pool_full`) sind „später nochmal" — alles andere heißt Request falsch.
+(`pool_full`) sind „später nochmal" — alles andere heißt Request falsch
+(`412 precondition_failed` = If-Match-Konflikt: neu lesen, mergen, nicht
+blind wiederholen).
 
 ---
 

@@ -1,11 +1,38 @@
 # throway — Releases
 
-**Current version:** `1.61.0`
+**Current version:** `1.62.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.62.0 — 2026-12-09 — Agent-Härte: ETag/If-Match, Account-Token für Scripts, `/api` geschichtet
+
+- **Kein stilles Überschreiben mehr:** jede Datei (`GET`/`HEAD`, Einzeldatei
+  wie Dir-Datei) trägt einen starken `ETag` (sha256, 20 hex). `PUT`/`PATCH`
+  mit `If-Match: "<etag>"` schreibt nur, wenn der Tag noch stimmt — sonst
+  **412 `precondition_failed`** mit `current_etag` im Body (neu lesen,
+  mergen, wiederholen). Ohne `If-Match` bleibt last-write-wins (kompatibel);
+  `If-Match: *` = existiert; `If-None-Match` auf `GET` → **304**. Der
+  Browser-Editor lädt den ETag, schickt `If-Match` und sagt bei 412, dass
+  jemand anders die Datei geändert hat. 412 ist im Fehler-Vertrag
+  (`/help/errors`, `/api.errors`, zehn Codes).
+- **Account-Session-Token für Scripts:** `login`/`verify`/`reset` liefern
+  `token` im JSON; Scripts schicken es als `X-Throway-Session` oder
+  `Authorization: Bearer` — 14d ohne Cookie-Jar. Ein Session-Token im
+  Bearer wird nicht mehr als Retain-Token missverstanden (vorher 401
+  „invalid retain token"); `?retain=1` bleibt der übliche 401.
+- **A6 — `/api` geschichtet:** jede Route trägt `ns` (`core|pics|account|
+  meta`) + `help`-Pointer auf ihr Topic; `namespaces` mit Zählern;
+  `GET /api?ns=pics|account|…` filtert (Default weiter: alle). Die zwei
+  Wand-Notes (`create_dir` 1024 → 469 Zeichen, `upload` 568 → ~330) tragen
+  jetzt `Details: /help/<topic>`.
+- Tooling: `validate-live.py` pausiert gegen `--base` bei ~88 Requests/60 s
+  (Produktions-Rate-Limit) — der Live-Gegencheck wird deterministisch
+  (heute zwei Schein-FAILs durch zwei Läufe in einer Minute).
+- Tests: `test_concurrency.py` (8), `test_account_token.py` (5),
+  `test_api_ns.py` (7), Contract-Suite auf zehn Codes. Suite: 284 grün.
 
 ## 1.61.0 — 2026-12-09 — Polish: Homepage-Taxonomie, Dir-Seite, Editor, 404 (Vision-Review)
 
