@@ -552,7 +552,8 @@ def get(kit, key, parts, query):
             return editor_page(kit, title=fname, content=content,
                                put_url=f"{base}/{quote(fname)}", patch_url=f"{base}/{quote(fname)}",
                                back_url=base, raw_url=f"{base}/{quote(fname)}",
-                               history_url=f"{base}/history")
+                               history_url=f"{base}/history",
+                               protected=bool(m.get("write_token")) and not m.get("open"))
         if kit.serve_markdown(fpath, ctype, fname, fname):
             return
         return kit.serve_file(fpath, ctype, fname, force_dl, f"{NS}/{key}/{fname}")
@@ -747,12 +748,17 @@ def listing(kit, key, dirpath, meta):
          + "var W=" + json.dumps({"dir": durl, "home": home}) + ";"
          "function tok(){var w=document.getElementById('wt');return w?w.value.trim():''}"
          "document.querySelectorAll('time').forEach(function(t){try{t.textContent=new Date(t.dateTime).toLocaleString()}catch(e){}});"
+         # 1.60.1: Token im Header, nie in der URL (Query-Strings landen in Logs)
+         "function hdrs(){var h={'Accept':'application/json'};var t=tok();if(t){h['X-Throway-Write']=t}return h}"
          "var af=document.getElementById('addf');"
-         "if(af){af.addEventListener('submit',function(){var t=tok();af.action=t?'?write='+encodeURIComponent(t):''})}"
+         "if(af){af.addEventListener('submit',function(e){var t=tok();if(!t){return}"  # offener Dir: natives Formular (PRG)
+         "e.preventDefault();fetch('',{method:'POST',body:new FormData(af),headers:hdrs()})"
+         ".then(function(r){if(r.ok){location.href=W.dir}else{return r.json().then(function(j){alert((j.error||'failed')+(j.hint?' — '+j.hint:''))})}})"
+         ".catch(function(x){alert(''+x)})})}"
          "document.querySelectorAll('[data-del]').forEach(function(b){b.onclick=function(){"
          "var dir=b.dataset.del==='.';if(!confirm('Delete '+(dir?'this dir and all its files?':b.dataset.del+'?')))return;"
-         "var u=dir?'':b.dataset.del;var t=tok();"
-         "fetch(u+(t?'?write='+encodeURIComponent(t):''),{method:'DELETE',headers:{'Accept':'application/json'}})"
+         "var u=dir?'':b.dataset.del;"
+         "fetch(u,{method:'DELETE',headers:hdrs()})"
          ".then(function(r){if(r.ok){location.href=dir?W.home:W.dir}else{return r.json().then(function(j){alert((j.error||'failed')+(j.hint?' — '+j.hint:''))})}})"
          ".catch(function(e){alert(''+e)})}});"
          "var cp=document.getElementById('copy');"
@@ -789,7 +795,7 @@ def redirect_dir(kit, key):
 
 
 def editor_page(kit, *, title, content, put_url, patch_url, back_url, raw_url,
-                history_url=None):
+                history_url=None, protected=False):
     """1.60.0: GET …?edit=1 — Text-Editor-Seite fuer Browser (Agenten und
     Nicht-Text bekommen weiterhin die Rohdatei). PUT ersetzt, PATCH haengt
     an; der fetch setzt Accept: application/json (keine Navigation, kein PRG)."""
@@ -798,6 +804,9 @@ def editor_page(kit, *, title, content, put_url, patch_url, back_url, raw_url,
     links = f"<a class=btn href='{esc(raw_url)}?download=1'>raw</a>"
     if history_url:
         links += f"<a class=btn href='{esc(history_url)}'>history</a>"
+    # 1.60.1: write-geschuetzter Dir -> Token-Feld; geht als X-Throway-Write-Header
+    wt = ("<input id=wt type=password placeholder='write token' autocomplete=off>"
+          if protected else "")
     h = ("<!doctype html><html lang=en><head><meta charset=utf-8>"
          f"{kit.meta_mobile}"
          f"<title>edit {esc(title)} — throway</title>"
@@ -806,9 +815,11 @@ def editor_page(kit, *, title, content, put_url, patch_url, back_url, raw_url,
          "button.btn{min-height:44px;background:var(--accent);color:#fff;border:0;border-radius:8px;font:600 .95rem system-ui,sans-serif;padding:.6rem 1.2rem;cursor:pointer}"
          "#status{color:var(--muted);min-height:1.4rem;font-size:.9rem}"
          "#status.err{color:#dc2626}"
+         "#wt{min-height:44px;border:1px solid var(--line);border-radius:8px;padding:.4rem .6rem;margin:.4rem 0}"
          "</style></head><body><main>"
          f"<h1>edit <span style='font-family:ui-monospace,monospace'>{esc(title)}</span></h1>"
          f"<textarea id=t spellcheck=false>{esc(text)}</textarea>"
+         f"{wt}"
          "<div class=btnrow>"
          "<button class=btn id=save type=button>save (replace)</button>"
          "<button class=btn id=append type=button>append</button>"
@@ -817,8 +828,10 @@ def editor_page(kit, *, title, content, put_url, patch_url, back_url, raw_url,
          "<script>"
          + "var U=" + json.dumps({"put": put_url, "patch": patch_url, "back": back_url}) + ";"
          "var t=document.getElementById('t'),s=document.getElementById('status');"
+         "function hdrs(){var h={'Content-Type':'text/plain; charset=utf-8','Accept':'application/json'};"
+         "var w=document.getElementById('wt');if(w&&w.value.trim()){h['X-Throway-Write']=w.value.trim()}return h}"
          "function send(m,u){s.className='';s.textContent='saving…';"
-         "fetch(u,{method:m,body:t.value,headers:{'Content-Type':'text/plain; charset=utf-8','Accept':'application/json'}})"
+         "fetch(u,{method:m,body:t.value,headers:hdrs()})"
          ".then(function(r){return r.json().catch(function(){return {}}).then(function(j){return [r.ok,j]})})"
          ".then(function(x){if(x[0]){s.textContent='saved ✓';setTimeout(function(){location.href=U.back},600)}"
          "else{s.className='err';s.textContent=(x[1].error||'failed')+(x[1].hint?' — '+x[1].hint:'')}})"

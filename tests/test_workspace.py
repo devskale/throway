@@ -81,6 +81,13 @@ def test_dir_page_write_protected_explains_and_takes_token(srv):
     h = body.decode()
     assert "write-protected" in h and "id=wt" in h and "write token" in h
     _node_check(h)
+    # 1.60.1: Token per Header, nie in der URL (Query-Strings landen in Logs)
+    assert "X-Throway-Write" in h and "'?write='" not in h and "action=''" in h
+    # der Header-Weg ist der, den die Seite per fetch nimmt — ohne ?write= in der URL
+    body, ctype = multipart([("hdr.txt", b"h", "text/plain")])
+    st, h3, _ = srv.post("/d/locked-ws", data=body,
+                         headers={**NAV, "Content-Type": ctype, "X-Throway-Write": tok})
+    assert st == 303 and h3["Location"].endswith("/d/locked-ws")
     body, ctype = multipart([("a.txt", b"a", "text/plain")])
     st, _, _ = srv.post("/d/locked-ws", data=body, headers={**NAV, "Content-Type": ctype})
     assert st == 401                              # ohne Token: Guard wie immer
@@ -136,6 +143,23 @@ def test_edit_page_for_dir_file_and_single_file(ws):
     assert st == 200 and "<textarea id=t" in body.decode() and "# hi" in body.decode()
     _node_check(body.decode())
     ws.delete(f"/{fid}")
+
+
+def test_editor_offers_token_field_only_for_protected_dirs(ws):
+    st, _, body = ws.get("/d/ws-dir-1/note.txt?edit=1", headers=NAV)
+    assert "id=wt" not in body.decode()
+    st, _, raw = ws.post("/?dir=1&name=locked-ed&write=1")
+    tok = json.loads(raw)["write_token"]
+    body, ctype = multipart([("a.txt", b"a", "text/plain")])
+    ws.post("/d/locked-ed?write=" + tok, data=body, headers={"Content-Type": ctype})
+    st, _, body = ws.get("/d/locked-ed/a.txt?edit=1", headers=NAV)
+    h = body.decode()
+    assert "id=wt" in h and "X-Throway-Write" in h
+    _node_check(h)
+    # und der Server nimmt den Header fuer PUT (das, was der Editor schickt)
+    st, _, _ = ws.put("/d/locked-ed/a.txt", data=b"b", headers={**FETCH, "X-Throway-Write": tok})
+    assert st == 200
+    assert ws.delete("/d/locked-ed", headers={"X-Throway-Write": tok})[0] == 200
 
 
 def test_edit_page_flow_put_then_read(ws):

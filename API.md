@@ -223,8 +223,9 @@ curl -X POST -H "Authorization: Bearer $TOKEN" "$BASE/d/<key>?show=1"
 The browser surfaces now expose what the API could do all along:
 
 - **Dir page** `GET /d/<key>` (browser): *add files* (a plain HTML form —
-  works without JavaScript; write-protected dirs get a token field sent as
-  `?write=`), per-file **edit** (text), **raw**, **delete**, plus
+  works without JavaScript; write-protected dirs get a token field, sent by the page as
+  the `X-Throway-Write` header — `?write=` remains the curl/no-JS path; the
+  editor offers the same token field), per-file **edit** (text), **raw**, **delete**, plus
   *download as zip*, *history*, *copy link*, *delete dir*; expiry shown in
   local time. A form post from a browser navigation (`Accept: text/html`)
   answers **303 → back to the dir page** (PRG); `fetch()` and agents keep

@@ -10,8 +10,13 @@ Voraussetzung: `rodney start` (+ optional `rodney open <url>`), State in
 ~/.rodney/state.json. Webs Paket `websockets` (python3 -m pip --user).
 
 Subcommands:
-  emulate W H [DPR] [--mobile]     Device-Metrics auf dem aktiven Tab setzen
+  emulate W H [DPR] [--mobile]     Device-Metrics setzen — GILT NUR IN DER
+                                     EIGENEN SESSION (Chrome raeumt beim
+                                     Disconnect auf); fuer Messungen eval/marker
+                                     mit --emulate verwenden
   open URL [--emulate W H [DPR]] [--mobile]
+  eval JS [--emulate W H [DPR]] [--mobile]   Override + Auswertung in einer Session
+  marker URLSUBSTR 'AUSDRUCK' [--emulate …]  dito
                                    navigieren (mit optionaler Emulation)
   eval JS [--frame URLSUBSTR]      JS auswerten; --frame: im iframe, dessen
                                    URL URLSUBSTR enthaelt (Isolated World,
@@ -81,10 +86,18 @@ async def _session(ws_url):
 
 
 def _metrics(args):
-    if not args.emulate:
+    # 1.60.1: zwei Formen — `emulate W H [DPR]` (Attribute width/height/dpr)
+    # und `open URL --emulate W H [DPR]` (Liste args.emulate). Vorher las
+    # run() nur args.emulate -> der emulate-Subcommand schickte leere Params
+    # und Chrome meldete "deviceScaleFactor missing".
+    em = getattr(args, "emulate", None)
+    if em:
+        w, h, *rest = em
+        dpr = float(rest[0]) if rest else 1.0
+    elif hasattr(args, "width"):
+        w, h, dpr = args.width, args.height, float(args.dpr)
+    else:
         return None
-    w, h, *rest = args.emulate
-    dpr = float(rest[0]) if rest else 1.0
     return {"width": int(w), "height": int(h), "deviceScaleFactor": dpr,
             "mobile": bool(args.mobile), "screenWidth": int(w),
             "screenHeight": int(h)}
@@ -112,7 +125,7 @@ async def run(args):
         st = await cmd("Target.attachToTarget",
                        {"targetId": page["id"], "flatten": True})
         sid = st["sessionId"]
-        metrics = _metrics(args) if hasattr(args, "emulate") else None
+        metrics = _metrics(args)   # beide Formen: emulate W H / open --emulate
         if args.cmd in ("open", "net"):
             await cmd("Page.enable", sid=sid)
             await cmd("Runtime.enable", sid=sid)
@@ -152,6 +165,9 @@ async def run(args):
         if args.cmd in ("eval", "marker"):
             await cmd("Page.enable", sid=sid)
             await cmd("Runtime.enable", sid=sid)
+            if metrics:
+                await cmd("Emulation.setDeviceMetricsOverride", metrics, sid=sid)
+                await asyncio.sleep(0.4)          # Re-Layout abwarten
             if args.frame:
                 f = await _find_frame(cmd, sid, args.frame)
                 world = await cmd("Page.createIsolatedWorld", {
@@ -202,15 +218,24 @@ def main():
     add_nav(p)
     p.add_argument("--match", default=None, help="nur URLs mit SUBSTR")
 
+    def add_emulate(p):
+        # 1.60.1: Override + Auswertung in EINER Session — Chrome raeumt
+        # Emulation-Overrides beim Session-Disconnect auf, ein separates
+        # `emulate` war deshalb fuer folgende eval-Aufrufe immer wirkungslos.
+        p.add_argument("--emulate", nargs="+", metavar=("W", "H [DPR]"))
+        p.add_argument("--mobile", action="store_true")
+
     p = sub.add_parser("eval")
     p.add_argument("js")
     p.add_argument("--frame", default=None,
                    help="im Frame, dessen URL SUBSTR enthaelt")
+    add_emulate(p)
 
     p = sub.add_parser("marker")
     p.add_argument("frame")
     p.add_argument("js")
     p.add_argument("--wait", type=float, default=3.0)
+    add_emulate(p)
 
     args = ap.parse_args()
     asyncio.run(run(args))

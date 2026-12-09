@@ -1,11 +1,29 @@
 # throway — Releases
 
-**Current version:** `1.60.0`
+**Current version:** `1.60.1`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.60.1 — 2026-12-09 — Write-Token im Browser per Header (nicht in der URL); `browser-probe emulate` repariert
+
+- Dir-Seite + Editor: bei write-geschützten Dirs geht das Token mit
+  aktivem JS als `X-Throway-Write`-Header (fetch/FormData für Add,
+  PUT/PATCH, DELETE) — vorher `?write=` in der URL (Query-Strings landen
+  in Logs). `?write=` bleibt der dokumentierte Weg für curl/No-JS; offene
+  Dirs nutzen weiter das native Formular (PRG). Der Editor zeigt das
+  Token-Feld nur bei geschützten Dirs.
+- Tooling: `browser-probe.py emulate` schickte leere Params (metrics nur
+  aus `open --emulate` gelesen); außerdem sind Device-Overrides
+  session-scoped und über Aufrufgrenzen wirkungslos — jetzt
+  `eval/marker --emulate W H` (Override + Auswertung in einer Session).
+  Damit ist der offene 1.60.0-Punkt geschlossen: Mobile 390px für
+  Dir-Seite, Editor und Homepage (kein Überlauf, 44-px-Ziele).
+- Tests: `test_workspace.py` +2 (Header statt URL; Token-Feld nur bei
+  geschützten Dirs). Suite 263. Browser-Flows: 8/8 (geschützter Dir) +
+  10/10 (Regression 1.60.0).
 
 ## 1.60.0 — 2026-12-09 — Workspace: Browser-Flächen zeigen, was die API kann (+ Multipart-Datenverlust-Fix)
 
