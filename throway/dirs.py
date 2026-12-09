@@ -246,10 +246,16 @@ def _write_denied(kit, key):
     if m.get("write_token"):
         given = kit.write_token_given()
         if not given:
-            return (401, {"code": "write_denied", "error": "write token required: send the X-Throway-Write "
-                                   "header or ?write=<token>"})
+            return (401, {"code": "write_denied",
+                          "error": "write token required: send the X-Throway-Write "
+                                   "header or ?write=<token>",
+                          "hint": "the token was shown exactly once in the create response "
+                                  "(write_token); without it this dir is read-only for you — "
+                                  "reads, history and zip stay open; see /help/dirs"})
         if not hmac.compare_digest(given.encode(), m["write_token"].encode()):
-            return (401, {"code": "write_denied", "error": "invalid write token"})
+            return (401, {"code": "write_denied", "error": "invalid write token",
+                          "hint": "tokens are compared exactly and create-or-get never "
+                                  "re-reveals them; see /help/dirs"})
     if m.get("open"):
         return None      # show-dir: everyone with the URL may write
     return kit.retain_write_denied(m)
@@ -621,7 +627,8 @@ def response(kit, key, dirpath, meta, write_token=None):
                               "X-Throway-Write header or ?write=")
     if meta.get("tags"):
         resp["tags"] = meta["tags"]
-    hdrs = {"X-Expires": str(expires)} if expires is not None else None
+    hdrs = {"X-Expires": str(expires)} if expires is not None else {}
+    hdrs["Link"] = f'<{kit.public_base}/help/dirs>; rel="help"'   # 1.59.0: Topic-Link
     return kit.send(200, json.dumps(resp), "application/json", hdrs)
 
 
@@ -1011,8 +1018,8 @@ HELP_TOPICS = {
    Naming: 5-32 chars, [a-z0-9-], must contain a letter, not a reserved word.
    - &listed=1 -> appears in the public listing GET {PUBLIC_BASE}/d
    - &tag=<t>  -> up to 5 discoverability tags (lowercase [a-z0-9-])
-   - &ttl=<h|d> -> SLIDING lifetime, clamped to [4h, 14d] (MAX 14 days);
-     default 7 days.
+   - &ttl=<h|d> -> SLIDING lifetime; default 7 days; anonymous capped at
+     7d, registered sessions up to 14d (see /help/account).
 WRITE PROTECTION (optional): create with &write=1 — the response
 contains write_token exactly once. Afterwards writes (POST /d/<key>,
 PUT/PATCH/DELETE on its files, DELETE the dir, POST /?share=<name>)

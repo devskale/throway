@@ -25,7 +25,7 @@ Everything you upload is **short-lived and auto-expires** (files/bundles in
 - **Dead simple** — one `curl` to upload, one URL to share.
 - **Zero dependencies** — a single Python stdlib file. Runs anywhere.
 - **Agent-friendly** — self-describing API with a machine-readable contract.
-- **No auth, no accounts** — upload, share, forget.
+- **No auth needed** — upload, share, forget (an optional free account unlocks longer lifetimes).
 
 ## 🚀 Quick start
 
@@ -123,8 +123,8 @@ curl -X DELETE "https://skale.dev/throway/<id>"
 
 | Limit | Value |
 |-------|-------|
-| URL lifetime | **4 hours** default; single files can be extended via `ttl=` (max 14 days) |
-| Dir lifetime | **fixed** (default 7 days, `ttl=` override clamped to [4h, 14d]) |
+| URL lifetime | **4 hours** default; `ttl=` extends — anonymous ≤ 4h, free account ([/help/account](https://skale.dev/throway/help/account)) up to 14 days |
+| Dir lifetime | **sliding** (default 7 days; every add/edit/delete extends; `ttl=`: anonymous ≤ 7d, account up to 14d) |
 | Dir history | **last 50 edits** per dir |
 | Max file size | **5 MB** |
 | Pool size | **100 MB** (oldest evicted first) |

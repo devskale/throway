@@ -85,8 +85,25 @@ _ERR_CODES = {400: "bad_request", 401: "write_denied", 403: "forbidden",
               429: "rate_limited", 500: "server_error",
               507: "pool_full"}
 
+def _default_hint(code):
+    """1.59.0 (affordances): fail-loud — jede Fehlerart nennt ihren
+    naechsten Schritt. Seiten-spezifische hints gewinnen; das hier sind
+    die Rueckfaelle fuer die wiederkehrenden Dead-ends (404/401/413/507)."""
+    if code == 404:
+        return ("unknown id or path — ids are opaque and objects expire "
+                f"({TTL_HOURS}h files, 7d dirs); endpoints: {PUBLIC_BASE}/api")
+    if code == 401:
+        return ("tokens are shown exactly once at creation (dir write_token) or are "
+                "the server-side retain token; reads stay open — see "
+                f"{PUBLIC_BASE}/help/dirs and /help/retention")
+    if code == 413:
+        return f"per-file limit — current limits: {PUBLIC_BASE}/help/limits"
+    if code == 507:
+        return f"pool full is temporary — honor Retry-After; see {PUBLIC_BASE}/help/errors"
+    return None
+
 # semantic version + single source of truth for release notes
-VERSION = "1.58.1"
+VERSION = "1.59.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -587,7 +604,9 @@ def _ttl_or_400(handler, qp, kind="file"):
             handler._err(403, f"anonymous ttl is capped at "
                         + (f"{TTL_HOURS}h" if kind == "file" else "7d")
                         + " — register free (POST /api/auth/register, email)"
-                          " for up to 14d")
+                          " for up to 14d",
+                        hint=f"drop &ttl= (or stay <= {TTL_HOURS}h / 7d), or register free: "
+                             f"POST {PUBLIC_BASE}/api/auth/register — see {PUBLIC_BASE}/help/account")
             return False
     return secs
 
@@ -610,7 +629,7 @@ def _parse_tags(query_tags):
 # Bodies use .format() placeholders ({PUBLIC_BASE}, {TTL_HOURS}, …) resolved
 # at serve time against the live values.
 # ---------------------------------------------------------------------------
-HELP_ORDER = ["overview", "files", "bundles", "dirs", "markdown", "view", "edit", "delete", "limits", "contract"]
+HELP_ORDER = ["overview", "files", "bundles", "dirs", "markdown", "view", "edit", "delete", "limits", "account", "contract"]
 
 HELP = {
     "overview": {
@@ -657,7 +676,8 @@ SHARE NAME (optional):
    -> store the upload under a chosen, memorable name (create-or-get, like a
       named dir) at /d/my-note, instead of a random hex id. Rules: 5-32 chars
       [a-z0-9-], >=1 letter, not a reserved word. Sliding lifetime (default
-      7d, &ttl= clamped [4h,14d]). For markdown docs (rendering, edits,
+      7d; anonymous &ttl= capped at 7d, registered up to 14d — /help/account).
+      For markdown docs (rendering, edits,
       history) see /help/markdown.
 
 DOWNLOAD ONCE (optional, single files only):
@@ -817,6 +837,33 @@ HELP.update(pics.HELP_TOPICS)
 HELP_ORDER.append("pics")
 HELP.update(retain.HELP_TOPICS)
 HELP_ORDER.append("retention")
+# 1.59.0 (affordances): Account als eigenes Topic — die Registration war
+# vorher nur im 403-Text und in zwei Prosa-Saetzen auffindbar (0 Treffer in
+# /api, 0 in /help), obwohl sie die beworbene Nutzung (ttl=) gate-t.
+HELP["account"] = {
+    "title": "Account (free email registration)",
+    "summary": "Free email account: unlocks lifetimes up to 14d (anonymous 4h / 7d)",
+    "body": """ACCOUNT — free email registration (since 1.55.0; topic since 1.59.0)
+   Anonymous use is the default and needs no account: files live {TTL_HOURS}h,
+   dirs 7d (sliding). A free account lifts ONLY the lifetime cap — nothing
+   else changes (objects stay public: anyone with a URL can read/edit/delete).
+
+   REGISTER   POST {PUBLIC_BASE}/api/auth/register   JSON body with "email" and
+              "passphrase" (>= 8 chars) -> verify link by mail (valid 30 min);
+              POST /api/auth/verify with "token", or open the link -> session cookie.
+              Resend: POST /api/auth/resend with "email".
+   LOGIN      POST /api/auth/login   JSON "email" + "passphrase" -> session cookie
+              (HttpOnly; agents keep the Set-Cookie). POST /api/auth/logout ends it.
+   WHOAMI     GET  /api/auth/whoami -> "user": email or null
+              GET  /api/auth/config -> registration mode + ttl_max_registered
+   RESET      POST /api/auth/reset-request with "email" -> mailed link;
+              POST /api/auth/reset with "token" + "passphrase".
+
+   WHAT IT UNLOCKS
+   - &ttl= on upload: files AND dirs up to {TTL_MAX_D} days (anonymous: {TTL_HOURS}h / 7d).
+   - PUT /<id>?ttl=<h|d> (empty body) extends an existing file later.
+   Anonymous beyond the cap -> 403 forbidden with a hint — never a silent clamp.""",
+}
 HELP.update(dirs.HELP_TOPICS)
 
 
@@ -1015,8 +1062,8 @@ class _RequestKit:
     def send(self, code, body=b"", ctype="text/plain", extra=None):
         return self._h._send(code, body, ctype, extra)
 
-    def err(self, code, msg, retry_after=None):
-        return self._h._err(code, msg, retry_after=retry_after)
+    def err(self, code, msg, retry_after=None, hint=None):
+        return self._h._err(code, msg, retry_after=retry_after, hint=hint)
 
     def serve_file(self, fp, ctype, orig, force_dl, fid, cache=None):
         return self._h._serve_file(fp, ctype, orig, force_dl, fid, cache=cache)
@@ -1294,12 +1341,17 @@ class Handler(BaseHTTPRequestHandler):
         lesbarer Naechster-Schritt-Hinweis (z.B. der Create-Endpoint bei
         'dir not found'), damit Skripte keine Schein-Erfolgsketten bauen."""
         payload = {"error": msg, "code": _ERR_CODES.get(code, "error")}
-        extra = None
+        extra = {}
         if retry_after:
             payload["retry_after"] = retry_after
-            extra = {"Retry-After": str(retry_after)}
+            extra["Retry-After"] = str(retry_after)
+        if hint is None:
+            hint = _default_hint(code)     # 1.59.0: jede Fehlerart nennt ihren naechsten Schritt
         if hint:
             payload["hint"] = hint
+        # 1.59.0: Fehler zeigen auf ihr Topic (errors), /api als describedby
+        extra.setdefault("Link", f'<{PUBLIC_BASE}/help/errors>; rel="help", '
+                                 f'<{PUBLIC_BASE}/api>; rel="describedby"')
         return self._send(code, json.dumps(payload), "application/json", extra)
 
     def _send(self, code, body=b"", ctype="text/plain", extra=None):
@@ -1948,6 +2000,25 @@ class Handler(BaseHTTPRequestHandler):
                                   f"&write=1 (or POST {PUBLIC_BASE}/d/{parts[1]}?create=1"
                                   f" to create-or-get) — see {PUBLIC_BASE}/help/dirs")
 
+        # 1.59.0 (affordances): nicht-Wurzel-POST, den keine Route reklamiert
+        # hat, endete bisher im Raw-Upload — POST /d, /api, /help, /browse,
+        # /releases, /write_for_agents, /copy_for_agents, /assets quittierten
+        # 200 mit einer Junk-Datei (mit Token: Retained-Orphan). Retro
+        # 2026-10-02 schloss nur /d?retain=1 und /pics; hier generisch.
+        if parts and parts[0]:
+            if parts[0] == DIR_NS:
+                hint = (f"create a dir: POST {PUBLIC_BASE}/?dir=1[&name=<name>] — or add to "
+                        f"an existing one: POST {PUBLIC_BASE}/d/<key>[?create=1]; "
+                        f"see {PUBLIC_BASE}/help/dirs")
+            elif parts[0] == "api":
+                hint = (f"the contract is GET {PUBLIC_BASE}/api; account endpoints live under "
+                        f"POST {PUBLIC_BASE}/api/auth/<register|login|verify|…>; "
+                        f"see {PUBLIC_BASE}/help/account")
+            else:
+                hint = (f"uploads go to POST {PUBLIC_BASE}/ (root path); edit with PUT /<id>; "
+                        f"endpoints: {PUBLIC_BASE}/api")
+            return self._err(404, "not found", hint=hint)
+
         # POST /?url=<url>[&name=<name>][&link=1] -> server-side import / link doc
         if "url" in qp:
             return self._url_import(qp, tags, retained=retained)
@@ -2266,10 +2337,11 @@ class Handler(BaseHTTPRequestHandler):
             "expires_in": None if retained else lifetime,
             "expires_at": _fmt_exp(meta.get("expires")),
         })
+        _link = {"Link": f'<{PUBLIC_BASE}/help/files>; rel="help"'}
         if retained:
-            self._send(200, body, "application/json")
+            self._send(200, body, "application/json", _link)
         else:
-            self._send(200, body, "application/json", {"X-Expires": str(lifetime)})
+            self._send(200, body, "application/json", {"X-Expires": str(lifetime), **_link})
 
     def _store_bundle(self, files, retained=False):
         """Store multiple files as a bundle directory; return JSON response."""
@@ -2329,10 +2401,11 @@ class Handler(BaseHTTPRequestHandler):
             "expires_in": None if retained else TTL_HOURS * 3600,
             "expires_at": expires_at,
         })
+        _link = {"Link": f'<{PUBLIC_BASE}/help/bundles>; rel="help"'}
         if retained:
-            self._send(200, body, "application/json")
+            self._send(200, body, "application/json", _link)
         else:
-            self._send(200, body, "application/json", {"X-Expires": str(TTL_HOURS * 3600)})
+            self._send(200, body, "application/json", {"X-Expires": str(TTL_HOURS * 3600), **_link})
 
     # ------------------------------------------------------------------
     def do_DELETE(self):
@@ -2399,6 +2472,13 @@ class Handler(BaseHTTPRequestHandler):
         # PUT /d/<key>/<file> -> edit a file inside a dir
         if parts and parts[0] == DIR_NS and len(parts) >= 3:
             return dirs.edit(self._kit(), parts[1], parts[1:], append=False)
+        if parts and parts[0] == DIR_NS and len(parts) == 2 and parts[1]:
+            # 1.59.0: der Dir-Container ist kein Edit-Ziel — vorher 404 "not
+            # found", obwohl der Dir existiert (falsche ID-Diagnose, Retro-
+            # Klasse 1.53.4 wie beim Bundle)
+            return self._err(400, "a dir is a container (editable: false) — edit a file inside",
+                             hint=f"PUT/PATCH {PUBLIC_BASE}/d/<key>/<file>; add files: "
+                                  f"POST {PUBLIC_BASE}/d/<key>; see {PUBLIC_BASE}/help/dirs")
         fid = parts[0]
         if not fid or fid.endswith(".meta"):
             return self._err(404, "not found")
@@ -2407,7 +2487,9 @@ class Handler(BaseHTTPRequestHandler):
             # Bundle: existiert, ist aber nicht editierbar — 403, nicht
             # 404 (Retro 1.53.4: ein Agent darf nicht auf eine falsche
             # ID schließen, wenn der Edit gemeint war)
-            return self._err(403, "bundles are immutable snapshots (editable: false)")
+            return self._err(403, "bundles are immutable snapshots (editable: false)",
+                             hint=f"need editable files? upload a dir instead: POST {PUBLIC_BASE}/"
+                                  f"?dir=1&name=<name> (multipart) — see /help/dirs")
         if not os.path.isfile(fp):
             return self._err(404, "not found")
         # 1.56.0 — PUT /<id>?ttl=… mit leerem Body: Lifetime verlängern
@@ -2444,7 +2526,10 @@ class Handler(BaseHTTPRequestHandler):
                 "persistence": _persistence_block("single", m.get("expires")),
             }), "application/json")
         if not self._is_text(fid):
-            return self._err(400, "only text files can be edited")
+            return self._err(400, "only text files can be edited",
+                             hint="editable in the upload/listing response tells you beforehand: "
+                                  "text/* and application/json are editable; binaries can only be "
+                                  "replaced by a new upload")
         denied = retain.write_denied(self, self._meta_of(fid))
         if denied:
             return self._err(denied[0], denied[1]["error"])
@@ -2468,16 +2553,25 @@ class Handler(BaseHTTPRequestHandler):
         # PATCH /d/<key>/<file> -> append to a file inside a dir
         if parts and parts[0] == DIR_NS and len(parts) >= 3:
             return dirs.edit(self._kit(), parts[1], parts[1:], append=True)
+        if parts and parts[0] == DIR_NS and len(parts) == 2 and parts[1]:
+            return self._err(400, "a dir is a container (editable: false) — append to a file inside",
+                             hint=f"PATCH {PUBLIC_BASE}/d/<key>/<file>; add files: "
+                                  f"POST {PUBLIC_BASE}/d/<key>; see {PUBLIC_BASE}/help/dirs")
         fid = parts[0]
         if not fid or fid.endswith(".meta"):
             return self._err(404, "not found")
         fp = _id_path(fid)
         if os.path.isdir(fp) and fid not in (DIR_NS, pics.NS):
-            return self._err(403, "bundles are immutable snapshots (editable: false)")
+            return self._err(403, "bundles are immutable snapshots (editable: false)",
+                             hint=f"need editable files? upload a dir instead: POST {PUBLIC_BASE}/"
+                                  f"?dir=1&name=<name> (multipart) — see /help/dirs")
         if not os.path.isfile(fp):
             return self._err(404, "not found")
         if not self._is_text(fid):
-            return self._err(400, "only text files can be appended to")
+            return self._err(400, "only text files can be appended to",
+                             hint="editable in the upload/listing response tells you beforehand: "
+                                  "text/* and application/json are editable; binaries can only be "
+                                  "replaced by a new upload")
         denied = retain.write_denied(self, self._meta_of(fid))
         if denied:
             return self._err(denied[0], denied[1]["error"])
@@ -2508,7 +2602,8 @@ with a retain token — /help/retention).
 
 USAGE
   POST {PUBLIC_BASE}/?name=file.txt   upload a file (body = file bytes)
-  POST {PUBLIC_BASE}/?name=x&ttl=24h  upload with longer lifetime (max 14d)
+  POST {PUBLIC_BASE}/?name=x&ttl=24h  longer lifetime: anonymous <= 4h (dirs 7d);
+                                      free account unlocks 14d (/help/account)
   POST {PUBLIC_BASE}/?share=my-note   upload under a chosen name -> /d/my-note
   POST {PUBLIC_BASE}/?once=1          burn-after-reading (auto-delete after 1 download)
   POST {PUBLIC_BASE}/?name=doc.md     upload markdown -> renders as an HTML
@@ -2697,13 +2792,16 @@ function copyDesc() {{
             "pool_bytes": THROW_POOL_SIZE,
             "rate_limit_per_min": RATE_LIMIT,
             "retention_token": retain.ENABLED,
+            "retention": {"available": retain.ENABLED,
+                          "auth": "server-side token: Authorization: Bearer <token> or ?token=",
+                          "help": PUBLIC_BASE + "/help/retention"},
             "errors": contract.errors_payload(lim),
             "endpoints": {
                 "upload": {
                     "method": "POST",
                     "url": PUBLIC_BASE + "/?name=<filename>[&ttl=<h|d>][&share=<name>][&once=1]",
                     "body": "raw file bytes (or multipart/form-data with a file part)",
-                    "note": "default lifetime is 4h; optional &ttl=<h|d> extends a single file, clamped to [4h, {TTL_MAX_D}d] (max {TTL_MAX_D} days); optional &share=<name> stores it under a chosen memorable name (create-or-get, 5-32 chars [a-z0-9-], >=1 letter, not reserved) at /d/<name> with sliding lifetime (default 7d, ttl= clamped [4h,14d]); optional &once=1 = burn-after-reading (single files only, not with &share=): the file auto-deletes after the first download; with a retain token (Authorization: Bearer <token> or ?token=, see /help/retention) the upload NEVER expires and is exempt from pool eviction", 
+                    "note": "default lifetime is 4h; optional &ttl=<h|d> extends a single file — anonymous ttl= is capped at {TTL_HOURS}h (403 beyond; a free registered session unlocks up to {TTL_MAX_D} days: POST /api/auth/register, see /help/account); optional &share=<name> stores it under a chosen memorable name (create-or-get, 5-32 chars [a-z0-9-], >=1 letter, not reserved) at /d/<name> with sliding lifetime (default 7d; anonymous ttl= capped at 7d, registered up to {TTL_MAX_D}d); optional &once=1 = burn-after-reading (single files only, not with &share=): the file auto-deletes after the first download; with a retain token (Authorization: Bearer <token> or ?token=, see /help/retention) the upload NEVER expires and is exempt from pool eviction", 
                     "response": {"id": "str", "url": "str", "size": "int", "name": "str", "content_type": "str", "editable": "bool (content: text payload, PUT/PATCH work)", "writable": "bool (permission: writes accepted without token)", "tags?": ["str"], "persistence": {"type": "single|dir|bundle", "expires_at": "str|null", "extendable_by": "none|activity", "max_age": "int|null", "retention?": "indefinite"}, "expires_in": "int|null", "expires_at": "str|null"},
                 },
                 "upload_bundle": {
@@ -2718,7 +2816,7 @@ function copyDesc() {{
                 "browse_files": {"method": "GET", "url": PUBLIC_BASE + "/browse?tag=<t>[&q=<substr>][&sort=created|name|size|expires][&order=asc|desc]", "note": "JSON listing of live single files for agents (HTML page for browsers). Filter by one or more &tag= values (AND), by name/tag substring &q=; sort with &sort= (default created) and &order= (default desc). Each entry: id, url, name, content_type, size, tags, created_at, expires_at."},
                 "tag_file": {"method": "POST", "url": PUBLIC_BASE + "/<id>?tag=<t>[&tag=<t2>][&untag=<t3>]", "note": "update tags on an existing single file without touching its content or expiry. Tags: lowercase [a-z0-9-], 1-24 chars, max 5 per file."},
                 "download_bundle_file": {"method": "GET", "url": PUBLIC_BASE + "/<id>/<filename>", "note": "serve a single file from a bundle; append &thumb=1 for a small cached WebP preview (raster images only; falls back to the original bytes)"},
-                "create_dir": {"method": "POST", "url": PUBLIC_BASE + "/?dir=1[&name=<name>][&listed=1][&tag=<tag>][&ttl=<h|d>][&write=1|<token>]", "note": "create a dir: unnamed (opaque hex id) or named (create-or-get, 5-32 chars [a-z0-9-], >=1 letter, not reserved); listed=1 to appear in GET /d; tags up to 5; ttl = sliding lifetime, MAX {TTL_MAX_D} days (clamped [4h,{TTL_MAX_D}d]), default {DIR_DEFAULT_D}d; each add/edit/delete slides expires_at forward (capped 30d). Flags honored only on first creation. Optional &write=1 protects writes: the response contains write_token (shown once); writes then need it as the X-Throway-Write header or ?write=<token> (401 otherwise); reads/history/zip stay open; &show=1 (retain token) creates a SHOW-DIR: indefinite AND publicly writable — everyone with the URL may add/edit/delete files, whole-dir delete stays token-gated; flags (incl. show=1) honored only on first creation — flip an existing dir via POST /d/<key>?show=1. Multipart file parts on the create call become the dir's initial files; POSTing parts to an EXISTING named dir ADDS them like POST /d/<key> (retry-safe, write gates apply) — P5 bridge. ?json=1 / ?html=1 force the listing representation (P6)", "response": {"id": "str", "url": "str", "dir": True, "editable": False, "writable": "bool (permission: true = open dir, writes without token; false = write/retain token needed — NEVER read-only)", "persistence": {"type": "dir", "expires_at": "str", "extendable_by": "activity", "max_age": "int"}, "files": [{"name": "str", "url": "str", "size": "int", "content_type": "str", "editable": "bool"}], "expires_at": "str", "max_age": "int", "name": "str?", "listed": "bool?", "open?": "bool (show-dir)", "tags": ["str"]}},
+                "create_dir": {"method": "POST", "url": PUBLIC_BASE + "/?dir=1[&name=<name>][&listed=1][&tag=<tag>][&ttl=<h|d>][&write=1|<token>]", "note": "create a dir: unnamed (opaque hex id) or named (create-or-get, 5-32 chars [a-z0-9-], >=1 letter, not reserved); listed=1 to appear in GET /d; tags up to 5; ttl = sliding lifetime, default {DIR_DEFAULT_D}d — anonymous capped at 7d, registered sessions up to {TTL_MAX_D} days (see /help/account); each add/edit/delete slides expires_at forward (capped 30d). Flags honored only on first creation. Optional &write=1 protects writes: the response contains write_token (shown once); writes then need it as the X-Throway-Write header or ?write=<token> (401 otherwise); reads/history/zip stay open; &show=1 (retain token) creates a SHOW-DIR: indefinite AND publicly writable — everyone with the URL may add/edit/delete files, whole-dir delete stays token-gated; flags (incl. show=1) honored only on first creation — flip an existing dir via POST /d/<key>?show=1. Multipart file parts on the create call become the dir's initial files; POSTing parts to an EXISTING named dir ADDS them like POST /d/<key> (retry-safe, write gates apply) — P5 bridge. ?json=1 / ?html=1 force the listing representation (P6)", "response": {"id": "str", "url": "str", "dir": True, "editable": False, "writable": "bool (permission: true = open dir, writes without token; false = write/retain token needed — NEVER read-only)", "persistence": {"type": "dir", "expires_at": "str", "extendable_by": "activity", "max_age": "int"}, "files": [{"name": "str", "url": "str", "size": "int", "content_type": "str", "editable": "bool"}], "expires_at": "str", "max_age": "int", "name": "str?", "listed": "bool?", "open?": "bool (show-dir)", "tags": ["str"]}},
                 "add_to_dir": {"method": "POST", "url": PUBLIC_BASE + "/d/<key>", "body": "multipart/form-data file parts, or a raw body (filename from ?name=, default: the dir name)", "note": "add files to a dir; slides expires_at forward by ttl; 401 without the X-Throway-Write token when the dir is write-protected; 404 + hint when the dir does not exist — ?create=1 creates a missing named dir and adds the parts in one call; raw-body content type comes from the request or is guessed from the filename (1.58.1)"},
                 "get_dir": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>", "note": "JSON listing for agents, HTML page for browsers"},
                 "get_dir_file": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>/<file>", "note": "fetch one file from a dir; append &thumb=1 for a small cached WebP preview (raster images only; falls back to the original bytes)"},
@@ -2739,6 +2837,9 @@ function copyDesc() {{
                 "copy_for_agents": {"method": "GET", "url": PUBLIC_BASE + "/copy_for_agents", "note": "HTML page with a copy-pasteable agent description"},
                 "help": {"method": "GET", "url": PUBLIC_BASE + "/help", "note": "modular help index (JSON for agents, HTML for browsers); each topic fetched separately at /help/<topic> so agents gather only what they need"},
                 "releases": {"method": "GET", "url": PUBLIC_BASE + "/releases", "note": "release notes; raw markdown for agents, rendered HTML for browsers"},
+                "auth_register": {"method": "POST", "url": PUBLIC_BASE + "/api/auth/register", "body": "JSON: email, passphrase (>= 8 chars)", "note": "free email account — unlocks lifetimes up to 14d for files and dirs (and PUT /<id>?ttl= extension); a verify link is mailed (30 min). Same prefix: POST /api/auth/verify (token), /api/auth/resend (email), /api/auth/reset-request (email), /api/auth/reset (token, passphrase). Anonymous ttl= beyond the cap -> 403 with hint. See /help/account."},
+                "auth_login": {"method": "POST", "url": PUBLIC_BASE + "/api/auth/login", "body": "JSON: email, passphrase", "note": "sets an HttpOnly session cookie (agents keep the Set-Cookie); 401 on bad credentials; POST /api/auth/logout ends the session"},
+                "auth_whoami": {"method": "GET", "url": PUBLIC_BASE + "/api/auth/whoami", "note": "current session as JSON with a user key (email or null); GET /api/auth/config has the registration mode (open, invite or closed) and ttl_max_registered"},
             },
         }
         spec["endpoints"].update(pics.api_endpoints(PUBLIC_BASE))

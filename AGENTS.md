@@ -85,7 +85,10 @@ Full table: `GET /help/errors`.
 - **IDs are opaque.** Never parse meaning into an id.
 - **Use `?name=`** on uploads so content type + download filename are
   right (especially images).
-- **Lifetime:** files/bundles default 4h, `ttl=` clamped [4h, 14d].
+- **Lifetime:** files/bundles default 4h; anonymous `ttl=` is capped at
+  4h (dirs 7d) — a free account (`POST /api/auth/register`, see
+  `/help/account`) unlocks up to 14d. Beyond the cap → 403 with `hint`, never
+  a silent clamp.
   Dirs: sliding 7d default (every add/edit/delete slides `expires_at`
   forward, capped 14d per slide / max age overall). `once=1` =
   burn-after-reading (single files only — not with `&share=`, not with

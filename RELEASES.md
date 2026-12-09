@@ -1,11 +1,44 @@
 # throway — Releases
 
-**Current version:** `1.58.1`
+**Current version:** `1.59.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.59.0 — 2026-12-09 — Affordances: Verträge wahr machen, Account sichtbar, kein Schein-Erfolg, `hint` überall
+
+Review „UX · Agentic · Progressive Discovery" (live gegen 1.58.1, 29
+Verläufe): die Discovery-Kette Card → `/api` → `/help` trägt, aber ein
+Feature, das die beworbene Nutzung gate-t (Account), war auf jeder
+strukturellen Ebene unsichtbar, und Fehler nannten den nächsten Schritt
+nur an einer einzigen Stelle.
+
+- **TTL-Wahrheit (A1):** Card, `/api` (upload + create_dir), `/help/files`,
+  `/help/dirs`, README, AGENTS.md, Homepage-Text-Tab — anonym ≤4h (Dirs
+  7d), registriert ≤14d. Vorher stand „clamped [4h, 14d]" / „max 14d" auf
+  den Primärflächen, während anonym `ttl=24h` mit 403 quittiert wird.
+- **Account sichtbar (A2):** `auth_register` / `auth_login` / `auth_whoami`
+  im `/api`-Spec (vorher 0 Endpunkte), Topic `help/account` (vorher 0
+  Treffer im Index), `hint` am TTL-403; `/api` bekommt neben
+  `retention_token` einen klaren `retention`-Block.
+- **Kein Schein-Erfolg (A3):** nicht-Wurzel-POST ohne Route → 404 + `hint`.
+  Vorher fielen `POST /d`, `/api`, `/help`, `/browse`, `/releases`,
+  `/write_for_agents`, `/copy_for_agents`, `/assets` in den Raw-Upload
+  (200 + Junk-Datei; mit Token: Retained-Orphan). Retro 2026-10-02 hatte
+  nur `/d?retain=1` + `/pics` geschlossen.
+- **`hint` überall (A4):** Default-Hinweise je Fehlerart (404 „expiriert?",
+  401 „Token kam genau einmal", 413 → /help/limits, 507 → Retry-After),
+  explizit an Binär-PUT/PATCH, Bundle-403, Write-Token-401; PUT/PATCH auf
+  den Dir-Container → **400** statt 404 „not found" (der Dir existiert).
+- **Topic-Links (A5):** `Link: rel=help` zeigt auf das Topic des Objekts
+  (`/help/files`, `/help/bundles`, `/help/dirs`, `/help/errors`); `/api`
+  bleibt an Fehlern als `rel=describedby`.
+- Tests: `tests/test_affordances.py` (+14: POST-Guard über alle 8 Namen mit
+  Dateibestands-Beweis, TTL-403-Hint, /api-Auth + retention, /help/account,
+  Card, Container-400, Write-Token-401, Binär/Bundle, Default-Hints 404/413
+  (413 per Roh-Socket), Hint-Tabelle, topic-spezifische Links). Suite: 241 grün.
 
 ## 1.58.1 — 2026-12-09 — `?create=1` mit Raw-Body ehrt `?name=` + Content-Type
 

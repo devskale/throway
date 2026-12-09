@@ -157,7 +157,7 @@ def page(stats):
          "<input id='createShare' placeholder='optional, e.g. my-note' maxlength=32>"
          "<span class='hint'>a chosen, memorable URL (5-32 chars: a-z, 0-9, -)</span>"
          "</div>"
-         "<div class='limits'>becomes a text file with its own URL &#183; lives 4h (ttl up to 14d)</div>"
+         "<div class='limits'>becomes a text file with its own URL &#183; lives 4h (anon; a free account unlocks 14d)</div>"
          "</div>"
          "<div class='panel' id='panel-link' role='tabpanel' aria-labelledby='tab-link' hidden>"
          "<div class='linkrow'>"

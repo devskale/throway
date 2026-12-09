@@ -297,6 +297,38 @@ always named after the dir and typed `application/octet-stream`).
 (`GET /d/<key>`, `GET /d`, `GET /d/<key>/history`, `GET /browse`) honor
 `?json=1` / `?html=1` to force JSON/HTML regardless of User-Agent.
 
+## Account — free email registration (since 1.55.0)
+
+Anonymous use is the default (files 4h, dirs 7d sliding) and needs no
+account. A free email account lifts **only** the lifetime cap — objects
+stay public (anyone with a URL can read/edit/delete).
+
+```bash
+curl -X POST -H 'Content-Type: application/json' \
+     -d '{"email":"me@example.org","passphrase":"at-least-8-chars"}' \
+     "$BASE/api/auth/register"          # -> verify link by mail (30 min)
+curl -X POST -H 'Content-Type: application/json' \
+     -d '{"email":"me@example.org","passphrase":"…"}' \
+     -c cookies.txt "$BASE/api/auth/login"   # HttpOnly session cookie
+curl -b cookies.txt "$BASE/api/auth/whoami"  # {"user": "me@example.org"}
+```
+
+Registered: `&ttl=` on upload up to **14d** for files *and* dirs, and
+`PUT /<id>?ttl=<h|d>` (empty body) extends an existing file later.
+Anonymous beyond the cap → `403 forbidden` with a `hint` — never a silent
+clamp. Also: `POST /api/auth/verify` `{token}`, `/api/auth/resend`
+`{email}`, `/api/auth/reset-request` `{email}`, `/api/auth/reset`
+`{token, passphrase}`, `POST /api/auth/logout`, `GET /api/auth/config`
+(registration mode, `ttl_max_registered`). Details: `GET /help/account`.
+
+## Error hints (since 1.57.0 / 1.59.0)
+
+Every error JSON carries `code` and — where a next step exists — a `hint`
+(`404` expired-or-unknown, `401` where the token came from, `413` →
+`/help/limits`, `403` ttl cap → `/help/account`, dir container → edit a
+file inside). JSON responses carry `Link: <…/help/<topic>>; rel="help"`
+pointing at their own topic (`files`, `bundles`, `dirs`, `errors`).
+
 ## Endpoint-Index (Namen aus `/api`)
 
 Agenten können `/api` nach diesen Schlüsseln fragen; hier der Link zur
@@ -333,6 +365,9 @@ schlägt beim Push an.)
 | copy_for_agents | [Contract endpoint](#contract-endpoint) |
 | help | [Help](#help-modular-api-gatherable) |
 | releases | [Contract endpoint](#contract-endpoint) |
+| auth_register | [Account](#account--free-email-registration-since-1550) |
+| auth_login | [Account](#account--free-email-registration-since-1550) |
+| auth_whoami | [Account](#account--free-email-registration-since-1550) |
 | pics_create | [Pics](#pics--event-galleries-pics-since-1200) |
 | pics_index | [Pics](#pics--event-galleries-pics-since-1200) |
 | pics_gallery | [Pics](#pics--event-galleries-pics-since-1200) |
@@ -360,7 +395,7 @@ curl -A "curl" "https://skale.dev/throway/help"
 curl -A "curl" "https://skale.dev/throway/help/markdown"
 ```
 Topics: `overview`, `files`, `bundles`, `dirs`, `markdown`, `view`,
-`edit`, `delete`, `limits`, `contract`, `retention`, `errors`.
+`edit`, `delete`, `limits`, `account`, `contract`, `retention`, `errors`.
 `errors` (P3, since 1.47.0): every error `code` + retry strategy — only
 429/507 mean "later again", everything else means the request is wrong. Browsers get an HTML index / page;
 unknown topics return `404`. Pull only the topics you need.
