@@ -1,11 +1,37 @@
 # throway — Releases
 
-**Current version:** `1.60.1`
+**Current version:** `1.61.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.61.0 — 2026-12-09 — Polish: Homepage-Taxonomie, Dir-Seite, Editor, 404 (Vision-Review)
+
+Eval „ist das SOTA?" mit Live-Screenshots (Desktop + 390 px) durch den
+Vision-Review: Agent-Seite A, Menschen-UX B−. Diese Release schließt die
+konkreten Polituren:
+
+- **Homepage:** Tab „Gallery" heißt jetzt „Pics" wie Karte und Nav; Karten
+  in Menschensprache (kein „ttl=", „index.html renders inline"); Lede neu;
+  Limits-Zeile auf „5 MB · 4 h · free account: 14 d"; Versions-Pill aus dem
+  Header in den Footer; „browse galleries" als Block-Link; Dropzone-Copy
+  mobil-tauglich („Choose files — or drop them here", Paste-Hint ≤560 px
+  ausgeblendet).
+- **Dir-Seite:** „edit" brach zu „edi/t" (`li a{overflow-wrap:anywhere}`
+  traf die Action-Links) → nowrap; natives File-Input hinter einem „choose
+  files"-Button (+ Zähler „2 files chosen"); Delete (Datei + Dir) rot;
+  Datei-Icon für Nicht-Bilder.
+- **Editor:** „Save" (ersetzt) / „Append to file", ⌘S/Ctrl+S, „unsaved
+  changes"-Status, beforeunload-Warnung + Confirm auf „back", Textarea
+  wächst mit (`field-sizing: content`).
+- **404:** „Link expired or not found" + „how throway works"; der
+  technische Hint steht eingeklappt im Agent-Block statt im Menschen-Text.
+  Agent-Hint-Zusammenfassung: „For scripts & AI agents — curl commands for
+  this page".
+- Tests: `test_polish_161` (+1, inkl. node --check), `test_index`-Copy
+  angepasst. Suite 264. Browser-Flows: 11/11 neu + 18/18 Regression.
 
 ## 1.60.1 — 2026-12-09 — Write-Token im Browser per Header (nicht in der URL); `browser-probe emulate` repariert
 

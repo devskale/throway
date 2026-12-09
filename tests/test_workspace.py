@@ -132,7 +132,7 @@ def test_edit_page_for_dir_file_and_single_file(ws):
     _node_check(h)
     assert "<textarea id=t" in h and "hello\n" in h
     assert "'put':" in h.replace('"put":', "'put':") or '"put":' in h
-    assert "ws-dir-1/note.txt" in h and "/history" in h and "save (replace)" in h and "append" in h
+    assert "ws-dir-1/note.txt" in h and "/history" in h and ">Save</button>" in h and "Append to file</button>" in h
     # die Stockierung bleibt unveraendert: roh weiter verfuegbar
     st, _, got = ws.get("/d/ws-dir-1/note.txt", headers=AGENT)
     assert st == 200 and got == b"hello\n"
@@ -196,7 +196,7 @@ def test_404_is_html_for_navigations_and_json_for_everyone_else(srv):
         st, _, body = srv.get(path, headers=NAV)
         assert st == 404 and body.startswith(b"<!doctype html>"), path
         h = body.decode()
-        assert "Nothing here" in h and "expired" in h and "upload something new" in h
+        assert "Link expired or not found" in h and "upload something new" in h
         _node_check(h)
         st, _, body = srv.get(path, headers=FETCH)
         assert st == 404 and json.loads(body)["code"] == "not_found", path
@@ -216,7 +216,7 @@ def test_expired_object_gives_html_page_for_browsers(srv, tmp_path):
     with open(mp, "w", encoding="utf-8") as f:
         json.dump(m, f)
     st, _, body = srv.get(f"/{fid}", headers=NAV)
-    assert st == 404 and body.startswith(b"<!doctype html>") and b"Nothing here" in body
+    assert st == 404 and body.startswith(b"<!doctype html>") and b"Link expired" in body
     st, _, raw = srv.post("/?name=gone2.txt", data=b"bye")
     fid = json.loads(raw)["id"]
     mp = srv.root + "/" + fid + ".meta"
@@ -230,6 +230,41 @@ def test_expired_object_gives_html_page_for_browsers(srv, tmp_path):
 
 
 # ---------------------------------------------------------------- Homepage
+
+def test_polish_161(srv):
+    """1.61.0: Taxonomie/Copy der Homepage, Dir-Seite (nowrap, File-Button,
+    Danger, Icon), Editor (Save/Append, ⌘S, Ungespeichert-Warnung), 404."""
+    st, _, body = srv.get("/", headers=NAV)
+    h = body.decode()
+    assert ">Pics</button>" in h and "Gallery</button>" not in h       # Tab heisst wie die Karte
+    import re as _re
+    human = _re.sub(r"<details class='agents'>.*?</details>", "", h, flags=_re.S)
+    assert "ttl=" not in human                                        # kein Jargon in Menschen-Text
+    assert h.count("class='version'") == 1 and h.index("class='version'") > h.index("<nav class='links'>")
+    assert "Choose files — or drop them here" in h and "class='pastehint'" in h
+    assert "browse galleries" in h
+    srv.post("/?dir=1&name=polish-1")
+    body, ctype = multipart([("n.txt", b"hi", "text/plain"), ("p.png", b"\x89PNG", "image/png")])
+    srv.post("/d/polish-1", data=body, headers={"Content-Type": ctype})
+    st, _, body = srv.get("/d/polish-1", headers=NAV)
+    h = body.decode()
+    _node_check(h)
+    assert "white-space:nowrap;overflow-wrap:normal" in h      # „edit" bricht nicht mehr
+    assert "class=filebtn" in h and "choose files<input type=file" in h   # natives Input hinter dem Button
+    assert "class='lnk danger'" in h and "class='btn danger'" in h        # Delete rot
+    assert "class=fico" in h                                           # Icon fuer Nicht-Bilder
+    assert "file'+(n>1?'s':'')+' chosen'" in h                          # Datei-Zaehler im Label
+    st, _, body = srv.get("/d/polish-1/n.txt?edit=1", headers=NAV)
+    h = body.decode()
+    _node_check(h)
+    assert ">Save</button>" in h and "Append to file</button>" in h and "id=back" in h
+    assert "beforeunload" in h and "e.metaKey||e.ctrlKey" in h and "Discard unsaved changes?" in h
+    assert "field-sizing:content" in h
+    st, _, body = srv.get("/nope-161", headers=NAV)
+    h = body.decode()
+    assert "Link expired or not found" in h and "how throway works" in h
+    assert "<details class=agenthint" in h and "For scripts &amp; AI agents" in h
+
 
 def test_homepage_has_no_js_fallback_and_css_rules(srv):
     st, _, body = srv.get("/", headers=NAV)

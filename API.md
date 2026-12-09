@@ -245,6 +245,11 @@ The browser surfaces now expose what the API could do all along:
   bytes of each file (`rstrip` treated as a character set). Now exactly one
   CRLF before the boundary is removed; `tests/test_multipart_bytes.py` is
   the table-driven contract.
+- **Polish (1.61.0):** tab "Pics" matches the feature card; delete actions
+  are red; the file input sits behind a "choose files" button (with a
+  file counter); the editor has *Save* (⌘/Ctrl+S) / *Append to file*, an
+  "unsaved changes" status and a leave-guard; 404 pages say "Link expired
+  or not found" (the technical hint lives in the collapsed agent block).
 
 ## Dirs — write protection (optional, since 1.29.0)
 

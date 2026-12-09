@@ -108,20 +108,21 @@ def _html_404(msg, hint):
     erklaerende Seite (vorher 43 Bytes JSON). Nur bei Accept: text/html —
     fetch()-Aufrufe der Homepage (Accept: */*) und Agenten bleiben JSON."""
     return ("<!doctype html><html lang=en><head><meta charset=utf-8>"
-            f"{_META_MOBILE}<title>not found — throway</title>"
+            f"{_META_MOBILE}<title>expired or not found — throway</title>"
             f"<style>{_BASE_CSS}</style></head><body><main>"
-            "<h1>Nothing here</h1>"
-            "<p>The link points to something that never existed — or that has expired: "
-            f"files live {TTL_HOURS}h, dirs 7d. Nothing here is permanent.</p>"
-            f"<p style='color:var(--muted);font-size:.85rem'>{_html_escape(hint or msg)}</p>"
+            "<h1>Link expired or not found</h1>"
+            "<p>Files live 4 hours, folders 7 days — this one is gone, or the link never existed."
+            " Nothing here is permanent.</p>"
             "<div style='display:flex;gap:.6rem;flex-wrap:wrap;margin-top:1rem'>"
             f"<a class=btn href='{PREFIX}/'>← upload something new</a>"
-            f"<a class=btn href='{PUBLIC_BASE}/help'>help</a></div>"
+            f"<a class=btn href='{PUBLIC_BASE}/help'>how throway works</a></div>"
+            "<details class=agenthint style='margin-top:1.2rem'><summary>For scripts &amp; AI agents</summary>"
+            f"<pre style='white-space:pre-wrap'>{_html_escape(hint or msg)}</pre></details>"
             "</main></body></html>")
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.60.1"
+VERSION = "1.61.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -1011,7 +1012,7 @@ def _agent_hint(*lines):
         return ""
     body = "\n".join(_html_escape(l) for l in lines)
     return ("<details class=agenthint>"
-            "<summary>agent hint — this page is machine-readable</summary>"
+            "<summary>For scripts &amp; AI agents — curl commands for this page</summary>"
             f"<pre>{body}</pre></details>")
 
 

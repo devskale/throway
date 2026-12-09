@@ -37,7 +37,7 @@ def test_markers_present():
         "id=tab-files", "id=tab-text", "id=tab-link", "id=tab-gallery",
         "v9.9.9", "4h (default)",
         "'/throway/pics'", "'/throway/api'", "'/throway/help'",
-        "Drop files here", "since start",
+        "Choose files — or drop them here", "since start",
     ):
         assert m in h, m
 
