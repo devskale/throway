@@ -286,6 +286,13 @@ curl -F "f=@report.html" "$BASE/d/gibts-nicht?create=1"
 `[a-z0-9-]`, not reserved) and cannot be combined with `dir=1`,
 `share=`, `once=1`, `retain=1` or `show=1` (400).
 
+With a **raw body** (no multipart) the filename comes from `?name=`
+(fallback: the dir name) and the content type from the request or is
+guessed from the filename — `curl --data-binary @note.txt -H
+'Content-Type: text/plain' "$BASE/d/notes?create=1&name=note.txt"`
+yields an editable `note.txt` (since 1.58.1; before, the file was
+always named after the dir and typed `application/octet-stream`).
+
 **Representation override (P6, since 1.47.0):** all listing endpoints
 (`GET /d/<key>`, `GET /d`, `GET /d/<key>/history`, `GET /browse`) honor
 `?json=1` / `?html=1` to force JSON/HTML regardless of User-Agent.

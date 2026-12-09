@@ -86,7 +86,7 @@ _ERR_CODES = {400: "bad_request", 401: "write_denied", 403: "forbidden",
               507: "pool_full"}
 
 # semantic version + single source of truth for release notes
-VERSION = "1.58.0"
+VERSION = "1.58.1"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -1923,7 +1923,19 @@ class Handler(BaseHTTPRequestHandler):
                         if length > MAX_FILE:
                             return self._err(413, f"too large (max {MAX_FILE // (1024 * 1024)}MB)")
                         data = self.rfile.read(length)
-                        initial = [(parts[1], data, "application/octet-stream")]
+                        # 1.58.1: Dateiname + Content-Type wie beim normalen
+                        # Raw-Upload — ?name= benennt die Datei (Rueckfall:
+                        # Dir-Name), Typ aus dem Namen geraten bzw. von der
+                        # Request. Vorher pauschal (Dir-Name, octet-stream):
+                        # ?name= ignoriert, Text-Uploads editable:false.
+                        fname = name_hint or parts[1]
+                        if name_hint:
+                            ftype = mimetypes.guess_type(name_hint)[0] or "application/octet-stream"
+                        elif ctype.startswith("multipart") or "boundary" in ctype:
+                            ftype = "application/octet-stream"
+                        else:
+                            ftype = ctype.partition(";")[0].strip() or "application/octet-stream"
+                        initial = [(fname, data, ftype)]
                 return dirs.create(self._kit(), parts[1], qp, initial, retained=retained)
             r = dirs.post_add(self._kit(), parts[1])
             if r is not None:
@@ -2707,7 +2719,7 @@ function copyDesc() {{
                 "tag_file": {"method": "POST", "url": PUBLIC_BASE + "/<id>?tag=<t>[&tag=<t2>][&untag=<t3>]", "note": "update tags on an existing single file without touching its content or expiry. Tags: lowercase [a-z0-9-], 1-24 chars, max 5 per file."},
                 "download_bundle_file": {"method": "GET", "url": PUBLIC_BASE + "/<id>/<filename>", "note": "serve a single file from a bundle; append &thumb=1 for a small cached WebP preview (raster images only; falls back to the original bytes)"},
                 "create_dir": {"method": "POST", "url": PUBLIC_BASE + "/?dir=1[&name=<name>][&listed=1][&tag=<tag>][&ttl=<h|d>][&write=1|<token>]", "note": "create a dir: unnamed (opaque hex id) or named (create-or-get, 5-32 chars [a-z0-9-], >=1 letter, not reserved); listed=1 to appear in GET /d; tags up to 5; ttl = sliding lifetime, MAX {TTL_MAX_D} days (clamped [4h,{TTL_MAX_D}d]), default {DIR_DEFAULT_D}d; each add/edit/delete slides expires_at forward (capped 30d). Flags honored only on first creation. Optional &write=1 protects writes: the response contains write_token (shown once); writes then need it as the X-Throway-Write header or ?write=<token> (401 otherwise); reads/history/zip stay open; &show=1 (retain token) creates a SHOW-DIR: indefinite AND publicly writable — everyone with the URL may add/edit/delete files, whole-dir delete stays token-gated; flags (incl. show=1) honored only on first creation — flip an existing dir via POST /d/<key>?show=1. Multipart file parts on the create call become the dir's initial files; POSTing parts to an EXISTING named dir ADDS them like POST /d/<key> (retry-safe, write gates apply) — P5 bridge. ?json=1 / ?html=1 force the listing representation (P6)", "response": {"id": "str", "url": "str", "dir": True, "editable": False, "writable": "bool (permission: true = open dir, writes without token; false = write/retain token needed — NEVER read-only)", "persistence": {"type": "dir", "expires_at": "str", "extendable_by": "activity", "max_age": "int"}, "files": [{"name": "str", "url": "str", "size": "int", "content_type": "str", "editable": "bool"}], "expires_at": "str", "max_age": "int", "name": "str?", "listed": "bool?", "open?": "bool (show-dir)", "tags": ["str"]}},
-                "add_to_dir": {"method": "POST", "url": PUBLIC_BASE + "/d/<key>", "body": "multipart/form-data file parts", "note": "add files to a dir; slides expires_at forward by ttl; 401 without the X-Throway-Write token when the dir is write-protected"},
+                "add_to_dir": {"method": "POST", "url": PUBLIC_BASE + "/d/<key>", "body": "multipart/form-data file parts, or a raw body (filename from ?name=, default: the dir name)", "note": "add files to a dir; slides expires_at forward by ttl; 401 without the X-Throway-Write token when the dir is write-protected; 404 + hint when the dir does not exist — ?create=1 creates a missing named dir and adds the parts in one call; raw-body content type comes from the request or is guessed from the filename (1.58.1)"},
                 "get_dir": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>", "note": "JSON listing for agents, HTML page for browsers"},
                 "get_dir_file": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>/<file>", "note": "fetch one file from a dir; append &thumb=1 for a small cached WebP preview (raster images only; falls back to the original bytes)"},
                 "dir_zip": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>?zip=1", "note": "download the whole dir as a zip"},

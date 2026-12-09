@@ -1023,6 +1023,9 @@ require the token via the X-Throway-Write header or ?write=<token>
 is NOT silently created. Scripts that want create-or-get semantics add
 ?create=1 to the upload POST: a missing named dir is then created (flags
 apply as on first creation) and the files added in one call.
+   Raw body (no multipart) on ?create=1: ?name=<filename> names the file
+(fallback: the dir name); its content type is taken from the request or
+guessed from the filename (1.58.1) — text uploads come out editable.
 
      Each add/edit/append/delete slides expires_at forward by ttl (capped at
      30 days total from creation). An active dir keeps living; an idle one

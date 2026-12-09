@@ -6,6 +6,7 @@ and RELEASES.md side effects never touch the repo.
 """
 import json
 import os
+import random
 import shutil
 import socket
 import subprocess
@@ -44,11 +45,24 @@ SRC_PKG = os.path.join(REPO, "throway")
 
 
 def _free_port():
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
+    # 1.58.1: Port UNTERHALB des Ephemeral-Bereichs (macOS 49152-65535,
+    # Linux 32768-60999) wahlen. bind(:0) liefert immer einen Ephemeral-
+    # Port, und den vergibt die OS zwischen close() und dem Server-Bind
+    # gerne als Client-Port einer ausgehenden Verbindung -> EADDRINUSE
+    # beim Server-Start (Flake im 1.58.1-Suite-Lauf: Port 64523, kein
+    # zweiter Test-Server darauf). Diese Range kennt die OS als Client-
+    # Quelle nicht; belegte Listener faengt der bind-Test, dann naechster.
+    for _ in range(200):
+        port = random.randint(20000, 32000)
+        s = socket.socket()
+        try:
+            s.bind(("127.0.0.1", port))
+            return port
+        except OSError:
+            continue
+        finally:
+            s.close()
+    raise RuntimeError("kein freier Port in 20000-32000")
 
 
 def multipart(files, field="f"):

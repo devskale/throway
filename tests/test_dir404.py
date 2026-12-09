@@ -102,3 +102,47 @@ def test_help_dirs_mentions_404_trap(srv):
     text = body.decode()
     assert "404 TRAP" in text
     assert "create=1" in text
+
+
+def test_dir_upload_create_flag_raw_body_honours_name_and_ctype(srv):
+    """1.58.1: Raw-Body (kein Multipart) ueber ?create=1 benennt die Datei
+    wie jeder andere Upload ueber ?name= — vorher hiess sie immer wie der
+    Dir und war pauschal application/octet-stream (editable:false), auch
+    bei Content-Type: text/plain (Live-Befund im 1.57.0-Review)."""
+    st, _, raw = srv.post("/d/raw-dir-1?create=1&name=readme.txt", data=b"hello",
+                          headers={"Content-Type": "text/plain"})
+    assert st == 200
+    d = json.loads(raw)
+    assert d.get("dir") is True
+    assert [f["name"] for f in d["files"]] == ["readme.txt"]
+    assert d["files"][0]["content_type"] == "text/plain"
+    assert d["files"][0]["editable"] is True
+    st, _, got = srv.get("/d/raw-dir-1/readme.txt")
+    assert st == 200 and got == b"hello"
+    # ohne ?name= bleibt der Dir-Name der Dateiname (Rueckfall, kompatibel),
+    # aber der Typ kommt von der Request statt octet-stream
+    st, _, raw = srv.post("/d/raw-dir-2?create=1", data=b"world",
+                          headers={"Content-Type": "text/plain"})
+    assert st == 200
+    d = json.loads(raw)
+    assert [f["name"] for f in d["files"]] == ["raw-dir-2"]
+    assert d["files"][0]["content_type"] == "text/plain"
+    assert d["files"][0]["editable"] is True
+
+
+def test_dir_upload_create_flag_write_protected_dir_needs_token(srv):
+    """?create=1 auf einem write-geschuetzten Dir: ohne Token 401 (kein
+    stiller Add ueber den Create-Pfad), mit X-Throway-Write 200."""
+    st, _, raw = srv.post("/?dir=1&name=locked-1&write=1")
+    assert st == 200
+    tok = json.loads(raw)["write_token"]
+    body, ctype = multipart([("x.txt", b"x", "text/plain")])
+    st, _, raw = srv.post("/d/locked-1?create=1", data=body,
+                          headers={"Content-Type": ctype})
+    assert st == 401
+    assert json.loads(raw)["code"] == "write_denied"
+    st, _, raw = srv.post("/d/locked-1?create=1", data=body,
+                          headers={"Content-Type": ctype, "X-Throway-Write": tok})
+    assert st == 200
+    st, _, got = srv.get("/d/locked-1/x.txt")
+    assert st == 200 and got == b"x"

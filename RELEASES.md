@@ -1,11 +1,39 @@
 # throway — Releases
 
-**Current version:** `1.58.0`
+**Current version:** `1.58.1`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.58.1 — 2026-12-09 — `?create=1` mit Raw-Body ehrt `?name=` + Content-Type
+
+Review des 1.57.0-Pfads (Live-Probe): ein Raw-Body-Upload über
+`POST /d/<dir>?create=1` speicherte die Datei immer unter dem Dir-Namen
+und pauschal als `application/octet-stream` — `?name=readme.txt` und
+`Content-Type: text/plain` wurden ignoriert, das Ergebnis war
+`editable:false`, obwohl der Payload Text war. Jeder andere Upload-Pfad
+ehrt `?name=`; ausgerechnet der für Skript-Flows beworbene Pfad nicht.
+(`_write_files` rät den Typ aus dem Namen — mit dem endungslosen
+Dir-Namen fiel es auf den hart kodierten octet-stream zurück.)
+
+- **Fix** (`store.py`, create=1-Raw-Body): Dateiname = `?name=`
+  (Rückfall: Dir-Name, kompatibel), Content-Type wie beim normalen
+  Raw-Upload — aus dem Namen geraten bzw. von der Request (Params
+  gestrippt, Multipart-artige Typen neutralisiert).
+- `/api` (`add_to_dir`), `/help/dirs` (404-TRAP), API.md, README synchron.
+- Housekeeping: `scripts/release-check.sh` + `scripts/bumppush-check.sh`
+  wieder ausführbar (1.57.0 hatte das Exec-Bit verloren); `.handoff`-
+  Symlink entfernt (Ziel `~/code/handoffs` existiert nicht mehr —
+  Nachfolger ist `.work` → skaleshare/works/throway).
+- Test-Harness: `conftest._free_port()` wählt Ports unterhalb des
+  Ephemeral-Bereichs (20000–32000). `bind(:0)` lieferte immer einen
+  Ephemeral-Port, den die OS zwischen `close()` und Server-Bind als
+  Client-Port einer ausgehenden Verbindung vergibt — EADDRINUSE-Flake
+  im 1.58.1-Suite-Lauf (Port 64523, kein zweiter Test-Server darauf).
+- Tests: `tests/test_dir404.py` +2 (Raw-Body mit/ohne `?name=`;
+  `create=1` auf write-geschütztem Dir ohne Token → 401). Suite: 227 grün.
 
 ## 1.58.0 — 2026-10-21 — `writable`-Feld: editable vs writable entwirrt
 
