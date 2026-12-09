@@ -1,0 +1,222 @@
+"""1.60.0 workspace — Browser-Flaechen zeigen die Affordanzen, die die API hat.
+
+Review 2026-12-09: die Dir-Seite war read-only (0 Buttons), Textdateien
+liefen roh, der Browser-404 war 43 Bytes JSON, die History zeigte
+"added ? bytes", die Homepage hatte kein No-JS-Fallback.
+Quelle: .work/issues/active/workspace.md.
+
+Diese Tests sind das Sicherheitsnetz (Markup + HTTP-Verhalten); der
+Beweis der JS-Flows (Klick, fetch, Reload) laeuft ueber
+scripts/browser-probe.py gegen ein echtes Chrome (CODING_RULES).
+"""
+import json
+import re
+import subprocess
+import tempfile
+
+import pytest
+
+from conftest import Server, multipart
+
+BROWSER = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+           "(KHTML, like Gecko) Chrome/131.0 Safari/537.36")
+NAV = {"User-Agent": BROWSER,
+       "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
+FETCH = {"User-Agent": BROWSER, "Accept": "*/*"}
+AGENT = {"User-Agent": "curl/8.0"}
+
+# was die Dir-Seite je Datei an Actions tragen muss: (Typ, edit?, not-text-Seite?)
+FILE_CASES = [("text/plain", True, False), ("image/png", False, False)]
+
+
+@pytest.fixture
+def srv(tmp_path):
+    s = Server(tmp_path / "main")
+    yield s
+    s.stop()
+
+
+@pytest.fixture
+def ws(srv):
+    """Dir mit einer Text- und einer Binaerdatei."""
+    srv.post("/?dir=1&name=ws-dir-1")
+    body, ctype = multipart([("note.txt", b"hello\n", "text/plain"),
+                             ("pic.png", b"\x89PNG\r\n\x1a\nxxxx", "image/png")])
+    st, _, _ = srv.post("/d/ws-dir-1", data=body, headers={"Content-Type": ctype})
+    assert st == 200
+    return srv
+
+
+def _node_check(html):
+    """Jedes Inline-<script> der Seite muss parsen (wie test_pics)."""
+    for s in re.findall(r"<script>(.*?)</script>", html, flags=re.S):
+        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
+            f.write(s)
+        r = subprocess.run(["node", "--check", f.name], capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+
+
+# ---------------------------------------------------------------- Dir-Seite
+
+def test_dir_page_is_a_workspace(ws):
+    st, _, body = ws.get("/d/ws-dir-1", headers=NAV)
+    assert st == 200
+    h = body.decode()
+    _node_check(h)
+    assert "<form class=add" in h and "enctype=multipart/form-data" in h
+    assert "name=f multiple" in h and "add files" in h
+    for needle in ("?edit=1'>edit</a>", "?download=1'>raw</a>", "data-del='note.txt'",
+                   "data-del='pic.png'", "data-del='.'", "delete dir", "copy link",
+                   "<time datetime=", "expires ", "download as zip", "history"):
+        assert needle in h, needle
+    # edit nur fuer Text, raw/delete fuer alle
+    assert h.count("?edit=1") == 1 and h.count("data-del='") == 3
+    assert "2 files" in h and "·" in h
+
+
+def test_dir_page_write_protected_explains_and_takes_token(srv):
+    st, _, raw = srv.post("/?dir=1&name=locked-ws&write=1")
+    tok = json.loads(raw)["write_token"]
+    st, _, body = srv.get("/d/locked-ws", headers=NAV)
+    h = body.decode()
+    assert "write-protected" in h and "id=wt" in h and "write token" in h
+    _node_check(h)
+    body, ctype = multipart([("a.txt", b"a", "text/plain")])
+    st, _, _ = srv.post("/d/locked-ws", data=body, headers={**NAV, "Content-Type": ctype})
+    assert st == 401                              # ohne Token: Guard wie immer
+    st, h2, _ = srv.post("/d/locked-ws?write=" + tok, data=body,
+                         headers={**NAV, "Content-Type": ctype})
+    assert st == 303 and h2["Location"].endswith("/d/locked-ws")   # mit Token: PRG
+    srv.delete("/d/locked-ws", headers={"X-Throway-Write": tok})
+
+
+def test_form_post_redirects_browser_navigations_only(ws):
+    """PRG: Formular-Navigation (Accept: text/html) -> 303 zurueck zur Dir-Seite;
+    fetch (Accept: */*) und Agenten bekommen JSON wie immer."""
+    body, ctype = multipart([("second.txt", b"2", "text/plain")])
+    st, h, _ = ws.post("/d/ws-dir-1", data=body, headers={**NAV, "Content-Type": ctype})
+    assert st == 303 and h["Location"].endswith("/d/ws-dir-1")
+    body, ctype = multipart([("third.txt", b"3", "text/plain")])
+    st, _, raw = ws.post("/d/ws-dir-1", data=body, headers={**FETCH, "Content-Type": ctype})
+    assert st == 200 and json.loads(raw)["dir"] is True
+    body, ctype = multipart([("fourth.txt", b"4", "text/plain")])
+    st, _, raw = ws.post("/d/ws-dir-1", data=body, headers={"Content-Type": ctype, **AGENT})
+    assert st == 200 and json.loads(raw)["dir"] is True
+    for f in ("second.txt", "third.txt", "fourth.txt"):
+        st, _, got = ws.get(f"/d/ws-dir-1/{f}", headers=AGENT)
+        assert st == 200, f
+    # der Redirect fuehrt zu einer Seite, die die neue Datei listet
+    st, _, body = ws.get("/d/ws-dir-1", headers=NAV)
+    assert "second.txt" in body.decode() and "5 files" in body.decode()
+
+
+def test_history_lists_bytes_for_adds(ws):
+    st, _, body = ws.get("/d/ws-dir-1/history", headers=NAV)
+    h = body.decode()
+    assert "added 6 bytes" in h and "added 12 bytes" in h and "added ?" not in h
+
+
+# ---------------------------------------------------------------- ?edit=1
+
+def test_edit_page_for_dir_file_and_single_file(ws):
+    st, _, body = ws.get("/d/ws-dir-1/note.txt?edit=1", headers=NAV)
+    assert st == 200
+    h = body.decode()
+    _node_check(h)
+    assert "<textarea id=t" in h and "hello\n" in h
+    assert "'put':" in h.replace('"put":', "'put':") or '"put":' in h
+    assert "ws-dir-1/note.txt" in h and "/history" in h and "save (replace)" in h and "append" in h
+    # die Stockierung bleibt unveraendert: roh weiter verfuegbar
+    st, _, got = ws.get("/d/ws-dir-1/note.txt", headers=AGENT)
+    assert st == 200 and got == b"hello\n"
+    # Einzeldatei
+    st, _, raw = ws.post("/?name=single.md", data=b"# hi\n")
+    fid = json.loads(raw)["id"]
+    st, _, body = ws.get(f"/{fid}?edit=1", headers=NAV)
+    assert st == 200 and "<textarea id=t" in body.decode() and "# hi" in body.decode()
+    _node_check(body.decode())
+    ws.delete(f"/{fid}")
+
+
+def test_edit_page_flow_put_then_read(ws):
+    """Editor-Semantik = PUT/PATCH-Contract: ersetzen, anhaengen, History."""
+    st, _, _ = ws.put("/d/ws-dir-1/note.txt", data=b"replaced\n", headers=FETCH)
+    assert st == 200
+    st, _, _ = ws.patch("/d/ws-dir-1/note.txt", data=b"more\n", headers=FETCH)
+    assert st == 200
+    st, _, got = ws.get("/d/ws-dir-1/note.txt", headers=AGENT)
+    assert got == b"replaced\nmore\n"
+    st, _, body = ws.get("/d/ws-dir-1/history", headers=AGENT)
+    actions = [e["action"] for e in json.loads(body)["history"]]
+    assert "put" in actions and "append" in actions
+
+
+def test_edit_flag_ignores_binaries_and_agents(ws):
+    st, _, body = ws.get("/d/ws-dir-1/pic.png?edit=1", headers=NAV)
+    assert st == 200 and "is not a text file" in body.decode() and "editable: false" in body.decode()
+    st, _, got = ws.get("/d/ws-dir-1/pic.png?edit=1", headers=AGENT)
+    assert st == 200 and got.startswith(b"\x89PNG")
+    st, _, raw = ws.post("/?name=bin.png", data=b"\x89PNG\r\n\x1a\nxx")
+    fid = json.loads(raw)["id"]
+    st, _, body = ws.get(f"/{fid}?edit=1", headers=NAV)
+    assert "is not a text file" in body.decode()
+    st, _, got = ws.get(f"/{fid}?edit=1", headers=AGENT)
+    assert got.startswith(b"\x89PNG")
+    ws.delete(f"/{fid}")
+
+
+# ---------------------------------------------------------------- HTML-404
+
+def test_404_is_html_for_navigations_and_json_for_everyone_else(srv):
+    for path in ("/0123456789abcdef", "/d/no-such-dir-xyz", "/no-such-page"):
+        st, _, body = srv.get(path, headers=NAV)
+        assert st == 404 and body.startswith(b"<!doctype html>"), path
+        h = body.decode()
+        assert "Nothing here" in h and "expired" in h and "upload something new" in h
+        _node_check(h)
+        st, _, body = srv.get(path, headers=FETCH)
+        assert st == 404 and json.loads(body)["code"] == "not_found", path
+        st, _, body = srv.get(path, headers=AGENT)
+        assert st == 404 and json.loads(body)["code"] == "not_found", path
+
+
+def test_expired_object_gives_html_page_for_browsers(srv, tmp_path):
+    """Der haeufigste menschliche 404: ein expiretes Objekt."""
+    import os
+    st, _, raw = srv.post("/?name=gone.txt", data=b"bye")
+    fid = json.loads(raw)["id"]
+    mp = srv.root + "/" + fid + ".meta"
+    with open(mp, "r", encoding="utf-8") as f:
+        m = json.load(f)
+    m["expires"] = 1
+    with open(mp, "w", encoding="utf-8") as f:
+        json.dump(m, f)
+    st, _, body = srv.get(f"/{fid}", headers=NAV)
+    assert st == 404 and body.startswith(b"<!doctype html>") and b"Nothing here" in body
+    st, _, raw = srv.post("/?name=gone2.txt", data=b"bye")
+    fid = json.loads(raw)["id"]
+    mp = srv.root + "/" + fid + ".meta"
+    with open(mp, "r", encoding="utf-8") as f:
+        m = json.load(f)
+    m["expires"] = 1
+    with open(mp, "w", encoding="utf-8") as f:
+        json.dump(m, f)
+    st, _, body = srv.get(f"/{fid}", headers=AGENT)
+    assert st == 404 and body == b"expired\n"        # Agenten: knapper Text wie seit jeher
+
+
+# ---------------------------------------------------------------- Homepage
+
+def test_homepage_has_no_js_fallback_and_css_rules(srv):
+    st, _, body = srv.get("/", headers=NAV)
+    h = body.decode()
+    assert st == 200
+    assert "<form class='plain' method='post' enctype='multipart/form-data'" in h
+    assert "no-JavaScript fallback" in h
+    assert "index.js" in h and "dropzone" in h.lower()
+    st, _, css = srv.get("/assets/index.css", headers=NAV)
+    assert st == 200 and b"html.js .plain{display:none}" in css
+    assert b"#result .acts" in css
+    st, _, js = srv.get("/assets/index.js", headers=NAV)
+    assert b"classList.add('js')" in js and b"copied" in js and b"data-del" in js
+    assert b"fehler:" not in js and b"lade von" not in js   # Sprache einheitlich

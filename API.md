@@ -218,6 +218,33 @@ curl -X POST -H "Authorization: Bearer $TOKEN" "$BASE/d/<key>?show=1"
   get byte-identical responses; the crawler variant sends
   `Vary: User-Agent`.
 
+## Browser workspace (since 1.60.0)
+
+The browser surfaces now expose what the API could do all along:
+
+- **Dir page** `GET /d/<key>` (browser): *add files* (a plain HTML form —
+  works without JavaScript; write-protected dirs get a token field sent as
+  `?write=`), per-file **edit** (text), **raw**, **delete**, plus
+  *download as zip*, *history*, *copy link*, *delete dir*; expiry shown in
+  local time. A form post from a browser navigation (`Accept: text/html`)
+  answers **303 → back to the dir page** (PRG); `fetch()` and agents keep
+  getting the JSON response as before.
+- **Editor** `GET /d/<key>/<file>?edit=1` and `GET /<id>?edit=1` (browser,
+  text files): textarea with *save (replace = PUT)* and *append (PATCH)*,
+  links to raw/history. Binaries get an explaining page (`editable: false`);
+  agents always get the raw bytes.
+- **404 pages**: a browser navigation to an unknown or expired object gets
+  an HTML page ("Nothing here — never existed or expired") instead of a
+  JSON blob; `fetch()` (`Accept: */*`) and agents still get JSON.
+- **Homepage**: no-JavaScript fallback form (Dropzone loads from a CDN),
+  result box with *open / edit / delete* and local expiry time, copy
+  feedback; gallery status lines are English throughout.
+- **Byte-exact multipart** (bugfix): every multipart upload (file, bundle,
+  dir — Dropzone, `curl -F`, agents) lost trailing `\n`, `\r` and `-`
+  bytes of each file (`rstrip` treated as a character set). Now exactly one
+  CRLF before the boundary is removed; `tests/test_multipart_bytes.py` is
+  the table-driven contract.
+
 ## Dirs — write protection (optional, since 1.29.0)
 
 Create a dir with `&write=1` (server generates a token) or

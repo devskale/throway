@@ -1,5 +1,7 @@
 (function () {
   'use strict';
+  /* 1.60.0: JS aktiv -> No-JS-Fallback-Formular ausblenden (CSS: html.js .plain) */
+  document.documentElement.classList.add('js');
 
   /* Works under any mount point: '' at root, '/throway' behind the proxy. */
   var PREFIX = location.pathname.replace(/\/+$/, '');
@@ -88,26 +90,57 @@
       return '<div>\u2022 <a href="' + esc(f.url) + '" target=_blank>' + esc(f.name) + '</a> (' + f.size + ' B)</div>';
     }).join('') + '</div>';
   }
+  function fmtWhen(iso) {
+    if (!iso) return 'retained \u221e';
+    try { return new Date(iso).toLocaleString(); } catch (e) { return iso; }
+  }
+  function copyBtns(root) {
+    /* 1.60.0: Feedback wie in der Galerie ("copied") — vorher stumm. */
+    [].forEach.call(root.querySelectorAll('[data-copy]'), function (b) {
+      b.addEventListener('click', function () {
+        var inp = this.previousElementSibling;
+        var done = function () { b.textContent = 'copied \u2713'; setTimeout(function () { b.textContent = 'copy'; }, 1500); };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(inp.value).then(done, function () { inp.select(); done(); });
+        } else { inp.select(); done(); }
+      });
+    });
+  }
   function showResult(d) {
     var html = '<h3>Done \u2713</h3>' + row('URL',
       '<div class=urlbox><input readonly value="' + esc(d.url) + '"><button class=btn data-copy>copy</button></div>');
     if (d.dir) {
-      html += row('Dir', d.files.length + ' files \u00b7 ' + (d.expires_at ? 'expires ' + esc(d.expires_at) : 'retained \u221e')) + filesBlock(d.files);
+      html += row('Dir', d.files.length + ' files \u00b7 ' + (d.expires_at ? 'expires ' + fmtWhen(d.expires_at) : 'retained \u221e')) + filesBlock(d.files);
     } else if (d.bundle) {
-      html += row('Bundle', d.files.length + ' files \u00b7 ' + (d.expires_at ? 'expires ' + esc(d.expires_at) : 'retained \u221e')) + filesBlock(d.files);
+      html += row('Bundle', d.files.length + ' files \u00b7 ' + (d.expires_at ? 'expires ' + fmtWhen(d.expires_at) : 'retained \u221e')) + filesBlock(d.files);
     } else {
       html += row('Name', esc(d.name)) + row('Size', d.size + ' B') +
               row('Type', esc(d.content_type)) +
-              row('Expires', d.expires_at ? esc(d.expires_at) : 'retained \u221e');
+              row('Expires', fmtWhen(d.expires_at));
     }
+    /* 1.60.0: der naechste Schritt ist ein Klick weit weg — open · edit (Text) · delete */
+    var acts = '<a class=btn href="' + esc(d.url) + '" target=_blank>open</a>';
+    if (d.dir) acts += '<a class=btn href="' + esc(d.url) + '" target=_blank>open dir — add files, edit, history</a>';
+    if (!d.dir && !d.bundle && d.editable) acts += '<a class=btn href="' + esc(d.url) + '?edit=1" target=_blank>edit</a>';
+    acts += '<button class=btn data-del>delete</button>';
+    html += '<div class=acts>' + acts + '</div>';
     /* native share sheet on smartphones (WhatsApp, mail, …) when available */
     if (navigator.share) {
       html += '<div class=sharerow><button class=btn data-share>\u21d7 share link</button></div>';
     }
     resultEl.innerHTML = html;
     resultEl.style.display = 'block';
-    resultEl.querySelector('[data-copy]').addEventListener('click', function () {
-      navigator.clipboard.writeText(this.previousElementSibling.value);
+    copyBtns(resultEl);
+    var del = resultEl.querySelector('[data-del]');
+    if (del) del.addEventListener('click', function () {
+      if (!confirm('Delete this ' + (d.dir ? 'dir and all its files' : d.bundle ? 'bundle' : 'file') + '?')) return;
+      fetch(d.url, { method: 'DELETE', headers: { 'Accept': 'application/json' } })
+        .then(function (r) { return r.ok ? null : r.json().catch(function () { return {}; }); })
+        .then(function (j) {
+          if (j) setStatus('Error: ' + (j.error || 'delete failed') + (j.hint ? ' — ' + j.hint : ''), true);
+          else { resultEl.style.display = 'none'; setStatus('deleted'); }
+        })
+        .catch(function (e) { setStatus('Error: ' + e, true); });
     });
     var sh = resultEl.querySelector('[data-share]');
     if (sh) sh.addEventListener('click', function () {
@@ -198,7 +231,7 @@
     if (n) { pumpGallery(); return; }
     var u = (e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain') || '').trim();
     if (/^https?:\/\//i.test(u)) {
-      var r0 = galRow(u.slice(0, 60), 'lade von url\u2026');
+      var r0 = galRow(u.slice(0, 60), 'loading from url\u2026');
       if (!gal.gid) {
         /* gallery not created yet: create empty first, then import */
         var q0 = 'create=1';
@@ -208,7 +241,7 @@
           .then(function (r) { return r.json(); })
           .then(function (d) {
             if (d && d.id && d.token) { gal.gid = d.id; showGalCreated(d); importUrl(r0, u); }
-            else { galSt(r0, 'fehler: galerie anlegen', 'err'); }
+            else { galSt(r0, 'error: could not create gallery', 'err'); }
           });
       } else importUrl(r0, u);
     }
@@ -219,9 +252,9 @@
       .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
       .then(function (x) {
         if (x.ok && x.d.id) galSt(row, 'done \u2713', 'ok');
-        else galSt(row, 'fehler: ' + ((x.d && x.d.error) || 'unbekannt'), 'err');
+        else galSt(row, 'error: ' + ((x.d && x.d.error) || 'unknown'), 'err');
       })
-      .catch(function (e) { galSt(row, 'fehler: ' + e, 'err'); });
+      .catch(function (e) { galSt(row, 'error: ' + e, 'err'); });
   }
   galFile.addEventListener('change', function () { queueImages(this.files); this.value = ''; });
 
@@ -390,7 +423,7 @@
                                  { method: 'POST', body: out });
             if (r2.ok) {
               var dj = await r2.json().catch(function () { return {}; });
-              if (dj.duplicate) { dups++; galSt(r0, 'duplikat \u2014 \u00fcbersprungen', ''); }
+              if (dj.duplicate) { dups++; galSt(r0, 'duplicate \u2014 skipped', ''); }
               ok = true; break;
             }
             if (r2.status === 429) { galSt(r0, 'rate-limited, waiting…'); await sleep(61000); continue; }
@@ -478,16 +511,16 @@
       txt = (txt || '').trim();
       if (/^https?:\/\//i.test(txt)) {
         e.preventDefault();
-        var row = galRow(txt.slice(0, 60), 'lade von url…');
+        var row = galRow(txt.slice(0, 60), 'loading from url\u2026');
         var go = function () {
           fetch(PREFIX + '/pics/g/' + gal.gid + '?url=' + encodeURIComponent(txt),
                 { method: 'POST', headers: { 'Accept': 'application/json' } })
             .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
             .then(function (x) {
-              if (x.ok) galSt(row, 'done ✓ (' + ((x.d.imported != null) ? x.d.imported + ' bilder' : '1 bild') + ')', 'ok');
-              else galSt(row, 'fehler: ' + ((x.d && x.d.error) || 'unbekannt'), 'err');
+              if (x.ok) galSt(row, 'done ✓ (' + ((x.d.imported != null) ? x.d.imported + ' images' : '1 image') + ')', 'ok');
+              else galSt(row, 'error: ' + ((x.d && x.d.error) || 'unknown'), 'err');
             })
-            .catch(function (er) { galSt(row, 'fehler: ' + er, 'err'); });
+            .catch(function (er) { galSt(row, 'error: ' + er, 'err'); });
         };
         if (gal.gid) { go(); }
         else {
@@ -498,7 +531,7 @@
             .then(function (r) { return r.json(); })
             .then(function (d) {
               if (d && d.id && d.token) { gal.gid = d.id; showGalCreated(d); go(); }
-              else galSt(row, 'fehler: galerie anlegen', 'err');
+              else galSt(row, 'error: could not create gallery', 'err');
             });
         }
       }

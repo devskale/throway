@@ -1,11 +1,50 @@
 # throway — Releases
 
-**Current version:** `1.59.0`
+**Current version:** `1.60.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.60.0 — 2026-12-09 — Workspace: Browser-Flächen zeigen, was die API kann (+ Multipart-Datenverlust-Fix)
+
+Review-Fund B1–B8 (UX-Pass): die Dir-Seite war read-only (0 Buttons),
+Textdateien liefen roh, der Browser-404 war 43 Bytes JSON, die History
+zeigte „added ? bytes", die Homepage hatte kein No-JS-Fallback, Copy
+ohne Feedback, Galerie-Strings deutsch/englisch gemischt.
+
+- **Kritischer Fund beim Bauen — Multipart-Datenverlust:**
+  `_parse_multipart` lief immer durch den Fallback (email-Parser ohne
+  Content-Type); `rstrip(b"\r\n--")` ist eine ZeichenMENGE und fraß jedes
+  `\n`/`\r`/`-` am Dateiende — `hello\n` kam als `hello` an. Bei JEDEM
+  Multipart-Upload (Dropzone, curl -F, Bundle, Dir). Unentdeckt, weil die
+  Suite-Fixtures nie mit Newline endeten. Fix: exakt ein CRLF vor der
+  Boundary entfernen. Beweis: `tests/test_multipart_bytes.py` (11 Fälle,
+  single/bundle/dir byte-genau).
+- **Dir-Seite = Workspace:** Add-Form als Plain-HTML (funktioniert ohne JS;
+  write-geschützte Dirs: Token-Feld → `?write=`), je Datei edit/raw/delete,
+  zip/history/copy-link/delete-dir, Ablauf in Ortszeit, „read-only"-
+  Erklärung. **PRG:** Browser-Formular (Accept: text/html) → 303 zurück zur
+  Dir-Seite; fetch (*/*) und Agenten weiter JSON.
+- **`?edit=1`:** Editor-Seite für Text (Browser) — Dir-Dateien und
+  Einzeldateien; save = PUT, append = PATCH; Binär → erklaerende Seite;
+  Agenten weiterhin roh.
+- **HTML-404** für Browser-Navigationen (unbekannt + expiret, über `_gone`);
+  fetch und Agenten weiter JSON/Text.
+- **Homepage:** No-JS-Fallback-Formular (html.js), Result-Box mit
+  open/edit/delete + Ortszeit, Copy-Feedback „copied ✓", Galerie-Strings
+  einheitlich englisch.
+- **History:** `added_bytes` beim Add loggen (vorher „added ? bytes").
+- Tests: `test_workspace.py` (10) + `test_multipart_bytes.py` (11) +
+  node --check aller Inline-Scripts. Suite: 262 grün. Browser-Flows:
+  `scripts/browser-probe.py` gegen Chrome: **10/10** (Formular-Submit per
+  echter Navigation → PRG listet die Datei · Browser-Upload byte-genau (cmp) ·
+  Editor save → PUT ersetzt (cmp) · delete-Button → Datei weg · HTML-404 ·
+  Homepage No-JS-Fallback). **Offen:** Mobile-390px-Nachweis — die
+  Emulation toolingseitig defekt (`browser-probe emulate` fehlt
+  deviceScaleFactor, `rodney viewport` wirkungslos); das CSS trägt die
+  ≤560px-Regeln (.acts 100 %, btnrow-Spalte).
 
 ## 1.59.0 — 2026-12-09 — Affordances: Verträge wahr machen, Account sichtbar, kein Schein-Erfolg, `hint` überall
 

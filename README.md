@@ -126,6 +126,7 @@ curl -X DELETE "https://skale.dev/throway/<id>"
 | URL lifetime | **4 hours** default; `ttl=` extends — anonymous ≤ 4h, free account ([/help/account](https://skale.dev/throway/help/account)) up to 14 days |
 | Dir lifetime | **sliding** (default 7 days; every add/edit/delete extends; `ttl=`: anonymous ≤ 7d, account up to 14d) |
 | Dir history | **last 50 edits** per dir |
+| Browser workspace | dir pages have **add files** (no-JS form), per-file **edit / raw / delete**, zip, history, copy, delete; `?edit=1` opens a text editor (PUT/PATCH); HTML 404 pages for expired links (since 1.60.0) |
 | Max file size | **5 MB** |
 | Pool size | **100 MB** (oldest evicted first) |
 | Rate limit | **100 req/min** per IP |

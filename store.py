@@ -102,8 +102,26 @@ def _default_hint(code):
         return f"pool full is temporary — honor Retry-After; see {PUBLIC_BASE}/help/errors"
     return None
 
+
+def _html_404(msg, hint):
+    """1.60.0: Browser-Navigationen auf einen toten Link bekommen eine
+    erklaerende Seite (vorher 43 Bytes JSON). Nur bei Accept: text/html —
+    fetch()-Aufrufe der Homepage (Accept: */*) und Agenten bleiben JSON."""
+    return ("<!doctype html><html lang=en><head><meta charset=utf-8>"
+            f"{_META_MOBILE}<title>not found — throway</title>"
+            f"<style>{_BASE_CSS}</style></head><body><main>"
+            "<h1>Nothing here</h1>"
+            "<p>The link points to something that never existed — or that has expired: "
+            f"files live {TTL_HOURS}h, dirs 7d. Nothing here is permanent.</p>"
+            f"<p style='color:var(--muted);font-size:.85rem'>{_html_escape(hint or msg)}</p>"
+            "<div style='display:flex;gap:.6rem;flex-wrap:wrap;margin-top:1rem'>"
+            f"<a class=btn href='{PREFIX}/'>← upload something new</a>"
+            f"<a class=btn href='{PUBLIC_BASE}/help'>help</a></div>"
+            "</main></body></html>")
+
+
 # semantic version + single source of truth for release notes
-VERSION = "1.59.0"
+VERSION = "1.60.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -549,7 +567,14 @@ def _parse_multipart(payload, content_type):
                 hm = re.search(r'filename="([^"]*)"', header.decode("latin1"))
                 name = hm.group(1) if hm else None
                 ctype = re.search(r'Content-Type:\s*(\S+)', header.decode("latin1"), re.I)
-                out.append((name, body.rstrip(b"\r\n--"),
+                # 1.60.0 (Datenverlust-Fund): exakt EIN CRLF vor der
+                # Boundary entfernen. rstrip(b"\r\n--") ist eine Zeichen-
+                # MENGE und frisst jede Newline / jeden Bindestrich am
+                # Dateiende — "hello\n" kam als "hello" an (jeder
+                # Multipart-Upload, Dropzone wie curl -F).
+                if body.endswith(b"\r\n"):
+                    body = body[:-2]
+                out.append((name, body,
                             ctype.group(1) if ctype else "application/octet-stream"))
         return out
     out = []
@@ -1065,6 +1090,12 @@ class _RequestKit:
     def err(self, code, msg, retry_after=None, hint=None):
         return self._h._err(code, msg, retry_after=retry_after, hint=hint)
 
+    def gone(self, msg="expired"):
+        return self._h._gone(msg)
+
+    def not_text_page(self, fname, back_url):
+        return self._h._not_text_page(fname, back_url)
+
     def serve_file(self, fp, ctype, orig, force_dl, fid, cache=None):
         return self._h._serve_file(fp, ctype, orig, force_dl, fid, cache=cache)
 
@@ -1349,10 +1380,38 @@ class Handler(BaseHTTPRequestHandler):
             hint = _default_hint(code)     # 1.59.0: jede Fehlerart nennt ihren naechsten Schritt
         if hint:
             payload["hint"] = hint
+        if code == 404 and self._browser_nav():
+            return self._send(404, _html_404(msg, hint), "text/html")
         # 1.59.0: Fehler zeigen auf ihr Topic (errors), /api als describedby
         extra.setdefault("Link", f'<{PUBLIC_BASE}/help/errors>; rel="help", '
                                  f'<{PUBLIC_BASE}/api>; rel="describedby"')
         return self._send(code, json.dumps(payload), "application/json", extra)
+
+    def _browser_nav(self):
+        """1.60.0: eine Browser-NAVIGATION (Accept enthaelt text/html, kein
+        Agent-UA). fetch() schickt */* (oder explizit JSON) -> bleibt JSON."""
+        return (not self._is_agent()) and ("text/html" in (self.headers.get("Accept") or ""))
+
+    def _gone(self, msg="expired"):
+        """404 fuer expirete/entfernte Objekte: Browser-Navigation bekommt
+        die erklaerende HTML-Seite, alles andere den knappen Text wie seit jeher."""
+        if self._browser_nav():
+            return self._send(404, _html_404(msg, _default_hint(404)), "text/html")
+        return self._send(404, msg + "\n")
+
+    def _not_text_page(self, fname, back_url):
+        """?edit=1 auf einer Binaerdatei (Einzeldatei): erklaeren statt roh."""
+        e = _html_escape
+        return self._send(200, (
+            "<!doctype html><html lang=en><head><meta charset=utf-8>"
+            f"{_META_MOBILE}<title>{e(fname)} — throway</title><style>{_BASE_CSS}</style>"
+            "</head><body><main>"
+            f"<h1>{e(fname)} is not a text file</h1>"
+            "<p style='color:var(--muted)'>editable: false — only text/* and application/json can be "
+            "edited here; replace it by uploading a new version.</p>"
+            "<div style='display:flex;gap:.6rem;flex-wrap:wrap;margin-top:1rem'>"
+            f"<a class=btn href='{back_url}'>← throway</a></div>"
+            "</main></body></html>"), "text/html")
 
     def _send(self, code, body=b"", ctype="text/plain", extra=None):
         # 1.44.0: Idempotenz-Key resp. persistieren (1.42.x speicherte den
@@ -1768,7 +1827,7 @@ class Handler(BaseHTTPRequestHandler):
                     expires = os.path.getmtime(dirpath) + TTL_HOURS * 3600
                 if expires < now:
                     shutil.rmtree(dirpath, ignore_errors=True)
-                    return self._send(404, "expired\n")
+                    return self._gone("expired")
             is_dir = (m or {}).get("type") == "dir"
             # /<fid>/<file>
             if len(parts) >= 2 and parts[1]:
@@ -1821,7 +1880,7 @@ class Handler(BaseHTTPRequestHandler):
                 expires = os.path.getmtime(fp) + TTL_HOURS * 3600
             if expires < now:
                 _remove(fp)
-                return self._send(404, "expired\n")
+                return self._gone("expired")
         ctype = "application/octet-stream"
         orig = None
         if os.path.isfile(mp):
@@ -1855,6 +1914,17 @@ class Handler(BaseHTTPRequestHandler):
             return
         if "thumb=1" in query:
             return self._serve_thumb(fp, ctype)
+        # 1.60.0: ?edit=1 — Editor fuer Textdateien (Browser); Agenten und
+        # Binaerdateien bekommen weiterhin die Rohdatei (kein Contract-Bruch).
+        if "edit=1" in query and not self._is_agent():
+            url = f"{PREFIX}/{fid}"
+            if _is_editable(ctype):
+                with open(fp, "rb") as _f:
+                    content = _f.read()
+                return dirs.editor_page(self._kit(), title=orig or fid, content=content,
+                                        put_url=url, patch_url=url, back_url=url,
+                                        raw_url=url)
+            return self._not_text_page(orig or fid, f"{PREFIX}/")
         if self._maybe_serve_markdown(fp, ctype, orig, fid):
             return
         self._serve_file(fp, ctype, orig, force_dl, fid)

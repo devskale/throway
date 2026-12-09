@@ -311,7 +311,7 @@ def _write_files(kit, key, dirpath, meta, files, create=False):
             f.write(d)
         files_map[name] = mimetypes.guess_type(name)[0] or c or "application/octet-stream"
         existing.add(name)
-        written.append(name)
+        written.append((name, len(d)))
         added += 1
         added_bytes += len(d)
     meta["files"] = files_map
@@ -319,8 +319,11 @@ def _write_files(kit, key, dirpath, meta, files, create=False):
     kit.atomic_json(_meta_path(key), meta)
     # History am ERFOLGsort (CR 1.48.2): NUR die neu geschriebenen
     # Namen (deduped) — files_map enthaelt auch die alten Dateien
-    for name in written:
-        _append_history(kit, key, {"ts": time.time(), "action": "add", "file": name})
+    for name, nbytes in written:
+        # 1.60.0: added_bytes gleich beim Add loggen (vorher fehlte es —
+        # die History-Seite zeigte "added ? bytes")
+        _append_history(kit, key, {"ts": time.time(), "action": "add", "file": name,
+                                   "added_bytes": nbytes})
     kit.bump_stats(added, added_bytes)
     return (files_map, added_bytes, added)
 
@@ -455,6 +458,8 @@ def post_add(kit, key):
     if files_map is None:
         return kit.err(413, "dir too large (pool max 100MB)")
     kit.evict_pool()
+    if form_browser(kit):            # 1.60.0: Formular -> zurueck zur Dir-Seite (PRG)
+        return redirect_dir(kit, key)
     return response(kit, key, dirpath, m)
 
 
@@ -520,7 +525,7 @@ def get(kit, key, parts, query):
         return kit.err(404, "not found")
     if kit.meta_expired(m, now):
         shutil.rmtree(dirpath, ignore_errors=True)
-        return kit.send(404, "expired\n")
+        return kit.gone("expired")
     force_dl = "download=1" in query
     # /d/<key>/history
     if len(parts) >= 2 and parts[1] == "history" and len(parts) == 2:
@@ -536,6 +541,18 @@ def get(kit, key, parts, query):
         ctype = m.get("files", {}).get(fname) or mimetypes.guess_type(fname)[0] or "application/octet-stream"
         if "thumb=1" in query:
             return kit.serve_thumb(fpath, ctype)
+        # 1.60.0: ?edit=1 — Editor fuer Text (Browser); Agenten + Binaer
+        # bekommen weiterhin die Rohdatei (kein Contract-Bruch).
+        if "edit=1" in query and not kit.is_agent():
+            if not kit.is_editable(ctype):
+                return _not_text_page(kit, fname, f"{kit.prefix}/{NS}/{key}")
+            with open(fpath, "rb") as _f:
+                content = _f.read()
+            base = f"{kit.prefix}/{NS}/{key}"
+            return editor_page(kit, title=fname, content=content,
+                               put_url=f"{base}/{quote(fname)}", patch_url=f"{base}/{quote(fname)}",
+                               back_url=base, raw_url=f"{base}/{quote(fname)}",
+                               history_url=f"{base}/history")
         if kit.serve_markdown(fpath, ctype, fname, fname):
             return
         return kit.serve_file(fpath, ctype, fname, force_dl, f"{NS}/{key}/{fname}")
@@ -636,7 +653,9 @@ def listing(kit, key, dirpath, meta):
     """HTML page for a dir viewed in a browser — mobile-friendly, with
     lazy image thumbnails (tiny WebP via ?thumb=1, loaded on scroll)."""
     files = meta.get("files", {})
+    esc = kit.html_escape
     rows = []
+    total = 0
     for f in sorted(os.listdir(dirpath)):
         if (f.endswith(".meta") or f.endswith(".history")
                 or f.endswith(".thumb") or f.endswith(".thumbtmp")):
@@ -644,14 +663,21 @@ def listing(kit, key, dirpath, meta):
         fp = os.path.join(dirpath, f)
         if os.path.isfile(fp):
             ct = files.get(f) or mimetypes.guess_type(f)[0] or "application/octet-stream"
-            rows.append((f, os.path.getsize(fp), ct))
-    lis = "\n".join(
-        "<li>"
-        + (f'<img class=thumb src="{kit.html_escape(quote(f))}?thumb=1" alt="" loading=lazy decoding=async width=44 height=44>'
-           if ct.startswith("image/") else "")
-        + f'<a href="{kit.html_escape(quote(f))}">{kit.html_escape(f)}</a>'
-        + f'<span class=sz>{kit.fmt_size(s)}</span></li>'
-        for f, s, ct in rows)
+            sz = os.path.getsize(fp)
+            total += sz
+            rows.append((f, sz, ct))
+    lis = ""
+    for f, s, ct in rows:
+        q = esc(quote(f))
+        thumb = (f'<img class=thumb src="{q}?thumb=1" alt="" loading=lazy decoding=async width=44 height=44>'
+                 if ct.startswith("image/") else "")
+        acts = ""
+        if kit.is_editable(ct):
+            acts += f"<a class=lnk href='{q}?edit=1'>edit</a>"
+        acts += f"<a class=lnk href='{q}?download=1'>raw</a>"
+        acts += f"<button class=lnk type=button data-del='{q}'>delete</button>"
+        lis += (f"<li>{thumb}<a href='{q}'>{esc(f)}</a>"
+                f"<span class=sz>{kit.fmt_size(s)}</span><span class=acts>{acts}</span></li>")
     tags = "".join(f'<span class=tag>{kit.html_escape(t)}</span>' for t in meta.get("tags", []))
     title = meta.get("name") or key
     # agent hint: collapsed for humans, fully in source/a11y-tree for agents
@@ -665,28 +691,143 @@ def listing(kit, key, dirpath, meta):
         f"curl -X PUT --data-binary @local {durl}/<file>  # replace a text file (PATCH appends)",
         f"curl -A curl {durl}/history                  # edit history (JSON)",
     )
+    n = len(rows)
+    exp = meta.get("expires")
+    if meta.get("retain"):
+        when = "never (retained)"
+    elif exp:
+        iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(exp))
+        when = (f"<time datetime='{iso}'>"
+                f"{time.strftime('%Y-%m-%d %H:%M', time.gmtime(exp))} UTC</time>")
+    else:
+        when = "?"
+    # 1.60.0 (workspace): write-geschuetzte Dirs zeigen, WARUM nichts geht —
+    # und nehmen das Token im Formular entgegen (?write=, dokumentierter Weg).
+    protected = bool(meta.get("write_token")) and not meta.get("open")
+    ro = ("<p class=meta>read-only for you — this dir is write-protected. Add the write token "
+          "(shown once at creation) to add, edit or delete.</p>") if protected else ""
+    wt = "<input id=wt type=password placeholder='write token' autocomplete=off>" if protected else ""
+    home = kit.public_base + "/"
     h = ("<!doctype html><html lang=en><head><meta charset=utf-8>"
          f"{kit.meta_mobile}"
          + og.meta(title="Dir " + title,
-                   description=(f"{len(rows)} file{'s' if len(rows) != 1 else ''} "
+                   description=(f"{n} file{'s' if n != 1 else ''} "
                                 "in a throway dir — add, edit and delete over time."),
                    url=durl)
          + f"<base href='{kit.prefix}/{NS}/{key}/'>"
          f"<title>throway dir {title}</title>"
          f"<style>{kit.base_css}"
          ".tag{display:inline-block;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:.1rem .6rem;font-size:.75rem;color:var(--muted);margin-right:.3rem}"
+         "p.meta{color:var(--muted);font-size:.85rem;margin:.2rem 0 .8rem}"
+         "li{flex-wrap:wrap}"
+         ".acts{display:flex;gap:.7rem;align-items:center;font-size:.8rem;flex:none}"
+         ".lnk,button.lnk{color:var(--accent);background:none;border:0;font:inherit;font-size:.8rem;padding:0;min-height:44px;cursor:pointer;text-decoration:none}"
+         "form.add{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;background:var(--card);border:1px dashed var(--line);border-radius:8px;padding:.7rem .9rem;margin:1rem 0}"
+         "form.add input[type=file]{flex:1;min-width:180px;min-height:44px}"
+         "form.add input[type=password]{min-height:44px;border:1px solid var(--line);border-radius:8px;padding:.4rem .6rem}"
+         "button.btn{min-height:44px;background:var(--accent);color:#fff;border:0;border-radius:8px;font:600 .95rem system-ui,sans-serif;padding:.6rem 1.2rem;cursor:pointer}"
          ".btnrow{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:1rem}"
-         "@media(max-width:560px){.btnrow{flex-direction:column}.btnrow a.btn{text-align:center}}"
+         "@media(max-width:560px){.btnrow{flex-direction:column}.btnrow a.btn,button.btn{text-align:center}.acts{width:100%;justify-content:flex-end}}"
          "</style></head><body><main>"
-         f"<h1>Dir {title}</h1><div>{tags}</div><ul>{lis}</ul>"
+         f"<h1>Dir {title}</h1><div>{tags}</div>"
+         f"<p class=meta>{n} file{'s' if n != 1 else ''} · {kit.fmt_size(total)} · expires {when}</p>{ro}"
+         f"<ul>{lis}</ul>"
+         f"<form class=add id=addf method=post enctype=multipart/form-data action=''>"
+         f"<input type=file name=f multiple required>{wt}"
+         f"<button class=btn type=submit>add files</button></form>"
          f"{hint}"
          "<div class=btnrow>"
-         f"<a class=btn href='?zip=1'>download as zip</a>"
-         f"<a class=btn href='history'>history</a>"
+         "<a class=btn href='?zip=1'>download as zip</a>"
+         "<a class=btn href='history'>history</a>"
+         "<button class=btn type=button id=copy>copy link</button>"
+         "<button class=btn type=button data-del='.'>delete dir</button>"
          "</div>"
          f"<a class=back href='{kit.prefix}/'>← throway</a>"
+         "<script>"
+         + "var W=" + json.dumps({"dir": durl, "home": home}) + ";"
+         "function tok(){var w=document.getElementById('wt');return w?w.value.trim():''}"
+         "document.querySelectorAll('time').forEach(function(t){try{t.textContent=new Date(t.dateTime).toLocaleString()}catch(e){}});"
+         "var af=document.getElementById('addf');"
+         "if(af){af.addEventListener('submit',function(){var t=tok();af.action=t?'?write='+encodeURIComponent(t):''})}"
+         "document.querySelectorAll('[data-del]').forEach(function(b){b.onclick=function(){"
+         "var dir=b.dataset.del==='.';if(!confirm('Delete '+(dir?'this dir and all its files?':b.dataset.del+'?')))return;"
+         "var u=dir?'':b.dataset.del;var t=tok();"
+         "fetch(u+(t?'?write='+encodeURIComponent(t):''),{method:'DELETE',headers:{'Accept':'application/json'}})"
+         ".then(function(r){if(r.ok){location.href=dir?W.home:W.dir}else{return r.json().then(function(j){alert((j.error||'failed')+(j.hint?' — '+j.hint:''))})}})"
+         ".catch(function(e){alert(''+e)})}});"
+         "var cp=document.getElementById('copy');"
+         "if(cp&&navigator.clipboard){cp.onclick=function(){navigator.clipboard.writeText(W.dir).then(function(){cp.textContent='copied ✓'},function(){cp.textContent=W.dir})}}"
+         "</script>"
          "</main></body></html>")
     kit.send(200, h, "text/html")
+
+
+def _not_text_page(kit, fname, back_url):
+    """?edit=1 auf einer Binaerdatei: erklaeren statt roh ausliefern."""
+    esc = kit.html_escape
+    return kit.send(200, (
+        "<!doctype html><html lang=en><head><meta charset=utf-8>"
+        f"{kit.meta_mobile}<title>{esc(fname)} — throway</title><style>{kit.base_css}</style>"
+        "</head><body><main>"
+        f"<h1>{esc(fname)} is not a text file</h1>"
+        "<p style='color:var(--muted)'>editable: false — only text/* and application/json can be "
+        "edited here; replace it by uploading a new version.</p>"
+        "<div style='display:flex;gap:.6rem;flex-wrap:wrap;margin-top:1rem'>"
+        f"<a class=btn href='{esc(back_url)}'>← back to dir</a></div>"
+        "</main></body></html>"), "text/html")
+
+
+def form_browser(kit):
+    """1.60.0: ein Browser-FORMULAR (Navigation, Accept: text/html) — kein
+    fetch (Accept: */* oder application/json), kein Agent. Nur fuer den
+    PRG-Redirect nach einem Multipart-Add; API-Clients kriegen JSON wie immer."""
+    return (not kit.is_agent()) and ("text/html" in (kit.header("Accept") or ""))
+
+
+def redirect_dir(kit, key):
+    return kit.send(303, b"", "text/html", {"Location": f"{kit.prefix}/{NS}/{key}"})
+
+
+def editor_page(kit, *, title, content, put_url, patch_url, back_url, raw_url,
+                history_url=None):
+    """1.60.0: GET …?edit=1 — Text-Editor-Seite fuer Browser (Agenten und
+    Nicht-Text bekommen weiterhin die Rohdatei). PUT ersetzt, PATCH haengt
+    an; der fetch setzt Accept: application/json (keine Navigation, kein PRG)."""
+    esc = kit.html_escape
+    text = content.decode("utf-8", errors="replace") if isinstance(content, (bytes, bytearray)) else content
+    links = f"<a class=btn href='{esc(raw_url)}?download=1'>raw</a>"
+    if history_url:
+        links += f"<a class=btn href='{esc(history_url)}'>history</a>"
+    h = ("<!doctype html><html lang=en><head><meta charset=utf-8>"
+         f"{kit.meta_mobile}"
+         f"<title>edit {esc(title)} — throway</title>"
+         f"<style>{kit.base_css}"
+         "textarea{width:100%;min-height:60vh;font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;padding:.7rem;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}"
+         "button.btn{min-height:44px;background:var(--accent);color:#fff;border:0;border-radius:8px;font:600 .95rem system-ui,sans-serif;padding:.6rem 1.2rem;cursor:pointer}"
+         "#status{color:var(--muted);min-height:1.4rem;font-size:.9rem}"
+         "#status.err{color:#dc2626}"
+         "</style></head><body><main>"
+         f"<h1>edit <span style='font-family:ui-monospace,monospace'>{esc(title)}</span></h1>"
+         f"<textarea id=t spellcheck=false>{esc(text)}</textarea>"
+         "<div class=btnrow>"
+         "<button class=btn id=save type=button>save (replace)</button>"
+         "<button class=btn id=append type=button>append</button>"
+         f"{links}<a class=btn href='{esc(back_url)}'>← back</a></div>"
+         "<div id=status></div>"
+         "<script>"
+         + "var U=" + json.dumps({"put": put_url, "patch": patch_url, "back": back_url}) + ";"
+         "var t=document.getElementById('t'),s=document.getElementById('status');"
+         "function send(m,u){s.className='';s.textContent='saving…';"
+         "fetch(u,{method:m,body:t.value,headers:{'Content-Type':'text/plain; charset=utf-8','Accept':'application/json'}})"
+         ".then(function(r){return r.json().catch(function(){return {}}).then(function(j){return [r.ok,j]})})"
+         ".then(function(x){if(x[0]){s.textContent='saved ✓';setTimeout(function(){location.href=U.back},600)}"
+         "else{s.className='err';s.textContent=(x[1].error||'failed')+(x[1].hint?' — '+x[1].hint:'')}})"
+         ".catch(function(e){s.className='err';s.textContent=''+e})}"
+         "document.getElementById('save').onclick=function(){send('PUT',U.put)};"
+         "document.getElementById('append').onclick=function(){send('PATCH',U.patch)};"
+         "</script>"
+         "</main></body></html>")
+    return kit.send(200, h, "text/html")
 
 
 # --- dispatch: edit / delete -------------------------------------------------
@@ -706,7 +847,7 @@ def edit(kit, key, parts, append):
         return kit.err(404, "not found")
     if kit.meta_expired(m, now):
         shutil.rmtree(dirpath, ignore_errors=True)
-        return kit.send(404, "expired\n")
+        return kit.gone("expired")
     fpath = os.path.join(dirpath, fname)
     if fname.endswith(".meta") or fname.endswith(".history") or fname.endswith(".thumb") or fname.endswith(".thumbtmp") or not os.path.isfile(fpath):
         return kit.err(404, "not found")

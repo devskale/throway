@@ -123,6 +123,14 @@ def page(stats):
          "<div class='big'>Drop files here, or click to choose</div>"
          "<div class='sub'>Select one or many files — or just paste an image (⌘/Ctrl+V)</div>"
          "</div></div>"
+         # 1.60.0: No-JS-Fallback — Dropzone kommt aus einem CDN; ohne JS/CDN
+         # blieb der Files-Tab tot. Plain-Formular (Dateien only), per
+         # html.js ausgeblendet (index.js setzt die Klasse).
+         "<form class='plain' method='post' enctype='multipart/form-data' action='" + prefix + "/'>"
+         "<input type='file' name='f' multiple required>"
+         "<button type='submit'>Upload</button>"
+         "<span class='hint'>no-JavaScript fallback: one file = share URL, many = bundle</span>"
+         "</form>"
          "<div class='controls'>"
          "<button id='up'>Upload</button>"
          "<label class='mode'><input type='checkbox' id='dirMode'>create a <b>dir</b></label>"
