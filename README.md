@@ -94,6 +94,8 @@ curl -X DELETE "https://skale.dev/throway/<id>"
 | `PUT`/`PATCH` | `/throway/d/<key>/<file>` | edit/append text in a dir |
 | `DELETE` | `/throway/d/<key>` | delete a dir |
 | `DELETE` | `/throway/d/<key>/<file>` | remove one file from a dir |
+| `GET`/`POST` | `/throway/d/<key>/comments` | **element-bound comments** — list / add (JSON: `target`, `text`, `author?`); the agent reads them back and rebuilds the page (since 1.66.0) |
+| `PATCH`/`DELETE` | `/throway/d/<key>/comments/<id>` | mark a comment `open`/`done` / remove it |
 | `GET` | `/throway/<id>` | download / view a file, bundle root, or dir listing |
 | `GET` | `/throway/<id>/<file>` | fetch one file from a bundle/dir |
 | `GET` | `/throway/d/<key>?zip=1` | download a whole dir as zip |
@@ -153,6 +155,10 @@ curl -X DELETE "https://skale.dev/throway/<id>"
   keep adding files and editing them over days, with a **sliding lifetime**
   (default 7 days) and a lightweight **edit history**. `GET /d/<key>` returns
   a JSON listing to agents / an HTML page to browsers.
+- **Comments are data** — a shared page is commented in the browser, pinned
+  to a block (`target`), and an agent reads them with
+  `GET /d/<key>/comments` and acks with `PATCH …/done`
+  ([details](API.md#comments--element-bound-per-dir-since-1660)).
 - **Text files** are editable — `PUT` rewrites the whole content, `PATCH` appends.
   Images are immutable.
 - **File URLs are never listed** on the main page — you only get them from the

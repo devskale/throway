@@ -655,6 +655,13 @@ def response(kit, key, dirpath, meta, write_token=None, etag=None, status=200, l
                               "X-Throway-Write header or ?write=")
     if meta.get("tags"):
         resp["tags"] = meta["tags"]
+    # 1.66.0: Kommentare leben im Manifest — hier nur die Zaeler, die Liste
+    # steht unter /d/<key>/comments (throway.comments)
+    from throway import comments as _comments
+    c_total, c_open = _comments.counts(meta)
+    if c_total:
+        resp["comments_total"] = c_total
+        resp["comments_open"] = c_open
     hdrs = {"X-Expires": str(expires)} if expires is not None else {}
     hdrs["Link"] = f'<{kit.public_base}/help/dirs>; rel="help"'   # 1.59.0: Topic-Link
     if etag:

@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Q3 Infra Review — commentable prototype</title>
+<style>
+  :root { --ink:#1f1d1a; --muted:#6f6a62; --paper:#f7f4ee; --line:#d9d3c8; --card:#fffdf8; --accent:#1f6f5f; --bad:#a33a2a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:15px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; }
+  main { max-width:60rem; margin:0 auto; padding:2.5rem 1.5rem 8rem; }
+  h1 { font-size:2rem; margin:0 0 .3rem; letter-spacing:-.02em; }
+  .sub { color:var(--muted); margin:0 0 2rem; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:1rem; margin-bottom:2rem; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:1.1rem 1.2rem; position:relative; }
+  .card h3 { margin:0 0 .3rem; font-size:1rem; }
+  .card .v { font-size:1.9rem; font-weight:600; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+  .card .d { color:var(--muted); font-size:.85rem; }
+  .card .v.bad { color:var(--bad); }
+  table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  th,td { text-align:left; padding:.6rem .9rem; border-bottom:1px solid var(--line); font-size:.92rem; }
+  th { background:#efe9de; font-weight:600; font-size:.8rem; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+  tr:last-child td { border-bottom:0; }
+  td.num { font-variant-numeric:tabular-nums; }
+
+  /* ── comment layer ─────────────────────────────────────────── */
+  [data-cmt] { position:relative; }
+  [data-cmt]:hover { outline:2px dashed var(--accent); outline-offset:4px; cursor:crosshair; cursor:comment; }
+  .cmt-pin { position:absolute; top:-10px; right:-10px; width:22px; height:22px; border-radius:50%; background:var(--accent); color:#fff; border:2px solid var(--card); font:700 11px/18px system-ui; text-align:center; cursor:pointer; box-shadow:0 1px 4px rgba(0,0,0,.2); }
+  .cmt-pin.open { background:var(--bad); }
+  .cmt-pin.done { background:var(--muted); }
+  .cmt-pin:hover { transform:scale(1.15); }
+
+  #cmt-dock { position:fixed; right:0; top:0; bottom:0; width:min(24rem,100%); background:var(--card); border-left:1px solid var(--line); box-shadow:-8px 0 30px rgba(0,0,0,.08); display:flex; flex-direction:column; transform:translateX(100%); transition:transform .2s ease; z-index:50; }
+  #cmt-dock.show { transform:none; }
+  #cmt-dock header { padding:.9rem 1.1rem; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; }
+  #cmt-dock header h2 { margin:0; font-size:.95rem; }
+  #cmt-dock header button { background:none; border:0; font-size:1.3rem; cursor:pointer; color:var(--muted); line-height:1; }
+  #cmt-list { flex:1; overflow:auto; padding:.8rem 1.1rem; }
+  .cmt { padding:.7rem 0; border-bottom:1px solid var(--line); font-size:.9rem; }
+  .cmt .who { color:var(--muted); font-size:.78rem; display:flex; justify-content:space-between; margin-bottom:.25rem; }
+  .cmt .on { color:var(--accent); font-size:.78rem; margin-bottom:.2rem; }
+  .cmt .txt { white-space:pre-wrap; }
+  .cmt.done .txt { color:var(--muted); text-decoration:line-through; }
+  .cmt .act { margin-top:.35rem; display:flex; gap:.8rem; }
+  .cmt .act button { background:none; border:0; color:var(--accent); font-size:.78rem; cursor:pointer; padding:0; }
+  .cmt .act button:hover { text-decoration:underline; }
+  #cmt-form { padding:.9rem 1.1rem; border-top:1px solid var(--line); }
+  #cmt-form .target { font-size:.78rem; color:var(--accent); margin-bottom:.4rem; min-height:1em; }
+  #cmt-form textarea { width:100%; min-height:5rem; border:1px solid var(--line); border-radius:6px; padding:.6rem; font:inherit; font-size:.9rem; resize:vertical; background:var(--paper); }
+  #cmt-form .row { display:flex; gap:.6rem; margin-top:.5rem; align-items:center; }
+  #cmt-form input { flex:1; border:1px solid var(--line); border-radius:6px; padding:.4rem .6rem; font:inherit; font-size:.85rem; background:var(--paper); }
+  #cmt-form button[type=submit] { background:var(--accent); color:#fff; border:0; border-radius:6px; padding:.5rem .9rem; font:inherit; font-weight:600; cursor:pointer; }
+  #cmt-form button[type=submit]:disabled { opacity:.5; cursor:wait; }
+  #cmt-status { font-size:.78rem; color:var(--muted); margin-top:.4rem; min-height:1em; }
+  #cmt-status.err { color:var(--bad); }
+  body.docked main { padding-right:min(24rem,100%); }
+  #cmt-toggle { position:fixed; right:1rem; bottom:1rem; background:var(--ink); color:#fff; border:0; border-radius:999px; padding:.55rem 1rem; font:inherit; font-size:.85rem; font-weight:600; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,.2); z-index:40; }
+  #cmt-toggle .n { background:var(--accent); border-radius:999px; padding:0 .45em; margin-left:.35em; font-size:.78rem; }
+  .hint { font-size:.85rem; color:var(--muted); margin:-1rem 0 2rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Q3 Infra Review</h1>
+  <p class="sub">Reliability, latency, cost — what changed and what it cost us.</p>
+  <p class="hint">💬 Click any highlighted block to comment. The agent reads your comments and updates this page in place.</p>
+
+  <section class="cards" id="kpis">
+    <div class="card" data-cmt="kpi-uptime"><h3>Uptime</h3><div class="v bad">99.62%</div><div class="d">−0.31 pts vs Q2 · 3 incidents &gt; 10 min</div></div>
+    <div class="card" data-cmt="kpi-p95"><h3>p95 latency</h3><div class="v">412 ms</div><div class="d">+38 ms · EU→US hop in checkout path</div></div>
+    <div class="card" data-cmt="kpi-cost"><h3>Infra cost</h3><div class="v">$8,940</div><div class="d">−12% · reserved instances, 2 regions</div></div>
+  </section>
+
+  <table id="incidents" data-cmt="incidents-table">
+    <thead><tr><th>Incident</th><th>Date</th><th>Duration</th><th>Cause</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td>Checkout outage</td><td>Aug 12</td><td class="num">47 min</td><td>Redis failover split-brain</td><td>Fixed</td></tr>
+      <tr><td>API 5xx spike</td><td>Sep 03</td><td class="num">12 min</td><td>Connection pool exhaustion</td><td>Fixed</td></tr>
+      <tr><td>Search degreaded</td><td>Sep 21</td><td class="num">31 min</td><td>Index rebuild on live node</td><td>Open</td></tr>
+    </tbody>
+  </table>
+
+  <section style="margin-top:2rem" data-cmt="next-steps">
+    <h2 style="font-size:1.2rem">Next steps</h2>
+    <ol>
+      <li>Move checkout cache to same-region replica (Q4)</li>
+      <li>Add connection-pool metrics dashboard</li>
+      <li>Blue/green index rebuilds</li>
+    </ol>
+  </section>
+</main>
+
+<button id="cmt-toggle" type="button">Comments<span class="n">0</span></button>
+<aside id="cmt-dock" aria-label="Comments">
+  <header><h2>Comments</h2><button type="button" id="cmt-close" title="Close">×</button></header>
+  <div id="cmt-list"></div>
+  <form id="cmt-form">
+    <div class="target" id="cmt-target">Click a block on the page to anchor your comment.</div>
+    <textarea id="cmt-text" placeholder="Your comment…" required></textarea>
+    <div class="row">
+      <input id="cmt-name" placeholder="Name (optional)" maxlength="40">
+      <button type="submit" id="cmt-send">Send</button>
+    </div>
+    <div id="cmt-status"></div>
+  </form>
+</aside>
+
+<script>
+(function () {
+  var KEY = 'CMTKEY';
+  var URL = '/throway/d/' + KEY + '/comments.json';  // same-origin: PUT works without CORS
+  var OPEN = 'open', DONE = 'done';
+  var list = [], target = null, etag = null;
+
+  var $ = function (s) { return document.querySelector(s); };
+  var dock = $('#cmt-dock'), listEl = $('#cmt-list'), statusEl = $('#cmt-status'), toggle = $('#cmt-toggle');
+  var author = localStorage.getItem('cmt-author') || '';
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+  function label(id) { var el = document.querySelector('[data-cmt="' + id + '"]'); if (!el) return id; var h = el.querySelector('h2,h3,td,th,.v,li'); return (h ? h.textContent : el.textContent).trim().replace(/\s+/g,' ').slice(0, 60) || id; }
+  function openCount() { return list.filter(function (c) { return c.status !== DONE; }).length; }
+
+  function render() {
+    listEl.innerHTML = list.length ? '' : '<div style="color:var(--muted);font-size:.85rem;padding:1rem 0">No comments yet.</div>';
+    list.forEach(function (c, i) {
+      var d = document.createElement('div');
+      d.className = 'cmt' + (c.status === DONE ? ' done' : '');
+      d.innerHTML = '<div class="who"><span>' + esc(c.author || 'Anonymous') + '</span><span>' + esc((c.created || '').slice(0, 16).replace('T', ' ')) + '</span></div>' +
+        '<div class="on">↳ ' + esc(label(c.target)) + '</div><div class="txt">' + esc(c.text) + '</div>' +
+        '<div class="act"><button type="button" data-act="locate">Locate</button>' +
+        (c.status === DONE ? '<button type="button" data-act="reopen">Reopen</button>' : '<button type="button" data-act="done">Done</button>') +
+        '<button type="button" data-act="del">Delete</button></div>';
+      d.querySelector('[data-act=locate]').onclick = function () { locate(c.target); };
+      d.querySelector('[data-act=done]').onclick = function () { c.status = DONE; save(); };
+      d.querySelector('[data-act=reopen]').onclick = function () { c.status = OPEN; save(); };
+      d.querySelector('[data-act=del]').onclick = function () { if (confirm('Delete comment?')) { list.splice(i, 1); save(); } };
+      listEl.appendChild(d);
+    });
+    document.querySelectorAll('.cmt-pin').forEach(function (p) { p.remove(); });
+    var byTarget = {};
+    list.forEach(function (c) { (byTarget[c.target] = byTarget[c.target] || []).push(c); });
+    Object.keys(byTarget).forEach(function (t) {
+      var host = document.querySelector('[data-cmt="' + t + '"]'); if (!host) return;
+      var cs = byTarget[t], open = cs.filter(function (c) { return c.status !== DONE; }).length;
+      var pin = document.createElement('div');
+      pin.className = 'cmt-pin' + (open ? ' open' : ' done');
+      pin.textContent = cs.length; pin.title = cs.length + ' comment(s)';
+      pin.onclick = function (e) { e.stopPropagation(); dock.classList.add('show'); document.body.classList.add('docked'); locate(t); };
+      host.appendChild(pin);
+    });
+    toggle.querySelector('.n').textContent = openCount();
+    toggle.style.display = openCount() ? '' : 'none';
+  }
+
+  function locate(id) {
+    target = id; var el = document.querySelector('[data-cmt="' + id + '"]');
+    $('#cmt-target').textContent = 'On: ' + label(id);
+    document.querySelectorAll('[data-cmt]').forEach(function (x) { x.style.outline = ''; });
+    if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.style.outline = '2px solid var(--accent)'; el.style.outlineOffset = '6px'; }
+    $('#cmt-text').focus();
+  }
+
+  function load() {
+    fetch(URL, { cache: 'no-store' }).then(function (r) { if (!r.ok) throw 0; etag = r.headers.get('ETag'); return r.json(); })
+      .then(function (d) { list = Array.isArray(d) ? d : (d.comments || []); render(); })
+      .catch(function () { list = []; render(); });
+  }
+
+  function save() {
+    toggle.disabled = true;
+    fetch(URL, { method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, etag ? { 'If-Match': etag } : {}), body: JSON.stringify(list) })
+      .then(function (r) {
+        if (r.status === 412) { throw new Error('Someone else changed the comments — reloading'); }
+        if (!r.ok) { throw new Error('HTTP ' + r.status); }
+        etag = r.headers.get('ETag') || etag; render();
+      })
+      .catch(function (e) { statusEl.className = 'err'; statusEl.textContent = 'Could not save: ' + e.message; load(); })
+      .finally(function () { toggle.disabled = false; });
+  }
+
+  document.querySelectorAll('[data-cmt]').forEach(function (el) {
+    el.addEventListener('click', function (e) { if (e.target.closest('.cmt-pin')) return; dock.classList.add('show'); document.body.classList.add('docked'); locate(el.dataset.cmt); });
+  });
+  toggle.onclick = function () { dock.classList.toggle('show'); document.body.classList.toggle('docked'); };
+  $('#cmt-close').onclick = function () { dock.classList.remove('show'); document.body.classList.remove('docked'); };
+  $('#cmt-form').onsubmit = function (e) {
+    e.preventDefault();
+    var text = $('#cmt-text').value.trim(); if (!text) return;
+    author = $('#cmt-name').value.trim(); localStorage.setItem('cmt-author', author);
+    list.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), target: target || 'page', author: author, text: text, created: new Date().toISOString(), status: OPEN });
+    $('#cmt-text').value = ''; statusEl.className = ''; statusEl.textContent = '';
+    save();
+  };
+  setInterval(function () { if (!dock.classList.contains('show')) load(); }, 15000);  // light poll: new comments appear
+  load();
+})();
+</script>
+</body>
+</html>

@@ -284,6 +284,37 @@ Without `If-Match` the old last-write-wins behaviour applies (compatible);
 `If-Match: *` means "exists". `If-None-Match` on `GET` answers `304` for an
 unchanged file. The browser editor sends `If-Match` and says so on `412`.
 
+## Comments — element-bound, per dir (since 1.66.0)
+
+A shared page (review doc, spec, visualize page) is commented in the
+browser — pinned to a block — and an agent reads the comments back as
+data and rebuilds in place. Every comment carries a `target` (CSS
+selector or free anchor) the client resolves to a pin.
+
+```
+GET    /d/<key>/comments           list — always 200 on a live dir (comments: [] when none)
+POST   /d/<key>/comments           JSON: target, text, author?   → 201 + Location + ETag
+PATCH  /d/<key>/comments/<id>      JSON: status = open | done    (ack / reopen)
+DELETE /d/<key>/comments/<id>      remove
+```
+
+- **Storage:** comments live in the dir manifest, not as a file — never in
+  the listing, travel with the dir (expiry, retention, delete), counted in
+  `GET /d/<key>` as `comments_total` / `comments_open`. A comment slides
+  the dir lifetime like an edit and is logged in the dir history
+  (`action: comment`).
+- **Who may write:** `POST` is open to everyone with the URL — on
+  write-token dirs too (commenting is the point of a shared review doc;
+  the token protects the files). `PATCH`/`DELETE` follow the dir
+  write-token rules. Retained dirs without `open` need the retain token.
+- **Concurrency:** strong `ETag` over the list; `If-None-Match` → `304`.
+  `POST` with `If-Match` → `412` + `current_etag` when someone commented
+  in between. `PUT /d/<key>/comments` → `405` (comments are created with
+  `POST`).
+- **Limits** (`THROWAWAY_COMMENT_*`): text ≤ 2000 chars, author ≤ 40,
+  ≤ 200 per dir, 20 s cooldown per IP and dir (`429` + `Retry-After`).
+- Text is immutable — to change a comment, delete and re-comment.
+
 ## Editing contract (since 1.64.0)
 
 - **Create-on-PUT:** `PUT /d/<key>/<new>.md` on a *missing* dir file creates
@@ -457,6 +488,10 @@ schlägt beim Push an.)
 | auth_login | [Account](#account--free-email-registration-since-1550) |
 | auth_whoami | [Account](#account--free-email-registration-since-1550) |
 | render | [Markdown](#browser-rendering-since-1270--1280) (`POST /render`) |
+| comments_list | [Comments](#comments--element-bound-per-dir-since-1660) |
+| comments_add | [Comments](#comments--element-bound-per-dir-since-1660) |
+| comments_status | [Comments](#comments--element-bound-per-dir-since-1660) |
+| comments_delete | [Comments](#comments--element-bound-per-dir-since-1660) |
 | rename_file | [Editing contract](#editing-contract-since-1640) |
 | rename_dir_file | [Editing contract](#editing-contract-since-1640) |
 | pics_create | [Pics](#pics--event-galleries-pics-since-1200) |

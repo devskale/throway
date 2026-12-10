@@ -30,7 +30,7 @@ import html as _html
 from urllib.parse import unquote, quote, urlparse, urljoin
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from throway import authreg, contract, dirs, index, og, pics, retain, storage as _storage
+from throway import authreg, comments, contract, dirs, index, og, pics, retain, storage as _storage
 from throway import mailer as _mailer
 
 
@@ -146,7 +146,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.65.0"
+VERSION = "1.66.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -934,6 +934,9 @@ HELP.update(pics.HELP_TOPICS)
 HELP_ORDER.append("pics")
 HELP.update(retain.HELP_TOPICS)
 HELP_ORDER.append("retention")
+# 1.66.0: element-gebundene Kommentare pro Dir (Issue comments-modul)
+HELP.update(comments.HELP_TOPICS)
+HELP_ORDER.append("comments")
 # 1.59.0 (affordances): Account als eigenes Topic — die Registration war
 # vorher nur im 403-Text und in zwei Prosa-Saetzen auffindbar (0 Treffer in
 # /api, 0 in /help), obwohl sie die beworbene Nutzung (ttl=) gate-t.
@@ -1982,6 +1985,11 @@ class Handler(BaseHTTPRequestHandler):
                             self.path.split("?", 1)[1] if "?" in self.path else "")
         parts = path.lstrip("/").split("/")
         if parts and parts[0] == DIR_NS and len(parts) >= 2 and parts[1]:
+            # 1.66.0: /d/<key>/comments[/<id>] — vor dem File-Dispatch, sonst
+            # wuerde ein File namens "comments" die Route schlucken
+            if len(parts) == 3 and parts[2] == "comments":
+                return comments.get(self._kit(), parts[1],
+                                    self.path.split("?", 1)[1] if "?" in self.path else "")
             return dirs.get(self._kit(), parts[1], parts[1:],
                             self.path.split("?", 1)[1] if "?" in self.path else "")
         parts = path.lstrip("/").split("/")
@@ -2194,6 +2202,11 @@ class Handler(BaseHTTPRequestHandler):
                 and not want_dir and "url" not in qp and not share \
                 and ("tag" in qp or "untag" in qp or "name" in qp):
             return self._file_tags(parts[0], qp)
+
+        # 1.66.0: POST /d/<key>/comments — Kommentar an ein Dir haengen
+        # (vor dem Add-Files-Zweig; der akzeptiert nur /d/<key>)
+        if parts and parts[0] == DIR_NS and len(parts) == 3 and parts[2] == "comments":
+            return comments.post(self._kit(), parts[1])
 
         # POST /d/<key> -> add files to an existing dir (multipart).
         # ?create=1 (1.57.0): create-or-get — ein fehlender benannter Dir
@@ -2691,8 +2704,10 @@ class Handler(BaseHTTPRequestHandler):
         if not self._rate(): return
         path = self.path.split("?", 1)[0].lstrip("/").rstrip("/")
         parts = path.split("/")
-        # DELETE /d/<key>[/<file>]
+        # DELETE /d/<key>[/<file>] (or one of its comments)
         if parts and parts[0] == DIR_NS and len(parts) >= 2 and parts[1]:
+            if len(parts) == 4 and parts[2] == "comments":
+                return comments.delete(self._kit(), parts[1], parts[3])
             return dirs.delete(self._kit(), parts[1], parts[1:])
         fid = parts[0]
         fp = _id_path(fid)
@@ -2749,6 +2764,9 @@ class Handler(BaseHTTPRequestHandler):
         p = self.path.split("?", 1)[0].lstrip("/")
         parts = p.split("/")
         # PUT /d/<key>/<file> -> edit a file inside a dir
+        if parts and parts[0] == DIR_NS and len(parts) == 3 and parts[2] == "comments":
+            return self._err(405, "comments are created with POST, not PUT",
+                             hint=f"POST {PUBLIC_BASE}/d/<key>/comments — see {PUBLIC_BASE}/help/comments")
         if parts and parts[0] == DIR_NS and len(parts) >= 3:
             return dirs.edit(self._kit(), parts[1], parts[1:], append=False)
         if parts and parts[0] == DIR_NS and len(parts) == 2 and parts[1]:
@@ -2839,6 +2857,8 @@ class Handler(BaseHTTPRequestHandler):
         p = self.path.split("?", 1)[0].lstrip("/")
         parts = p.split("/")
         # PATCH /d/<key>/<file> -> append to a file inside a dir
+        if parts and parts[0] == DIR_NS and len(parts) == 4 and parts[2] == "comments":
+            return comments.patch(self._kit(), parts[1], parts[3])
         if parts and parts[0] == DIR_NS and len(parts) >= 3:
             return dirs.edit(self._kit(), parts[1], parts[1:], append=True)
         if parts and parts[0] == DIR_NS and len(parts) == 2 and parts[1]:
@@ -3159,6 +3179,7 @@ function copyDesc() {{
             },
         }
         spec["endpoints"].update(pics.api_endpoints(PUBLIC_BASE))
+        spec["endpoints"].update(comments.api_endpoints(PUBLIC_BASE))
         # 1.62.0 (A6, progressive discovery): jede Route traegt ihren
         # Namespace (ns) und einen Help-Pointer; ?ns=core|pics|account|meta
         # schichtet die Liste (Default weiter: alle — kompatibel).
@@ -3176,6 +3197,8 @@ function copyDesc() {{
         for _k, _ep in spec["endpoints"].items():
             if _k.startswith("pics_"):
                 _ep["ns"], _ep["help"] = "pics", PUBLIC_BASE + "/help/pics"
+            elif _k.startswith("comments_"):
+                _ep["ns"], _ep["help"] = "core", PUBLIC_BASE + "/help/comments"
             elif _k.startswith("auth_"):
                 _ep["ns"], _ep["help"] = "account", PUBLIC_BASE + "/help/account"
             elif _k in _HELP_BY:

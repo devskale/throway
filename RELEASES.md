@@ -1,9 +1,50 @@
 # throway — Releases
 
-**Current version:** `1.65.0`
+**Current version:** `1.66.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
+
+---
+
+## 1.66.0 — 2026-12-10 — Comments: element-gebundene Kommentare pro Dir
+
+Eine geteilte Seite auf throway (Review-Doc, Spec, visualize-Seite) lässt
+sich im Browser kommentieren — gepinnt an einen Block — und ein Agent liest
+die Kommentare als Daten zurück und baut die Seite an Ort und Stelle um.
+Jeder Kommentar trägt ein `target` (CSS-Selector „#kpi-uptime" oder freier
+Anker), das der Client zu einem Pin auflöst. Vorher blieb dafür nur
+Fließtext (giscus/utterances) oder ein zweiter Server + DB (Waline/Isso) —
+kein Weg, ein `target` als Datenfeld agent-lesbar abzulegen.
+
+- **Routen:** `GET`/`POST /d/<key>/comments`,
+  `PATCH`/`DELETE /d/<key>/comments/<id>` (`status: open|done` = ack /
+  reopen). `PUT …/comments` → 405 (Kommentare entstehen per POST).
+- **Storage:** Kommentare leben im Dir-Manifest, nicht als Datei — nie im
+  Listing, reisen mit dem Dir (Expiry, Retention, Delete), in
+  `GET /d/<key>` als `comments_total` / `comments_open` gezählt; ein
+  Kommentar schiebt die Dir-Lebenszeit wie ein Edit und wird in der Dir-
+  History geloggt (`action: comment`).
+- **Wer darf schreiben:** `POST` offen für jeden mit der URL — auch auf
+  Write-Token-Dirs (das Token schützt die Dateien, nicht die Kommentare;
+  retained ohne `open` braucht das Retain-Token). `PATCH`/`DELETE` folgen
+  den Write-Token-Regeln des Dirs.
+- **Concurrency:** starker `ETag` über die Liste; `If-None-Match` → 304;
+  `POST` mit `If-Match` → 412 + `current_etag`, wenn zwischendurch jemand
+  kommentiert hat.
+- **Limits** (`THROWAWAY_COMMENT_*`): Text ≤ 2000 Zeichen, Author ≤ 40,
+  ≤ 200 pro Dir, 20 s Cooldown pro IP + Dir (429 + `Retry-After`; 0 = aus).
+- **Text ist unveränderlich** — ändern heißt löschen und neu kommentieren.
+- **Neu:** `throway/comments.py` (Querschnitts-Modul nach der retain.py-
+  Regel: Dispatcher-Touchpoints in store.py, Konzeptlogik im Modul; kein
+  eigener Namespace, kein eigener Pool), `/help/comments`, `/api`-Einträge
+  (`ns: core`), `protos/comments/demo.html`.
+- **Client** (visualize-Skill: Pin-Dock, `visualize comments <file>`)
+  folgt als zweites Issue.
+
+Tests: 24 neue (tests/test_comments.py) — CRUD über HTTP, Limits (400),
+404 auf fehlendem Dir, Write-Token-Semantik, ETag-412, Cooldown-429,
+Delete-Pfad im selben Commit.
 
 ---
 
