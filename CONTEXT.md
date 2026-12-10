@@ -6,13 +6,14 @@ wachsen, wenn Gespräche sie schärfen.
 
 ## Objekte
 
-**File** — Eine Einzeldatei unter `/<hex-id>`. Feste Lifetime (Default 4 h,
+**File** — Eine Einzeldatei unter `/<slug-id>` (`wort-wort-wort`, 1.67.0;
+Legacy-Hex-16 läuft regulär aus). Feste Lifetime (Default 4 h,
 `ttl=` bis 14 d), Metadaten in `<id>.meta`. Kleinste Einheit des Pools.
 
-**Bundle** — Mehrere Dateien aus einem Multipart-Upload unter `/<hex-id>/`;
+**Bundle** — Mehrere Dateien aus einem Multipart-Upload unter `/<slug-id>/`;
 feste Lifetime wie ein File. Engine-Objekt: kein Sliding, keine Write-Gates.
 
-**Dir** — Ein Workspace-Verzeichnis unter `/d/<key>` (`key` = opaque Hex-Id
+**Dir** — Ein Workspace-Verzeichnis unter `/d/<key>` (`key` = opaque Slug-Id
 oder Name), adressierbar per Id ODER Name. Was einen Dir ausmacht:
 - **sliding lifetime** — jede Aktivität (add/edit/delete) schiebt
   `expires_at` um das `ttl` nach vorn, gedeckelt am absoluten Maximum

@@ -1,9 +1,45 @@
 # throway — Releases
 
-**Current version:** `1.66.0`
+**Current version:** `1.67.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
+
+---
+
+## 1.67.0 — 2026-12-10 — Slug-IDs: sprechende URLs (slug-slug-slug statt hex)
+
+Öffentliche Objekt-IDs sind jetzt drei verschiedene Wörter aus einer
+kuratierten 4096-Wortliste, `-`-gejoined („sight-marco-rugby") — lesbare,
+teilbare URLs wie in SOTA-Apps (Heroku, GitHub-Vorschläge, Vercel). Vorher:
+16-stelliges Hex (`secrets.token_hex(8)`).
+
+- **Neu:** `throway/slugid.py` (reine Mechanik: Wordlist + Generator +
+  Muster-Erkennung; importiert nichts aus dem Paket) + `slugwords.txt`
+  (versioniert; deterministisch generiert via
+  `scripts/gen-slugwords.py`: google-10000-english no-swears, Filter
+  `^[a-z]{3,7}$`, eigene Profanity-Denylist, Seed 42).
+- **Umgestellt:** Single-Files, Bundles, unbenannte Dirs, unbenannte
+  Pics-Galleries und Pic-IDs. Unverändert (Geheimnisse bzw. keine URL-
+  Objekte): write-/gallery-admin-/retain-/session-token, ETag,
+  comment-cids, benannte Dir-/Gallery-Namen (User-Wahl).
+- **Kollisionen:** `new_id(exists=)` prüft gegen den jeweiligen Storage-
+  Namespace und retryt; nach 64 Versuchen Fallback auf hex — die
+  Generierung scheitert nie hart. 3 distinct Wörter (~36 bit statt 64) —
+  derselbe Trade-off wie alle Slug-Apps, dokumentiert im Modul.
+- **Legacy:** hex-16-IDs bleiben gültig (`is_opaque_id` = hex-16 ODER
+  slug); Bestandsobjekte laufen regulär ab (bis 14 d).
+- **Name-first (`dirs.create`):** create-or-get entscheidet der Aufrufer
+  (`generated=`), nicht das Muster — ein *benannter* Dir wie
+  „swift-river-otter" behält Namens-Semantik, Listing-Titel und
+  create-or-get; ein generierter Key greift nie auf einen fremden Dir zu.
+- **pics:** `_HEX` → `_ID` (slug | legacy hex) an allen pid-Stellen
+  (serve, like, moderate, listing, stars, warmup) — Pfad-Safety bleibt
+  (nur `[a-z-]`/`[0-9a-f]`, kein Traversal); comment-cids bleiben hex.
+
+Tests: 13 neue (tests/test_slugid.py) — Wordlist-Invarianten,
+Format/Uniqueness/Retry/Fallback, HTTP für alle 5 Objektarten, name-first,
+Legacy-Hex-Akzeptanz. Suite 336 passed.
 
 ---
 

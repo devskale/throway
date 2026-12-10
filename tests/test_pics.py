@@ -99,10 +99,12 @@ def test_named_gallery_create_or_get(srv):
     assert st == 200
     assert m2.get("existed") is True
     assert "token" not in m2 and "admin_url" not in m2
-    # display names (not key-shaped) get a fresh hex id
+    # display names (not key-shaped) get a fresh slug id (1.67.0)
     st, m3 = create(srv, "create=1&name=Hochzeit%20M%C3%BCnchen")
     assert st == 200 and m3["id"] != "hochzeit-2026"
-    assert len(m3["id"]) == 16 and m3["name"].startswith("Hochzeit")
+    import re
+    assert re.fullmatch(r"[a-z]{3,7}(?:-[a-z]{3,7}){2}", m3["id"]), m3["id"]
+    assert m3["name"].startswith("Hochzeit")
 
 
 def test_named_gallery_rejects_invalid_keys(srv):

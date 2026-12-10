@@ -1,7 +1,8 @@
 """dirs — the unified dir storage for throway (see /help/dirs).
 
 One concept under /d/<key>: a workspace directory with a <key>.meta
-manifest + a <key>.history log, addressable by opaque hex id or by name
+manifest + a <key>.history log, addressable by opaque slug id (1.67.0; legacy
+hex runs out) or by name
 (create-or-get). Sliding lifetime, optional write token, edit history,
 whole-dir zip. Extracted from store.py in 1.49.0; the dir domain lives
 here, the HTTP routing stays in store.py.
@@ -57,7 +58,7 @@ from throway import storage as _storage
 import time
 from urllib.parse import quote, unquote
 
-from throway import og, retain
+from throway import og, retain, slugid
 
 
 def _env_int(name, default):
@@ -206,10 +207,19 @@ def valid_name(name):
     return True, None
 
 
-def is_hex_id(s):
-    """True if the key looks like an opaque hex id (16 lowercase hex chars).
-    A dir key is either a hex id (unnamed) or a valid name."""
-    return bool(re.fullmatch(r"[0-9a-f]{16}", s))
+def is_opaque_id(s):
+    """True for generated ids: legacy hex-16 (pre-1.67.0 objects live
+    on until they expire) or slug-slug-slug (1.67.0+, throway.slugid).
+    A dir key is an opaque id (unnamed) or a valid name. Classification
+    only — create() takes the intent from its caller (generated=), it
+    never infers it from the shape."""
+    return slugid.is_opaque_id(s)
+
+
+def new_key():
+    """Fresh unnamed dir key: slug-slug-slug (1.67.0), collision-checked
+    against the /d namespace (ids and names share one disk namespace)."""
+    return slugid.new_id(exists=lambda k: os.path.exists(_path(k)))
 
 
 def parse_ttl(s):
@@ -331,14 +341,20 @@ def _write_files(kit, key, dirpath, meta, files, create=False):
 # --- dispatch: create / add / share ------------------------------------------
 
 @_locked
-def create(kit, key, qp, initial_files=None, retained=False):
-    """Create (or get, if named & exists) a dir. key is a hex id (unnamed)
-    or a name. initial_files is a list of (name, data, ctype) or None."""
+def create(kit, key, qp, initial_files=None, retained=False, generated=False):
+    """Create (or get, if it already exists) a dir. key is a name
+    (generated=False: create-or-get) or a server-generated id
+    (generated=True: slug-slug-slug, 1.67.0+ — legacy hex-16 before).
+    initial_files is a list of (name, data, ctype) or None."""
     now = time.time()
     dirpath = _path(key)
-    # named create-or-get
-    if not is_hex_id(key):
-        existing = _meta(key)
+    existing = _meta(key)
+    # create-or-get gilt fuer Named-Dirs ODER, wenn unter dem Key schon ein
+    # Entry liegt ("name-first", 1.67.0). Die Absicht liefert der Aufrufer
+    # (generated=), nicht das Muster: ein Name wie "swift-river-otter"
+    # bleibt Name (meta["name"], Listing-Titel), auch wenn er slug-foermig
+    # ist — und ein frisch generierter Key nie ein fremder Dir.
+    if existing is not None or not generated:
         if existing is not None:
             if kit.meta_expired(existing, now):
                 shutil.rmtree(dirpath, ignore_errors=True)
@@ -397,7 +413,7 @@ def create(kit, key, qp, initial_files=None, retained=False):
     else:
         meta["expires"] = now + ttl
         meta["max_age"] = ttl
-    if is_hex_id(key):
+    if generated:
         meta["id"] = key
     else:
         meta["name"] = key
@@ -1373,7 +1389,8 @@ HELP_TOPICS = {
         "title": "Dirs",
         "summary": "One dir concept under /d/<key>: id or name, sliding lifetime, history",
         "body": """CREATE a DIR (one unified concept, addressable by id or name):
-   POST {PUBLIC_BASE}/?dir=1            -> unnamed dir, opaque hex id
+   POST {PUBLIC_BASE}/?dir=1            -> unnamed dir, opaque slug id
+                                        (wort-wort-wort, 1.67.0)
    POST {PUBLIC_BASE}/?dir=1&name=<name>[&listed=1][&tag=<tag>][&ttl=<h|d>]
         -> named dir (create-or-get); flags apply only on first creation
    Naming: 5-32 chars, [a-z0-9-], must contain a letter, not a reserved word.

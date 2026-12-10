@@ -30,7 +30,7 @@ import html as _html
 from urllib.parse import unquote, quote, urlparse, urljoin
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from throway import authreg, comments, contract, dirs, index, og, pics, retain, storage as _storage
+from throway import authreg, comments, contract, dirs, index, og, pics, retain, slugid, storage as _storage
 from throway import mailer as _mailer
 
 
@@ -55,7 +55,8 @@ RATE_LIMIT = _env_int("THROWAWAY_RATE_LIMIT", 100)                      # req/mi
 TTL_HOURS = _env_int("THROWAWAY_TTL_HOURS", 4)                          # default URL lifetime
 
 # Dirs — one unified concept under /d/<key>. A dir is addressable by an
-# opaque hex id (unnamed) or a memorable name (named). Sliding lifetime,
+# opaque slug id (unnamed, 1.67.0; legacy hex pre-1.67.0) or a memorable
+# name (named). Sliding lifetime,
 # optional tags/listed, and a lightweight edit history.
 DIR_NS = dirs.NS                       # namespace prefix for all dirs (owned by throway.dirs, 1.49.0)
 # dir lifetimes + history limit are owned by throway/dirs.py (env-tuned
@@ -146,7 +147,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.66.0"
+VERSION = "1.67.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -749,7 +750,7 @@ LIFETIME (optional):
 SHARE NAME (optional):
    POST {PUBLIC_BASE}/?share=my-note
    -> store the upload under a chosen, memorable name (create-or-get, like a
-      named dir) at /d/my-note, instead of a random hex id. Rules: 5-32 chars
+      named dir) at /d/my-note, instead of a random slug id. Rules: 5-32 chars
       [a-z0-9-], >=1 letter, not a reserved word. Sliding lifetime (default
       7d; anonymous &ttl= capped at 7d, registered up to 14d — /help/account).
       For markdown docs (rendering, edits,
@@ -2318,7 +2319,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._err(400, f"invalid dir name: {reason}")
                 key = name_hint
             else:
-                key = secrets.token_hex(8)
+                key = dirs.new_key()
             ttl = _ttl_or_400(self, qp, kind="dir")
             if ttl is False:
                 return
@@ -2338,7 +2339,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self._err(413, f"too large (max {MAX_FILE // (1024 * 1024)}MB)")
                     data = self.rfile.read(length)
                     initial = [(name_hint or "file", data, "application/octet-stream")]
-            return dirs.create(self._kit(), key, qp, initial, retained=retained)
+            return dirs.create(self._kit(), key, qp, initial, retained=retained,
+                               generated=not name_hint)
 
         ctype = self.headers.get("Content-Type", "application/octet-stream")
         # multipart/form-data upload (browser-friendly / -F)
@@ -2594,7 +2596,7 @@ class Handler(BaseHTTPRequestHandler):
                retained=False):
         if len(data) > MAX_FILE:
             return self._err(413, f"too large (max {MAX_FILE // (1024 * 1024)}MB)")
-        fid = secrets.token_hex(8)
+        fid = slugid.new_id(exists=lambda k: os.path.exists(_id_path(k)))
         fp = _id_path(fid)
         with open(fp, "wb") as f:
             f.write(data)
@@ -2652,7 +2654,7 @@ class Handler(BaseHTTPRequestHandler):
         if not clean:
             return self._err(400, "no valid file parts")
         names = _dedupe_names([n for n, _, _ in clean])
-        fid = secrets.token_hex(8)
+        fid = slugid.new_id(exists=lambda k: os.path.exists(os.path.join(ROOT, k)))
         dirpath = os.path.join(ROOT, fid)
         os.makedirs(dirpath, exist_ok=True)
         files_map = {}
@@ -3149,7 +3151,7 @@ function copyDesc() {{
                 "browse_files": {"method": "GET", "url": PUBLIC_BASE + "/browse?tag=<t>[&q=<substr>][&sort=created|name|size|expires][&order=asc|desc]", "note": "JSON listing of live single files for agents (HTML page for browsers). Filter by one or more &tag= values (AND), by name/tag substring &q=; sort with &sort= (default created) and &order= (default desc). Each entry: id, url, name, content_type, size, tags, created_at, expires_at."},
                 "tag_file": {"method": "POST", "url": PUBLIC_BASE + "/<id>?tag=<t>[&tag=<t2>][&untag=<t3>]", "note": "update tags on an existing single file without touching its content or expiry. Tags: lowercase [a-z0-9-], 1-24 chars, max 5 per file."},
                 "download_bundle_file": {"method": "GET", "url": PUBLIC_BASE + "/<id>/<filename>", "note": "serve a single file from a bundle; append &thumb=1 for a small cached WebP preview (raster images only; falls back to the original bytes)"},
-                "create_dir": {"method": "POST", "url": PUBLIC_BASE + "/?dir=1[&name=<name>][&listed=1][&tag=<tag>][&ttl=<h|d>][&write=1|<token>]", "note": "create a dir — unnamed (hex id) or named (create-or-get, 5-32 chars [a-z0-9-]); flags (listed, tag, ttl, write, show) apply on first creation only; multipart parts become the initial files; ttl default {DIR_DEFAULT_D}d (anonymous capped at 7d, registered up to {TTL_MAX_D} days, see /help/account). &write=1 returns write_token once (writes need X-Throway-Write); &show=1 (retain token) = public show-dir. Add later: POST /d/<key>[?create=1]; edits carry ETags (If-Match). Details: /help/dirs", "response": {"id": "str", "url": "str", "dir": True, "editable": False, "writable": "bool (permission: true = open dir, writes without token; false = write/retain token needed — NEVER read-only)", "persistence": {"type": "dir", "expires_at": "str", "extendable_by": "activity", "max_age": "int"}, "files": [{"name": "str", "url": "str", "size": "int", "content_type": "str", "editable": "bool"}], "expires_at": "str", "max_age": "int", "name": "str?", "listed": "bool?", "open?": "bool (show-dir)", "tags": ["str"]}},
+                "create_dir": {"method": "POST", "url": PUBLIC_BASE + "/?dir=1[&name=<name>][&listed=1][&tag=<tag>][&ttl=<h|d>][&write=1|<token>]", "note": "create a dir — unnamed (slug id) or named (create-or-get, 5-32 chars [a-z0-9-]); flags (listed, tag, ttl, write, show) apply on first creation only; multipart parts become the initial files; ttl default {DIR_DEFAULT_D}d (anonymous capped at 7d, registered up to {TTL_MAX_D} days, see /help/account). &write=1 returns write_token once (writes need X-Throway-Write); &show=1 (retain token) = public show-dir. Add later: POST /d/<key>[?create=1]; edits carry ETags (If-Match). Details: /help/dirs", "response": {"id": "str", "url": "str", "dir": True, "editable": False, "writable": "bool (permission: true = open dir, writes without token; false = write/retain token needed — NEVER read-only)", "persistence": {"type": "dir", "expires_at": "str", "extendable_by": "activity", "max_age": "int"}, "files": [{"name": "str", "url": "str", "size": "int", "content_type": "str", "editable": "bool"}], "expires_at": "str", "max_age": "int", "name": "str?", "listed": "bool?", "open?": "bool (show-dir)", "tags": ["str"]}},
                 "add_to_dir": {"method": "POST", "url": PUBLIC_BASE + "/d/<key>", "body": "multipart/form-data file parts, or a raw body (filename from ?name=, default: the dir name)", "note": "add files to a dir; slides expires_at forward by ttl; 401 without the X-Throway-Write token when the dir is write-protected; 404 + hint when the dir does not exist — ?create=1 creates a missing named dir and adds the parts in one call; raw-body content type comes from the request or is guessed from the filename (1.58.1)"},
                 "get_dir": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>", "note": "JSON listing for agents, HTML page for browsers"},
                 "get_dir_file": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>/<file>", "note": "fetch one file from a dir; append &thumb=1 for a small cached WebP preview (raster images only; falls back to the original bytes)"},

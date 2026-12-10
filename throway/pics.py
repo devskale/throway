@@ -61,7 +61,7 @@ import secrets
 import threading
 import time
 
-from throway import dirs as _dirs
+from throway import dirs as _dirs, slugid
 from throway import storage as _storage
 
 # --- config (own env family, like THROWAWAY_*) ----------------------------
@@ -106,9 +106,12 @@ HEIC_BRANDS = (b"heic", b"heix", b"hevc", b"heim", b"heis",
                b"mif1", b"msf1", b"avif")
 
 _HEX = re.compile(r"^[0-9a-f]{4,32}$")
-# gallery ids: hex (unnamed) OR dir-style memorable names (create-or-get):
-# 5-32 chars [a-z0-9-], >=1 letter, not a reserved word (validated via
-# store._valid_name at creation). Images (pids) stay hex-only.
+# object ids (pids, unnamed gids): slug-slug-slug (1.67.0) or legacy hex
+# (pre-1.67.0 objects, bis sie ablaufen) — comment-cids bleiben hex.
+# Ein Muster fuer beide; path-safety bleibt: nur [a-z-]/[0-9a-f], kein
+# Traversal. Gallery keys: dir-style memorable names (create-or-get,
+# 5-32 chars [a-z0-9-], >=1 letter, not reserved — store._valid_name).
+_ID = re.compile(r"^(?:[0-9a-f]{4,32}|[a-z]{3,7}(?:-[a-z]{3,7}){2})$")
 _GID = re.compile(r"^[a-z0-9][a-z0-9-]{3,31}$")
 
 
@@ -283,7 +286,7 @@ def pics_size(root):
     except OSError:
         return 0
     for f in names:
-        if _HEX.match(f):
+        if _ID.match(f):
             try:
                 total += os.path.getsize(os.path.join(d, f))
             except OSError:
@@ -325,7 +328,7 @@ def sweep(root, now=None):
     except OSError:
         return
     for f in names:
-        if not _HEX.match(f):
+        if not _ID.match(f):
             continue
         m = load_meta(root, f)
         expires = (m or {}).get("expires")
@@ -349,7 +352,7 @@ def all_pics(root, gid=None):
     except OSError:
         return []
     for f in names:
-        if not _HEX.match(f):
+        if not _ID.match(f):
             continue
         m = load_meta(root, f)
         if m and (gid is None or m.get("gid") == gid):
@@ -370,14 +373,15 @@ def _sorted_visible(items, likes=None, stars=None):
 
 
 def _parse_stars(query):
-    """?stars=a1b2,c3d4 — only hex pids, dedupe, keep link order."""
+    """?stars=<id>,<id> — nur bekannte ID-Formen (slug|legacy hex),
+    dedupe, keep link order."""
     out = []
     if "stars=" in query:
         for kv in query.split("&"):
             if kv.startswith("stars="):
                 for pid in kv[6:].split(","):
                     pid = pid.strip()
-                    if _HEX.match(pid) and pid not in out:
+                    if _ID.match(pid) and pid not in out:
                         out.append(pid)
     return out
 
@@ -447,7 +451,7 @@ def warm_existing(root):
         if not f.endswith(".meta"):
             continue
         pid = f[:-5]
-        if _HEX.match(pid) and os.path.isfile(_path(root, pid)):
+        if _ID.match(pid) and os.path.isfile(_path(root, pid)):
             _warm_kick(root, pid)
 
 
@@ -469,7 +473,7 @@ def store_pic(root, data, name, ip, gid, dedupe=True, bump=None):
         for pid_e, m_e in all_pics(root, gid):
             if m_e.get("sha256") == sha:
                 return pid_e, m_e, True        # idempotent: existing wins
-    pid = secrets.token_hex(8)
+    pid = slugid.new_id(exists=lambda k: os.path.exists(_path(root, k)))
     d = _dir(root)
     os.makedirs(d, exist_ok=True)
     tmp = os.path.join(d, pid + ".part")
@@ -499,7 +503,7 @@ def store_pic(root, data, name, ip, gid, dedupe=True, bump=None):
 @_storage.locked("pics")
 def moderate(root, pid, action, gid=None):
     """hide | unhide | delete — scoped to one gallery when gid is given."""
-    if not _HEX.match(pid or ""):
+    if not _ID.match(pid or ""):
         return False
     m = load_meta(root, pid)
     if not m or not os.path.isfile(_path(root, pid)):
@@ -590,7 +594,7 @@ def create_gallery(root, name, listed, ip):
     token. Mirrors dirs: a valid dir-style name ([a-z0-9-], 5-32, >=1
     letter, not reserved) becomes the gallery's key under /pics/g/<name>
     (create-or-get, idempotent); anything else is a display name on a
-    fresh hex id. Returns (gid, meta, existed). The token is only
+    fresh slug id (1.67.0). Returns (gid, meta, existed). The token is only
     meaningful for the creator: an existing named gallery is returned
     WITHOUT its token (never leak it to someone who just knows the name)."""
     now = time.time()
@@ -600,7 +604,7 @@ def create_gallery(root, name, listed, ip):
             return name, existing, True
         gid = name
     else:
-        gid = secrets.token_hex(8)
+        gid = slugid.new_id(exists=lambda k: os.path.exists(g_meta_path(root, k)))
     g = {
         "id": gid, "token": secrets.token_hex(24),
         "name": (name or "")[:80], "listed": bool(listed), "ip": ip,
@@ -685,7 +689,7 @@ def _toggle_obj_like(entry, fp):
 def toggle_image_like(root, pid, ip, ua):
     """Like/unlike one image (toggle per visitor fingerprint). Same
     visibility rules as _serve: hidden/expired/gone -> None."""
-    if not _HEX.match(pid or ""):
+    if not _ID.match(pid or ""):
         return None
     sweep(root)
     m = load_meta(root, pid)
@@ -710,7 +714,7 @@ def toggle_image_like(root, pid, ip, ua):
 @_storage.locked("pics")
 def toggle_comment_like(root, gid, cid, ip, ua):
     g = load_gallery(root, gid)
-    if not g or not _HEX.match(cid or ""):
+    if not g or not _HEX.match(cid or ""):  # cids bleiben hex (kein Slug)
         return None
     cl = load_comments(root, gid)
     for c in cl["list"]:
@@ -2117,7 +2121,7 @@ def _admin_json(kit, root, gid):
 
 def _serve(kit, root, pid, admin, query, gid=None):
     """Serve one image (or its thumb). Hidden -> 404 unless admin."""
-    if not _HEX.match(pid or ""):
+    if not _ID.match(pid or ""):
         return kit.send(404, "not found\n")
     sweep(root)
     fp = _path(root, pid)
@@ -2404,7 +2408,7 @@ def api_endpoints(store_base):
                     "the gallery's key at /pics/g/<name> (create-or-get, "
                     "idempotent; an existing named gallery is returned WITHOUT "
                     "its token). Anything else is a display name on a fresh "
-                    "hex id. Unlisted by default; &listed=1 puts it in GET /pics.",
+                    "slug id. Unlisted by default; &listed=1 puts it in GET /pics.",
             "response": {"id": "str", "url": "str", "admin_url": "str",
                          "token": "str", "existed?": "bool",
                          "expires_at": "str"},
@@ -2525,7 +2529,7 @@ CREATE (like dirs: create-or-get for dir-style names)
    A name like "hochzeit-2026" ([a-z0-9-], 5-32 chars) becomes the
    gallery's key: {PUBLIC_BASE}/pics/g/hochzeit-2026 (create-or-get,
    idempotent). Re-creating an existing named gallery returns it WITHOUT
-   the token. Any other name is a display name on a fresh hex id.
+   the token. Any other name is a display name on a fresh slug id.
 
 The gallery admin link is {PUBLIC_BASE}/pics/g/<gid>/<token>. With it
 you can hide, unhide, delete and reorder images. Galleries are unlisted
