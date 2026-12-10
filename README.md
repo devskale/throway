@@ -36,6 +36,11 @@ curl -X POST --data-binary @photo.png \
 
 # → {"id":"4f2a…","url":"https://skale.dev/throway/4f2a…","size":148,…}
 
+# readable URL (browsers get this by default; agents opt in) since 1.68.0
+curl -X POST --data-binary @photo.png \
+  "https://skale.dev/throway/?name=photo.png&slug=1"
+# → {"id":"luminous-steppe-ostrich","url":"https://skale.dev/throway/luminous-steppe-ostrich",…}
+
 # longer lifetime (anonymous max 4h; free email registration unlocks 14d)
 curl -X POST --data-binary @note.txt \
   "https://skale.dev/throway/?name=note.txt&ttl=24h"

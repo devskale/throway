@@ -24,6 +24,25 @@ are deleted. No auth required.
 | pics gallery | own 20 GB pool (full → 507 reject, never evicts), fixed 90-day lifetime, 30 MB max/image; ≤ 2048 px stored byte-identical (JPEG metadata stripped losslessly), larger downscaled to 2048 px WebP q90 (≤ 1 MB) |
 <!-- /gen:limits -->
 
+## IDs — readable slugs, opt-in for agents (since 1.67.0 / 1.68.0)
+
+Every create/upload takes `&slug=1` (force a readable id) or `&slug=0`
+(force hex). Without the flag the UA decides: **browsers get
+`adjective-scene-animal`** (`luminous-steppe-ostrich`, `swift-river-otter`),
+**agents get hex-16** (`4f2a9c…`, 16 chars). Applies to single files,
+bundles, unnamed dirs, unnamed galleries and pic ids; `?name=` stays a
+name (create-or-get, never an id). Invalid values → `400 bad_request`.
+
+```bash
+curl -X POST --data-binary @a.png "$BASE/?name=a.png&slug=1"   # -> slug id
+curl -X POST --data-binary @a.png "$BASE/?name=a.png"         # agent -> hex-16
+```
+
+Slugs come from three hand-curated lists (417 × 280 × 464 ≈ 2^25.7, see
+`docs/adr/0002-…`); a collision is re-rolled, never suffixed. The rate
+limit (all methods) guards the smaller address space — hex-16 and
+1.67.0 slugs stay addressable until their objects expire.
+
 ## Pics — event galleries (`/pics`, since 1.20.0)
 
 Anyone can create a gallery and becomes its admin via a per-gallery secret

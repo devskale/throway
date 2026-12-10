@@ -19,7 +19,7 @@ alike.
 - Upload **2+ files (multipart) → a bundle** under one URL; files served at
   `/throway/<id>/<file>`; `index.html` renders inline for browsers (a real
   throwaway website); agents get a zip
-- **Dirs** (one unified concept): create a dir (`?dir=1`, unnamed slug id or
+- **Dirs** (one unified concept): create a dir (`?dir=1`, unnamed id — slug for browsers / `&slug=1`, hex-16 for agents — or
   `&name=<name>` named), keep adding files, sliding lifetime (default 7 days,
   `ttl=` override clamped to [4h, 14d]), optional `listed=1` + tags, full CRUD
   under `/d/<key>`, and a **lightweight edit history** (`GET /d/<key>/history`
@@ -88,11 +88,12 @@ alike.
 
 ## Storage
 - Location: `/srv/storage2/throway/` (USB HDD)
-- Single files stored by random slug id (wort-wort-wort, 1.67.0; legacy hex
-  runs out); original name kept in `.meta`
+- Single files stored by random id (browser: adjective-scene-animal slug,
+  agent: hex-16 — `?slug=1` opts in, 1.68.0; legacy ids run out); original
+  name kept in `.meta`
 - Bundles stored as a directory per id: `ROOT/<bundleid>/` with the files plus
   a `<bundleid>.meta` manifest (shared expiry, ctype map)
-- Dirs stored at `ROOT/d/<key>/` (keys are slug ids or names; the `d/`
+- Dirs stored at `ROOT/d/<key>/` (keys are generated ids or names; the `d/`
   namespace keeps names from colliding with file/bundle ids) with a `<key>.meta`
   manifest (`type`, `created`, `updated`, `expires`, `max_age`, `listed`,
   `tags`, `files`) and a `<key>.history` log (last 50 edit entries)

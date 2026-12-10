@@ -1,9 +1,57 @@
 # throway — Releases
 
-**Current version:** `1.67.0`
+**Current version:** `1.68.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
+
+---
+
+## 1.68.0 — 2026-12-10 — Slug-IDs: kuratiert (adjektiv-ort-tier) und Opt-in für Agents
+
+SOTA-Check zu 1.67.0 (ADR 0002): Docker, Netlify, Glitch friendly-words,
+Ubuntu/petname, magic-wormhole, hrid — drei Takeaways: (1) kuratierte
+Listen mit grammatischem Sinn statt Wörterbuch, (2) drei Wörter ohne
+Suffix reichen bei kurzlebigen Objekten, Kollision → neu würfeln,
+(3) lesbar = wenig Entropie → Rate-Limit als Wächter und **Opt-in für
+die API**. 1.67.0 erfüllte nur (2) — und produzierte `stock-uni-cuts`
+und `levitra`.
+
+- **Kuratiert statt Wörterbuch:** `throway/slugid.py` hält drei
+  Hand-Listen im Code — ADJECTIVES (417) × SCENES (280: Orte, Gewächse,
+  Tageszeit, Wetter) × ANIMALS (464) → `luminous-steppe-ostrich`,
+  `breezy-garden-quokka`. Kopf immer Tier, Mitte immer Natur, Adjektiv
+  positiv/neutral; Pairings sind kindersicher von Konstruktion her
+  (Denylist + Self-Check beim Import nur als Wächter). Kein Datenfile
+  mehr — `slugwords.txt` und `gen-slugwords.py` sind raus; neu
+  `scripts/check-slugwords.py` (Format, Disjunktheit, Denylist,
+  optionales Wörterbuch, Entropie-Bericht).
+- **Opt-in für Agents:** Browser-Uploads (UA-Heuristik) bekommen Slugs
+  per Default, Agents hex-16 — `?slug=1` schaltet um, `?slug=0` zurück,
+  ungültiger Wert → 400. Gilt für Files, Bundles, unbenannte Dirs,
+  unbenannte Galleries und Pic-IDs; benannte Dirs/Galleries bleiben
+  Namen (`generated=` am Aufrufer — ein Name wie „swift-river-otter"
+  bleibt Name, Listing-Titel und create-or-get).
+- **Entropie, ehrlich:** 54 M ≈ 2^25,7 (petname ≈ 2^26). Wächter ist
+  das Rate-Limit an allen Methoden (100 req/min/IP): ein Scanner an der
+  Grenze rät 6000 IDs/h, Treffer ≈ Live-Objekte/54 M × 6000 — bei 1000
+  Live-Objekten ~0,1 pro Stunde und IP. Wer Schutz meint, nimmt
+  `?write=1` oder Retention, nicht eine URL.
+- **Erkennung über alle Generationen:** `is_slug` = jedes
+  wort-wort-wort (3–11 Buchstaben) — hex-16, 1.67.0-Wörterbuch-Slugs
+  und 1.68.0-Slugs bleiben addressierbar, bis die Objekte ablaufen
+  (≤ 14 d). pics `_ID` auf 3–11 nachgezogen (der Test fing die Naht:
+  `hummingbird` wäre durchs Gate gefallen).
+- **Doku:** ADR 0002 (SOTA-Tabelle, Optionen, Konsequenzen), /api
+  (`[&slug=1]` an upload/upload_bundle/create_dir, ID-Regel in den
+  Notes), `/help/files`, `/help/dirs`, `/help/pics`, API.md, README,
+  AGENTS.md (Semantik-Regel), CONTEXT.md, PRD.md.
+
+Tests: 17 (tests/test_slugid.py, neu geschrieben) — Listen-Invarianten
+und Denylist, Adressraum, beide Generatoren, Kollision/Fallback,
+Erkennung über drei ID-Generationen, HTTP für alle fünf Objektarten in
+beiden Modi, Override, 400, name-first. Suite 340 passed; validate-live
+50/50.
 
 ---
 

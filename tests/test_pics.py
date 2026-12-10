@@ -99,11 +99,12 @@ def test_named_gallery_create_or_get(srv):
     assert st == 200
     assert m2.get("existed") is True
     assert "token" not in m2 and "admin_url" not in m2
-    # display names (not key-shaped) get a fresh slug id (1.67.0)
+    # display names (not key-shaped) get a fresh id — agents get hex-16
+    # (slugs are opt-in via ?slug=1 since 1.68.0; see test_slugid.py)
     st, m3 = create(srv, "create=1&name=Hochzeit%20M%C3%BCnchen")
     assert st == 200 and m3["id"] != "hochzeit-2026"
     import re
-    assert re.fullmatch(r"[a-z]{3,7}(?:-[a-z]{3,7}){2}", m3["id"]), m3["id"]
+    assert re.fullmatch(r"[0-9a-f]{16}", m3["id"]), m3["id"]
     assert m3["name"].startswith("Hochzeit")
 
 

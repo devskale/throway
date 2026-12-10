@@ -6,11 +6,13 @@ wachsen, wenn Gespräche sie schärfen.
 
 ## Objekte
 
-**File** — Eine Einzeldatei unter `/<slug-id>` (`wort-wort-wort`, 1.67.0;
-Legacy-Hex-16 läuft regulär aus). Feste Lifetime (Default 4 h,
+**File** — Eine Einzeldatei unter `/<id>` (Browser: Slug `adjektiv-ort-tier`
+wie `swift-river-otter`, Agents: hex-16 — `?slug=1` opt-in, 1.68.0; Legacy-Hex-16
+und 1.67.0-Slugs laufen regulär aus). Feste Lifetime (Default 4 h,
 `ttl=` bis 14 d), Metadaten in `<id>.meta`. Kleinste Einheit des Pools.
 
-**Bundle** — Mehrere Dateien aus einem Multipart-Upload unter `/<slug-id>/`;
+**Bundle** — Mehrere Dateien aus einem Multipart-Upload unter `/<id>/`
+(ID-Regel wie File);
 feste Lifetime wie ein File. Engine-Objekt: kein Sliding, keine Write-Gates.
 
 **Dir** — Ein Workspace-Verzeichnis unter `/d/<key>` (`key` = opaque Slug-Id

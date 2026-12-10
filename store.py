@@ -147,7 +147,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.67.0"
+VERSION = "1.68.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -739,6 +739,8 @@ Base URL: {PUBLIC_BASE}""",
    POST {PUBLIC_BASE}/?name=filename.ext
    with the file bytes as the body.
    -> Returns JSON: id, url, size, name, content_type, expires_in, expires_at.
+   IDs: browsers get adjective-scene-animal slugs (swift-river-otter),
+   agents get hex-16 — add &slug=1 to opt in (&slug=0 to opt out).
 
 LIFETIME (optional):
    POST {PUBLIC_BASE}/?name=x.txt&ttl=24h
@@ -781,7 +783,8 @@ STORE A URL AS A DOCUMENT (link doc):
         "title": "Upload a bundle",
         "summary": "Multiple files under one URL (a mini website)",
         "body": """UPLOAD a BUNDLE (multiple files, e.g. a website):
-   POST {PUBLIC_BASE}/   with multipart/form-data containing 2+ file parts.
+   POST {PUBLIC_BASE}/   with multipart/form-data containing 2+ file parts
+                         (ids like uploads: slug for browsers, &slug=1 for agents).
    -> Returns JSON: id, url, bundle:true, files:[{{name,url,size,content_type}}...].
    The bundle URL serves index.html inline (or a zip for agents).
    Each file is reachable at {PUBLIC_BASE}/<id>/<filename>.""",
@@ -1117,6 +1120,12 @@ class _RequestKit:
     def header(self, name, default=None):
         """A request header value (e.g. Accept), `default` when absent."""
         return self._h.headers.get(name, default)
+
+    def want_slug(self, qp):
+        """(ok, slug) — 1.68.0: Slug-IDs (adjective-scene-animal) are opt-in
+        for agents (?slug=1); browsers (UA heuristic) get them by default,
+        ?slug=0 forces hex-16. Invalid value: (False, reason) -> 400."""
+        return self._h._want_slug(qp)
 
     def query_keys(self):
         """1.64.0: Query-Parameter-Namen (fail-laut gegen unbekannte Flags)."""
@@ -1657,6 +1666,19 @@ class Handler(BaseHTTPRequestHandler):
         return not any(b in ua for b in browsers)
 
 
+    def _want_slug(self, qp):
+        """(ok, slug) — 1.68.0: slug=1 / slug=0 overrides the UA heuristic
+        (browser: slug by default; agent: hex-16). Default = heuristic.
+        Rate limit (all methods) guards the smaller address space."""
+        s = (qp.get("slug") or [""])[0].strip().lower()
+        if s in ("1", "true", "yes", "on"):
+            return True, True
+        if s in ("0", "false", "no", "off"):
+            return True, False
+        if s:
+            return False, f"invalid slug flag: {s!r} (use slug=1 or slug=0)"
+        return True, not self._is_agent()
+
     def _wants_agent_repr(self):
         """P6 (sota): ?json=1 erzwingt die Agent-/JSON-Ansicht, ?html=1 die
         Browser-/HTML-Ansicht — auch gegen die UA-Heuristik (Custom-UAs und
@@ -2153,6 +2175,9 @@ class Handler(BaseHTTPRequestHandler):
         share = (qp.get("share") or [""])[0].strip()
         once = ("once=1" in query)
         tags = _parse_tags(qp.get("tag", []))
+        ok, slug = self._want_slug(qp)
+        if not ok:
+            return self._err(400, slug)
         if "name" in qp:
             name_hint = _safe_name(unquote(qp["name"][0]))[:128]
 
@@ -2319,7 +2344,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._err(400, f"invalid dir name: {reason}")
                 key = name_hint
             else:
-                key = dirs.new_key()
+                key = dirs.new_key(slug=slug)
             ttl = _ttl_or_400(self, qp, kind="dir")
             if ttl is False:
                 return
@@ -2354,7 +2379,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._err(400, "no file part in multipart body")
             # multiple files -> bundle
             if len(named) > 1:
-                return self._store_bundle(named, retained=retained)
+                return self._store_bundle(named, retained=retained, slug=slug)
             n, d, c = named[0]
             ttl = _ttl_or_400(self, qp, kind="dir")
             if ttl is False:
@@ -2363,7 +2388,7 @@ class Handler(BaseHTTPRequestHandler):
                 return dirs.share_store(self._kit(), d, _safe_name(n)[:128] or None, c, share, ttl,
                                          retained=retained)
             return self._store(d, _safe_name(n)[:128] or None, c, tags, ttl_seconds=ttl, once=once,
-                               retained=retained)
+                               retained=retained, slug=slug)
 
         # raw-body upload: body is the file content
         length = self.headers.get("Content-Length")
@@ -2385,7 +2410,7 @@ class Handler(BaseHTTPRequestHandler):
             return dirs.share_store(self._kit(), data, name_hint or None, ctype, share, ttl,
                                       retained=retained)
         return self._store(data, name_hint or None, ctype, tags, ttl_seconds=ttl, once=once,
-                           retained=retained)
+                           retained=retained, slug=slug)
 
     @_storage.locked("files")
     def _retain_flip(self, fid):
@@ -2477,6 +2502,9 @@ class Handler(BaseHTTPRequestHandler):
         """POST /?url=<u>[&name=<name>][&link=1]
         Default: fetch the remote document server-side and store it.
         link=1:  store the URL itself as a tiny redirect HTML document."""
+        ok, slug = self._want_slug(qp)
+        if not ok:
+            return self._err(400, slug)
         raw = unquote(qp["url"][0]).strip()
         override = qp.get("name", [None])[0]
         if override:
@@ -2489,12 +2517,12 @@ class Handler(BaseHTTPRequestHandler):
                     urlparse(raw).hostname or "link")
             if not base.lower().endswith((".html", ".htm")):
                 base += ".html"
-            return self._store(_link_doc(raw), base, "text/html", tags, retained=retained)
+            return self._store(_link_doc(raw), base, "text/html", tags, retained=retained, slug=slug)
         try:
             data, fname, ctype = _fetch_remote(raw)
         except _FetchError as e:
             return self._err(e.code, e.msg)
-        return self._store(data, override or fname, ctype, tags, retained=retained)
+        return self._store(data, override or fname, ctype, tags, retained=retained, slug=slug)
 
     def _browse(self, query):
         """GET /browse?tag=<t>[&tag=<t2>][&q=<substr>][&sort=created|name|size|expires][&order=asc|desc]
@@ -2593,10 +2621,10 @@ class Handler(BaseHTTPRequestHandler):
         return self.rfile.read(int(length))
 
     def _store(self, data, name_hint, ctype, tags=None, ttl_seconds=None, once=False,
-               retained=False):
+               retained=False, slug=False):
         if len(data) > MAX_FILE:
             return self._err(413, f"too large (max {MAX_FILE // (1024 * 1024)}MB)")
-        fid = slugid.new_id(exists=lambda k: os.path.exists(_id_path(k)))
+        fid = slugid.new_id(exists=lambda k: os.path.exists(_id_path(k)), slug=slug)
         fp = _id_path(fid)
         with open(fp, "wb") as f:
             f.write(data)
@@ -2637,7 +2665,7 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._send(200, body, "application/json", {"X-Expires": str(lifetime), **_link})
 
-    def _store_bundle(self, files, retained=False):
+    def _store_bundle(self, files, retained=False, slug=False):
         """Store multiple files as a bundle directory; return JSON response."""
         clean = []
         total = 0
@@ -2654,7 +2682,7 @@ class Handler(BaseHTTPRequestHandler):
         if not clean:
             return self._err(400, "no valid file parts")
         names = _dedupe_names([n for n, _, _ in clean])
-        fid = slugid.new_id(exists=lambda k: os.path.exists(os.path.join(ROOT, k)))
+        fid = slugid.new_id(exists=lambda k: os.path.exists(os.path.join(ROOT, k)), slug=slug)
         dirpath = os.path.join(ROOT, fid)
         os.makedirs(dirpath, exist_ok=True)
         files_map = {}
@@ -3134,16 +3162,16 @@ function copyDesc() {{
             "endpoints": {
                 "upload": {
                     "method": "POST",
-                    "url": PUBLIC_BASE + "/?name=<filename>[&ttl=<h|d>][&share=<name>][&once=1]",
+                    "url": PUBLIC_BASE + "/?name=<filename>[&ttl=<h|d>][&share=<name>][&once=1][&slug=1]",
                     "body": "raw file bytes (or multipart/form-data with a file part)",
-                    "note": "POST a file (raw body or multipart), get a URL. &ttl= extends — anonymous capped at {TTL_HOURS}h (403 beyond; a free registered session unlocks {TTL_MAX_D} days: POST /api/auth/register, /help/account). &share=<name> = memorable URL; &once=1 = burn-after-reading; retain token = never expires. Edits: ETag + If-Match (/help/edit). Details: /help/files", 
+                    "note": "POST a file (raw body or multipart), get a URL (ids: &slug=1). &ttl= extends — anonymous capped at {TTL_HOURS}h (403 beyond; a free registered session unlocks {TTL_MAX_D} days: POST /api/auth/register, /help/account). &share=<name> = memorable URL; &once=1 = burn-after-reading; retain token = never expires. Edits: ETag + If-Match (/help/edit). Details: /help/files", 
                     "response": {"id": "str", "url": "str", "size": "int", "name": "str", "content_type": "str", "editable": "bool (content: text payload, PUT/PATCH work)", "writable": "bool (permission: writes accepted without token)", "tags?": ["str"], "persistence": {"type": "single|dir|bundle", "expires_at": "str|null", "extendable_by": "none|activity", "max_age": "int|null", "retention?": "indefinite"}, "expires_in": "int|null", "expires_at": "str|null"},
                 },
                 "upload_bundle": {
                     "method": "POST",
                     "url": PUBLIC_BASE + "/",
                     "body": "multipart/form-data with 2+ file parts",
-                    "note": "creates a bundle: one URL, files served at /<id>/<filename>, index.html inline for browsers; bundles are immutable snapshots (editable:false)",
+                    "note": "creates a bundle (ids: &slug=1): one URL, files served at /<id>/<filename>, index.html inline for browsers; bundles are immutable snapshots (editable:false)",
                     "response": {"id": "str", "url": "str", "bundle": True, "editable": False, "writable": False, "persistence": {"type": "bundle", "expires_at": "str", "extendable_by": "none", "max_age": None}, "files": [{"name": "str", "url": "str", "size": "int", "content_type": "str"}], "expires_at": "str"},
                 },
                 "download": {"method": "GET", "url": PUBLIC_BASE + "/<id>", "note": "images and text-like types render inline; bundle root serves index.html inline (browser) or zip (agent); append ?download=1 to force download; append ?thumb=1 for a small cached WebP preview (raster images only)"},
@@ -3151,7 +3179,7 @@ function copyDesc() {{
                 "browse_files": {"method": "GET", "url": PUBLIC_BASE + "/browse?tag=<t>[&q=<substr>][&sort=created|name|size|expires][&order=asc|desc]", "note": "JSON listing of live single files for agents (HTML page for browsers). Filter by one or more &tag= values (AND), by name/tag substring &q=; sort with &sort= (default created) and &order= (default desc). Each entry: id, url, name, content_type, size, tags, created_at, expires_at."},
                 "tag_file": {"method": "POST", "url": PUBLIC_BASE + "/<id>?tag=<t>[&tag=<t2>][&untag=<t3>]", "note": "update tags on an existing single file without touching its content or expiry. Tags: lowercase [a-z0-9-], 1-24 chars, max 5 per file."},
                 "download_bundle_file": {"method": "GET", "url": PUBLIC_BASE + "/<id>/<filename>", "note": "serve a single file from a bundle; append &thumb=1 for a small cached WebP preview (raster images only; falls back to the original bytes)"},
-                "create_dir": {"method": "POST", "url": PUBLIC_BASE + "/?dir=1[&name=<name>][&listed=1][&tag=<tag>][&ttl=<h|d>][&write=1|<token>]", "note": "create a dir — unnamed (slug id) or named (create-or-get, 5-32 chars [a-z0-9-]); flags (listed, tag, ttl, write, show) apply on first creation only; multipart parts become the initial files; ttl default {DIR_DEFAULT_D}d (anonymous capped at 7d, registered up to {TTL_MAX_D} days, see /help/account). &write=1 returns write_token once (writes need X-Throway-Write); &show=1 (retain token) = public show-dir. Add later: POST /d/<key>[?create=1]; edits carry ETags (If-Match). Details: /help/dirs", "response": {"id": "str", "url": "str", "dir": True, "editable": False, "writable": "bool (permission: true = open dir, writes without token; false = write/retain token needed — NEVER read-only)", "persistence": {"type": "dir", "expires_at": "str", "extendable_by": "activity", "max_age": "int"}, "files": [{"name": "str", "url": "str", "size": "int", "content_type": "str", "editable": "bool"}], "expires_at": "str", "max_age": "int", "name": "str?", "listed": "bool?", "open?": "bool (show-dir)", "tags": ["str"]}},
+                "create_dir": {"method": "POST", "url": PUBLIC_BASE + "/?dir=1[&name=<name>][&listed=1][&tag=<tag>][&ttl=<h|d>][&write=1|<token>][&slug=1]", "note": "create a dir — unnamed (ids: &slug=1) or named (create-or-get, 5-32 chars [a-z0-9-]); flags (listed, tag, ttl, write, show) apply on first creation only; multipart parts become the initial files; ttl default {DIR_DEFAULT_D}d (anonymous capped at 7d, registered up to {TTL_MAX_D} days, see /help/account). &write=1 returns write_token once (writes need X-Throway-Write); &show=1 (retain token) = public show-dir. Add later: POST /d/<key>[?create=1]; edits carry ETags (If-Match). Details: /help/dirs", "response": {"id": "str", "url": "str", "dir": True, "editable": False, "writable": "bool (permission: true = open dir, writes without token; false = write/retain token needed — NEVER read-only)", "persistence": {"type": "dir", "expires_at": "str", "extendable_by": "activity", "max_age": "int"}, "files": [{"name": "str", "url": "str", "size": "int", "content_type": "str", "editable": "bool"}], "expires_at": "str", "max_age": "int", "name": "str?", "listed": "bool?", "open?": "bool (show-dir)", "tags": ["str"]}},
                 "add_to_dir": {"method": "POST", "url": PUBLIC_BASE + "/d/<key>", "body": "multipart/form-data file parts, or a raw body (filename from ?name=, default: the dir name)", "note": "add files to a dir; slides expires_at forward by ttl; 401 without the X-Throway-Write token when the dir is write-protected; 404 + hint when the dir does not exist — ?create=1 creates a missing named dir and adds the parts in one call; raw-body content type comes from the request or is guessed from the filename (1.58.1)"},
                 "get_dir": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>", "note": "JSON listing for agents, HTML page for browsers"},
                 "get_dir_file": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>/<file>", "note": "fetch one file from a dir; append &thumb=1 for a small cached WebP preview (raster images only; falls back to the original bytes)"},

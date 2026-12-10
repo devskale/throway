@@ -111,7 +111,7 @@ _HEX = re.compile(r"^[0-9a-f]{4,32}$")
 # Ein Muster fuer beide; path-safety bleibt: nur [a-z-]/[0-9a-f], kein
 # Traversal. Gallery keys: dir-style memorable names (create-or-get,
 # 5-32 chars [a-z0-9-], >=1 letter, not reserved — store._valid_name).
-_ID = re.compile(r"^(?:[0-9a-f]{4,32}|[a-z]{3,7}(?:-[a-z]{3,7}){2})$")
+_ID = re.compile(r"^(?:[0-9a-f]{4,32}|[a-z]{3,11}(?:-[a-z]{3,11}){2})$")
 _GID = re.compile(r"^[a-z0-9][a-z0-9-]{3,31}$")
 
 
@@ -455,7 +455,7 @@ def warm_existing(root):
             _warm_kick(root, pid)
 
 
-def store_pic(root, data, name, ip, gid, dedupe=True, bump=None):
+def store_pic(root, data, name, ip, gid, dedupe=True, bump=None, slug=True):
     """Process and store one upload into gallery gid. Returns (pid, meta,
     duplicate). With dedupe, an identical image (sha256 of the stored
     bytes) already in THIS gallery is returned instead of stored twice —
@@ -473,7 +473,7 @@ def store_pic(root, data, name, ip, gid, dedupe=True, bump=None):
         for pid_e, m_e in all_pics(root, gid):
             if m_e.get("sha256") == sha:
                 return pid_e, m_e, True        # idempotent: existing wins
-    pid = slugid.new_id(exists=lambda k: os.path.exists(_path(root, k)))
+    pid = slugid.new_id(exists=lambda k: os.path.exists(_path(root, k)), slug=slug)
     d = _dir(root)
     os.makedirs(d, exist_ok=True)
     tmp = os.path.join(d, pid + ".part")
@@ -589,7 +589,7 @@ def remove_gallery(root, gid):
 
 
 @_storage.locked("pics")
-def create_gallery(root, name, listed, ip):
+def create_gallery(root, name, listed, ip, slug=True):
     """Create (or get, for key-shaped names) a gallery with its own admin
     token. Mirrors dirs: a valid dir-style name ([a-z0-9-], 5-32, >=1
     letter, not reserved) becomes the gallery's key under /pics/g/<name>
@@ -604,7 +604,8 @@ def create_gallery(root, name, listed, ip):
             return name, existing, True
         gid = name
     else:
-        gid = slugid.new_id(exists=lambda k: os.path.exists(g_meta_path(root, k)))
+        gid = slugid.new_id(exists=lambda k: os.path.exists(g_meta_path(root, k)),
+                           slug=slug)
     g = {
         "id": gid, "token": secrets.token_hex(24),
         "name": (name or "")[:80], "listed": bool(listed), "ip": ip,
@@ -1971,6 +1972,9 @@ def _create(kit, root, qp):
     string (agents, curl) or an urlencoded form body (browser form);
     query wins, body fills in the rest."""
     qp = qp or {}
+    ok, slug = kit.want_slug(qp)
+    if not ok:
+        return kit.err(400, slug)
     from urllib.parse import unquote
     name = unquote((qp.get("name") or [""])[0]).strip()
     listed = bool((qp.get("listed") or [""])[0])
@@ -1980,7 +1984,7 @@ def _create(kit, root, qp):
         name = _form_value(form, "name").strip()
         listed = listed or bool(_form_value(form, "listed"))
     key = (kit.safe_name(name) or "")[:80] or None
-    gid, g, existed = create_gallery(root, key, listed, kit.client_ip())
+    gid, g, existed = create_gallery(root, key, listed, kit.client_ip(), slug=slug)
     pub = f"{kit.public_base}/pics/g/{gid}"
     wants_json = (kit.is_agent()
                   or "application/json" in (kit.header("Accept") or ""))
@@ -2204,6 +2208,9 @@ def _url_import(kit, root, gid, qp):
     as the throway url import (public hosts only, redirect-checked), images
     only, capped at PICS_MAX_FILE, then through the normal pics pipeline
     (pixel rule, GPS strip, pool)."""
+    ok, slug = kit.want_slug(qp)
+    if not ok:
+        return kit.err(400, slug)
     from urllib.parse import unquote
     raw = unquote((qp.get("url") or [""])[0]).strip()
     if not raw:
@@ -2233,7 +2240,8 @@ def _url_import(kit, root, gid, qp):
                     if not (ict or "").startswith("image/"):
                         errors.append(f"{u[-24:]}: not an image")
                         continue
-                    pid, m, dup = store_pic(root, idata, iname or "image", kit.client_ip(), gid, bump=kit.bump_stats)
+                    pid, m, dup = store_pic(root, idata, iname or "image", kit.client_ip(), gid,
+                                            bump=kit.bump_stats, slug=slug)
                     if dup:
                         dup_count += 1
                     else:
@@ -2250,7 +2258,8 @@ def _url_import(kit, root, gid, qp):
             }, indent=2), "application/json")
         return kit.err(400, f"not an image (content-type {ctype or 'unknown'})")
     try:
-        pid, m, dup = store_pic(root, data, name or "image", kit.client_ip(), gid, bump=kit.bump_stats)
+        pid, m, dup = store_pic(root, data, name or "image", kit.client_ip(), gid,
+                                 bump=kit.bump_stats, slug=slug)
     except PicError as ex:
         # 1.41.2/P1: code + ggf. Retry-After (507 Pool voll -> wartet nicht
         # von selbst, aber der Admin kann freigeben; Hinweis an den Agenten)
@@ -2264,6 +2273,9 @@ def _url_import(kit, root, gid, qp):
 def _upload(kit, root, gid, qp):
     """Public upload into one gallery: raw body (agents, JS queue) or
     multipart (browser form / batch)."""
+    ok, slug = kit.want_slug(qp)
+    if not ok:
+        return kit.err(400, slug)
     from urllib.parse import unquote
     ip = kit.client_ip()
     g = load_gallery(root, gid)
@@ -2286,7 +2298,8 @@ def _upload(kit, root, gid, qp):
         added, errors, dups = [], [], []
         for n, d, _c in files:
             try:
-                pid, m, dup = store_pic(root, d, kit.safe_name(n)[:128], ip, gid, bump=kit.bump_stats)
+                pid, m, dup = store_pic(root, d, kit.safe_name(n)[:128], ip, gid,
+                                        bump=kit.bump_stats, slug=slug)
                 if dup:
                     dups.append(public_meta(kit, pid, m))
                 else:
@@ -2316,7 +2329,8 @@ def _upload(kit, root, gid, qp):
         return kit.err(413, f"too large (max {_fmt(PICS_MAX_FILE)})")
     data = kit.read_raw(length)
     try:
-        pid, m, dup = store_pic(root, data, kit.safe_name(name)[:128], ip, gid, bump=kit.bump_stats)
+        pid, m, dup = store_pic(root, data, kit.safe_name(name)[:128], ip, gid,
+                                 bump=kit.bump_stats, slug=slug)
     except PicError as ex:
         # 1.41.2/P1: code + ggf. Retry-After (507 Pool voll -> wartet nicht
         # von selbst, aber der Admin kann freigeben; Hinweis an den Agenten)
@@ -2407,8 +2421,8 @@ def api_endpoints(store_base):
                     "(5-32 chars [a-z0-9-], >=1 letter, not reserved) becomes "
                     "the gallery's key at /pics/g/<name> (create-or-get, "
                     "idempotent; an existing named gallery is returned WITHOUT "
-                    "its token). Anything else is a display name on a fresh "
-                    "slug id. Unlisted by default; &listed=1 puts it in GET /pics.",
+                    "its token). Anything else is a display name on a fresh id (slug via "
+                    "?slug=1). Unlisted by default; &listed=1 puts it in GET /pics.",
             "response": {"id": "str", "url": "str", "admin_url": "str",
                          "token": "str", "existed?": "bool",
                          "expires_at": "str"},
@@ -2435,7 +2449,7 @@ def api_endpoints(store_base):
             "method": "POST",
             "url": store_base + "/pics/g/<gid>?name=<filename>",
             "body": "raw image bytes (or multipart/form-data for batches)",
-            "note": f"free upload into a gallery, public instantly. Images at or "
+            "note": f"free upload into a gallery, public instantly (pic ids: &slug=1). Images at or "
                     f"under {PICS_EDGE}px are stored byte-identical (JPEG metadata "
                     f"stripped losslessly); only larger images are downscaled to "
                     f"{PICS_EDGE}px WebP starting at q{PICS_QUALITY}, quality stepped "
@@ -2529,7 +2543,9 @@ CREATE (like dirs: create-or-get for dir-style names)
    A name like "hochzeit-2026" ([a-z0-9-], 5-32 chars) becomes the
    gallery's key: {PUBLIC_BASE}/pics/g/hochzeit-2026 (create-or-get,
    idempotent). Re-creating an existing named gallery returns it WITHOUT
-   the token. Any other name is a display name on a fresh slug id.
+   the token. Any other name is a display name on a fresh id — browsers
+   get adjective-scene-animal (swift-river-otter), agents hex-16;
+   ?slug=1 opts in (pic ids follow the same rule, 1.68.0).
 
 The gallery admin link is {PUBLIC_BASE}/pics/g/<gid>/<token>. With it
 you can hide, unhide, delete and reorder images. Galleries are unlisted

@@ -216,10 +216,11 @@ def is_opaque_id(s):
     return slugid.is_opaque_id(s)
 
 
-def new_key():
-    """Fresh unnamed dir key: slug-slug-slug (1.67.0), collision-checked
-    against the /d namespace (ids and names share one disk namespace)."""
-    return slugid.new_id(exists=lambda k: os.path.exists(_path(k)))
+def new_key(slug=True):
+    """Fresh unnamed dir key: adjektiv-ort-tier (1.68.0; hex-16 for
+    slug=False — agents without ?slug=1), collision-checked against the
+    /d namespace (ids and names share one disk namespace)."""
+    return slugid.new_id(exists=lambda k: os.path.exists(_path(k)), slug=slug)
 
 
 def parse_ttl(s):
@@ -1389,8 +1390,9 @@ HELP_TOPICS = {
         "title": "Dirs",
         "summary": "One dir concept under /d/<key>: id or name, sliding lifetime, history",
         "body": """CREATE a DIR (one unified concept, addressable by id or name):
-   POST {PUBLIC_BASE}/?dir=1            -> unnamed dir, opaque slug id
-                                        (wort-wort-wort, 1.67.0)
+   POST {PUBLIC_BASE}/?dir=1            -> unnamed dir, opaque id: browsers get
+                                        adjective-scene-animal (swift-river-otter),
+                                        agents hex-16 — &slug=1 opts in (1.68.0)
    POST {PUBLIC_BASE}/?dir=1&name=<name>[&listed=1][&tag=<tag>][&ttl=<h|d>]
         -> named dir (create-or-get); flags apply only on first creation
    Naming: 5-32 chars, [a-z0-9-], must contain a letter, not a reserved word.

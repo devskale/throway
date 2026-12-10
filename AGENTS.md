@@ -83,6 +83,11 @@ Full table: `GET /help/errors`.
 - **The store is ephemeral and shared.** Anyone with a URL can read,
   edit or delete that object. Never put secrets in it.
 - **IDs are opaque.** Never parse meaning into an id.
+- **Readable IDs are opt-in for agents (since 1.68.0).** Browsers get
+  adjective-scene-animal slugs (`swift-river-otter`); agents get hex-16 —
+  add `?slug=1` to any create/upload (`?slug=0` forces hex). Hex-16 and
+  1.67.0 slugs stay valid until their objects expire. Rationale:
+  `docs/adr/0002-merkbare-ids-kuratiert-opt-in.md`.
 - **Editing contract (since 1.64.0):** `PUT /d/<key>/<new>` creates a
   missing dir file (201); `PATCH …?mode=prepend` puts text at the top;
   rename with `POST …?rename=` (dirs) / `POST /<id>?name=` (single files);
