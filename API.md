@@ -255,6 +255,16 @@ The browser surfaces now expose what the API could do all along:
   hard-coded colors; danger actions red in both modes). The upload result
   shows a **QR code** of the link next to the share button (qrcodejs from
   the same CDN as Dropzone — progressive enhancement, no QR without it).
+- **Editor (1.65.0):** `?edit=1` is a real editor — sticky toolbar (Save,
+  Append, bold/italic/list/code/link on desktop, preview, view, history,
+  back, fullscreen, font size), line numbers, status line (line/column,
+  words, bytes, unsaved), **draft autosave** in localStorage (a reload
+  restores your text — no "leave site?" dialogs anymore), Tab inserts two
+  spaces, ⌘/Ctrl+S saves, **markdown preview** via `POST /render`, and on
+  a `412` conflict the current server version is shown read-only with
+  *Overwrite anyway* / *Reload*. Saving keeps you in the editor. Dir pages
+  get **new file** (opens the editor in create mode — the first save is a
+  create-on-PUT `201`) and **rename** per file.
 
 ## Concurrency — ETag / If-Match (since 1.62.0)
 

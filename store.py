@@ -146,7 +146,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.64.0"
+VERSION = "1.65.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -2102,8 +2102,10 @@ class Handler(BaseHTTPRequestHandler):
                 with open(fp, "rb") as _f:
                     content = _f.read()
                 return dirs.editor_page(self._kit(), title=orig or fid, content=content,
-                                        put_url=url, patch_url=url, back_url=url,
-                                        raw_url=url, etag=_etag_of(fp))
+                                        put_url=url, patch_url=url, back_url=url + "?download=1",
+                                        raw_url=url, etag=_etag_of(fp),
+                                        history_url=f"{PREFIX}/{fid}/history",
+                                        markdown=ctype == "text/markdown")
             return self._not_text_page(orig or fid, f"{PREFIX}/")
         if self._maybe_serve_markdown(fp, ctype, orig, fid):
             return

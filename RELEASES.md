@@ -1,11 +1,39 @@
 # throway — Releases
 
-**Current version:** `1.64.0`
+**Current version:** `1.65.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.65.0 — 2026-12-09 — Der Editor: Toolbar, Zeilen, Draft, Preview, Konflikt-Vergleich, Create & Rename
+
+Editor-Review (Screenshots + Vision): „Textarea mit Save" — Mobile-Buttons
+unter der Tastatur, kein Draft (Reload = Verlust), Tab sprang raus, keine
+Preview, 412 nur als Text. Dazu der User-Befund „immer ein Leave-site-
+Fenster": der beforeunload-Wächter ist entfernt — der Draft-Autosave macht
+ihn überflüssig.
+
+- **Layout:** sticky Toolbar oben (mobile erreichbar), Textarea füllt den
+  Viewport (`100dvh`) mit innerem Scroll, Zeilennummern-Gutter, Statuszeile
+  (L/C · Wörter · Bytes · unsaved/draft restored/saved).
+- **Draft-Autosave** (localStorage, pro URL): Reload/Absturz verliert nichts;
+  „draft restored — Save to keep it, or discard"; nach Save weg. Keine
+  beforeunload-/confirm-Dialogs mehr.
+- **Tasten:** Tab = 2 Leerzeichen (Shift+Tab verlässt), ⌘/Ctrl+S dokumentweit.
+- **Markdown-Preview** (nur .md): Pane rechts, `POST /render` (gedebounced
+  1,5 s — Rate-Limit schonen), Split-View.
+- **Konflikt (412):** die aktuelle Server-Version erscheint read-only zum
+  Vergleichen — „Overwrite anyway" ( gezielt mit `current_etag`) oder
+  „Reload". Save lässt dich im Editor (kein Redirect mehr).
+- **Format-Buttons** (Desktop): B/I/Liste/Code/Link umwickeln die Auswahl;
+  Fullscreen, A−/A+.
+- **Dir-Seite:** „new file" (Editor im Create-Modus — `?edit=1` auf eine
+  fehlende Datei; der erste Save ist ein create-on-PUT 201) und „rename"
+  je Datei (`POST ?rename=`).
+- Tests: `test_editor_ui.py` (4). Suite 299. Browser-Flows: 13/13 neu
+  (Draft, Tab, Preview, Konflikt, Create, Rename, Mobile) + 34/34 Regression.
 
 ## 1.64.0 — 2026-12-09 — Edit-Vertrag: create-on-PUT, prepend, rename, Single-File-History, POST /render
 

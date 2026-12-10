@@ -107,7 +107,7 @@ def test_editor_page_carries_etag_and_conflict_copy(files):
     for p in (f"/{fid}?edit=1", "/d/conc-dir-1/d.txt?edit=1"):
         st, _, body = srv.get(p, headers=NAV)
         h = body.decode()
-        assert st == 200 and '"etag": "' in h and "If-Match" in h and "412" in h and "Someone else changed" in h, p
+        assert st == 200 and '"etag": "' in h and "If-Match" in h and "412" in h and "changed on the server" in h and 'id=conflict' in h, p
     # ohne If-Match bleibt der Editor kompatibel (kein ETag -> kein Header)
     st, _, body = srv.get("/d/conc-dir-1", headers=NAV)
     assert st == 200

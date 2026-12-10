@@ -536,9 +536,18 @@ def get(kit, key, parts, query):
         if not fname or fname.endswith(".meta") or fname.endswith(".history") or fname.endswith(".thumb") or fname.endswith(".thumbtmp"):
             return kit.err(404, "not found")
         fpath = os.path.join(dirpath, fname)
-        if not os.path.isfile(fpath):
-            return kit.err(404, "not found")
         ctype = m.get("files", {}).get(fname) or mimetypes.guess_type(fname)[0] or "application/octet-stream"
+        if not os.path.isfile(fpath):
+            # 1.65.0: ?edit=1 auf eine fehlende Datei = Editor im Create-Modus
+            # (PUT legt an, 201). Ohne edit=1 weiterhin 404 (Vertrag unveraendert).
+            if "edit=1" in query and not kit.is_agent() and not fname.endswith((".meta", ".history", ".thumb")):
+                base = f"{kit.prefix}/{NS}/{key}"
+                return editor_page(kit, title=fname, content=b"", put_url=f"{base}/{quote(fname)}",
+                                   patch_url=f"{base}/{quote(fname)}", back_url=base,
+                                   raw_url=f"{base}/{quote(fname)}", history_url=f"{base}/history",
+                                   protected=bool(m.get("write_token")) and not m.get("open"),
+                                   create=True, markdown=ctype == "text/markdown")
+            return kit.err(404, "not found")
         if "thumb=1" in query:
             return kit.serve_thumb(fpath, ctype)
         # 1.60.0: ?edit=1 — Editor fuer Text (Browser); Agenten + Binaer
@@ -554,7 +563,7 @@ def get(kit, key, parts, query):
                                back_url=base, raw_url=f"{base}/{quote(fname)}",
                                history_url=f"{base}/history",
                                protected=bool(m.get("write_token")) and not m.get("open"),
-                               etag=kit.etag_of(fpath))
+                               etag=kit.etag_of(fpath), markdown=ctype == "text/markdown")
         if kit.serve_markdown(fpath, ctype, fname, fname):
             return
         return kit.serve_file(fpath, ctype, fname, force_dl, f"{NS}/{key}/{fname}")
@@ -681,6 +690,7 @@ def listing(kit, key, dirpath, meta):
         if kit.is_editable(ct):
             acts += f"<a class=lnk href='{q}?edit=1'>edit</a>"
         acts += f"<a class=lnk href='{q}?download=1'>raw</a>"
+        acts += f"<button class=lnk type=button data-ren='{q}' title='rename'>rename</button>"
         acts += f"<button class='lnk danger' type=button data-del='{q}'>delete</button>"
         lis += (f"<li>{thumb}<a href='{q}'>{esc(f)}</a>"
                 f"<span class=sz>{kit.fmt_size(s)}</span><span class=acts>{acts}</span></li>")
@@ -731,6 +741,7 @@ def listing(kit, key, dirpath, meta):
          ".lnk.danger{color:var(--danger)}"
          "button.btn.danger{background:var(--bg);color:var(--danger);border:1px solid var(--danger)}"
          "button.btn.danger:hover{background:var(--card2)}"
+         ".btn.ghost{background:var(--card);color:var(--ink);border:1px solid var(--line);display:inline-flex;align-items:center;min-height:44px;padding:.6rem 1.2rem;border-radius:8px;text-decoration:none;font-size:.95rem;font-weight:600}"
          ".fico{width:44px;height:44px;flex:none;border-radius:6px;background:var(--card2) url('data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27%236b7280%27 stroke-width=%271.5%27%3E%3Cpath d=%27M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V7z%27/%3E%3Cpath d=%27M14 3v4h4%27/%3E%3C/svg%3E') center/22px no-repeat}"
          ".filebtn{display:inline-flex;align-items:center;min-height:44px;padding:.4rem .9rem;border:1px solid var(--line);border-radius:8px;background:var(--bg);cursor:pointer;font-size:.9rem;position:relative;overflow:hidden}"
          ".filebtn input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}"
@@ -749,6 +760,7 @@ def listing(kit, key, dirpath, meta):
          f"<button class=btn type=submit>add files</button></form>"
          f"{hint}"
          "<div class=btnrow>"
+         "<button class='btn ghost' type=button id=newfile title='create an empty text file in this dir'>new file</button>"
          "<a class=btn href='?zip=1'>download as zip</a>"
          "<a class=btn href='history'>history</a>"
          "<button class=btn type=button id=copy>copy link</button>"
@@ -757,23 +769,26 @@ def listing(kit, key, dirpath, meta):
          f"<a class=back href='{kit.prefix}/'>← throway</a>"
          "<script>"
          + "var W=" + json.dumps({"dir": durl, "home": home}) + ";"
-         "function tok(){var w=document.getElementById('wt');return w?w.value.trim():''}"
+         "function tok(){var w=document.getElementById('wt');return w?w.value.trim():''};"
          "document.querySelectorAll('time').forEach(function(t){try{t.textContent=new Date(t.dateTime).toLocaleString()}catch(e){}});"
          # 1.60.1: Token im Header, nie in der URL (Query-Strings landen in Logs)
-         "function hdrs(){var h={'Accept':'application/json'};var t=tok();if(t){h['X-Throway-Write']=t}return h}"
+         "function hdrs(){var h={'Accept':'application/json'};var t=tok();if(t){h['X-Throway-Write']=t}return h};"
          "var af=document.getElementById('addf');"
          "if(af){var fi=af.querySelector('input[type=file]');var fb=af.querySelector('.filebtn');"
          "fi.addEventListener('change',function(){var n=fi.files.length;fb.firstChild.textContent=n?(n+' file'+(n>1?'s':'')+' chosen'):'choose files'});"
          "af.addEventListener('submit',function(e){var t=tok();if(!t){return}"  # offener Dir: natives Formular (PRG)
          "e.preventDefault();fetch('',{method:'POST',body:new FormData(af),headers:hdrs()})"
          ".then(function(r){if(r.ok){location.href=W.dir}else{return r.json().then(function(j){alert((j.error||'failed')+(j.hint?' — '+j.hint:''))})}})"
-         ".catch(function(x){alert(''+x)})})}"
+         ".catch(function(x){alert(''+x)})})};"
          "document.querySelectorAll('[data-del]').forEach(function(b){b.onclick=function(){"
          "var dir=b.dataset.del==='.';if(!confirm('Delete '+(dir?'this dir and all its files?':b.dataset.del+'?')))return;"
          "var u=dir?'':b.dataset.del;"
          "fetch(u,{method:'DELETE',headers:hdrs()})"
          ".then(function(r){if(r.ok){location.href=dir?W.home:W.dir}else{return r.json().then(function(j){alert((j.error||'failed')+(j.hint?' — '+j.hint:''))})}})"
          ".catch(function(e){alert(''+e)})}});"
+         "document.querySelectorAll('[data-ren]').forEach(function(b){b.onclick=function(){var n=prompt('New name for '+b.dataset.ren+' ?',b.dataset.ren);if(!n)return;"
+         "fetch(b.dataset.ren+'?rename='+encodeURIComponent(n),{method:'POST',headers:hdrs()}).then(function(r){if(r.ok){location.reload()}else{return r.json().then(function(j){alert((j.error||'rename failed')+(j.hint?' — '+j.hint:''))})}}).catch(function(x){alert(''+x)})}});"
+         "var nf=document.getElementById('newfile');if(nf){nf.onclick=function(){var n=prompt('File name (e.g. notes.md)','notes.md');if(!n)return;location.href=encodeURIComponent(n)+'?edit=1'}};"
          "var cp=document.getElementById('copy');"
          "if(cp&&navigator.clipboard){cp.onclick=function(){navigator.clipboard.writeText(W.dir).then(function(){cp.textContent='copied ✓'},function(){cp.textContent=W.dir})}}"
          "</script>"
@@ -808,60 +823,149 @@ def redirect_dir(kit, key):
 
 
 def editor_page(kit, *, title, content, put_url, patch_url, back_url, raw_url,
-                history_url=None, protected=False, etag=None):
-    """1.60.0: GET …?edit=1 — Text-Editor-Seite fuer Browser (Agenten und
-    Nicht-Text bekommen weiterhin die Rohdatei). PUT ersetzt, PATCH haengt
-    an; der fetch setzt Accept: application/json (keine Navigation, kein PRG)."""
+                history_url=None, protected=False, etag=None, markdown=False,
+                create=False):
+    """1.65.0 — der Editor: sticky Toolbar (mobile oben, nicht unter der
+    Tastatur), Zeilennummern, Statuszeile (L/C, Worte, Bytes, Zustand),
+    Draft-Autosave (localStorage), Tab = 2 Leerzeichen, Markdown-Preview
+    via POST /render (nur bei .md), Konflikt-Pane bei 412 (theirs/mine),
+    Format-Buttons (Desktop), Fullscreen, Schriftgroesse. If-Match auf
+    jedem Save; create=True: leere Datei, PUT legt an (201)."""
     esc = kit.html_escape
     text = content.decode("utf-8", errors="replace") if isinstance(content, (bytes, bytearray)) else content
-    links = f"<a class=btn href='{esc(raw_url)}?download=1'>raw</a>"
+    is_md = markdown or title.lower().endswith((".md", ".markdown"))
+    render_url = kit.prefix + "/render"
+    links = f"<a class='btn ghost' href='{esc(raw_url)}?download=1'>view</a>"
     if history_url:
-        links += f"<a class=btn href='{esc(history_url)}'>history</a>"
-    # 1.60.1: write-geschuetzter Dir -> Token-Feld; geht als X-Throway-Write-Header
+        links += f"<a class='btn ghost' href='{esc(history_url)}'>history</a>"
+    pv_btn = "<button class='btn ghost' id=pv type=button title='rendered markdown (same renderer as the .md page)'>preview</button>" if is_md else ""
     wt = ("<input id=wt type=password placeholder='write token' autocomplete=off>"
           if protected else "")
+    nbytes = len(content) if isinstance(content, (bytes, bytearray)) else len(text.encode())
     h = ("<!doctype html><html lang=en><head><meta charset=utf-8>"
          f"{kit.meta_mobile}"
          f"<title>edit {esc(title)} — throway</title>"
          f"<style>{kit.base_css}"
-         "textarea{width:100%;min-height:60vh;field-sizing:content;font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;padding:.7rem;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}"
-         "button.btn{min-height:44px;background:var(--accent);color:#fff;border:0;border-radius:8px;font:600 .95rem system-ui,sans-serif;padding:.6rem 1.2rem;cursor:pointer}"
-         "#status{color:var(--muted);min-height:1.4rem;font-size:.9rem}"
-         "#status.err{color:var(--danger)}"
-         "#wt{min-height:44px;border:1px solid var(--line);border-radius:8px;padding:.4rem .6rem;margin:.4rem 0}"
-         "</style></head><body><main>"
-         f"<h1>edit <span style='font-family:ui-monospace,monospace'>{esc(title)}</span></h1>"
-         f"<textarea id=t spellcheck=false>{esc(text)}</textarea>"
-         f"{wt}"
-         "<div class=btnrow>"
+         "html,body{height:100%}"
+         "body.editor main{max-width:1100px;height:100dvh;display:flex;flex-direction:column;padding:1rem 1.5rem 1.2rem;box-sizing:border-box}"
+         ".edhead h1{margin:0 0 .45rem;font-size:1.15rem}"
+         ".edhead .fname{font-family:ui-monospace,monospace}"
+         ".edsub{color:var(--muted);font-size:.8rem;font-weight:400;margin-left:.4rem}"
+         ".edtools{position:sticky;top:0;z-index:5;display:flex;gap:.35rem;flex-wrap:wrap;align-items:center;background:var(--bg);padding:.35rem 0;border-bottom:1px solid var(--line)}"
+         "button.btn{min-height:44px;background:var(--accent);color:#fff;border:0;border-radius:8px;font:600 .95rem system-ui,sans-serif;padding:.55rem 1.1rem;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}"
+         "a.btn{min-height:44px;display:inline-flex;align-items:center}"
+         ".btn.ghost{background:var(--card);color:var(--ink);border:1px solid var(--line)}"
+         ".btn.ghost:hover{border-color:var(--accent);color:var(--accent)}"
+         "button.fmt{min-height:40px;min-width:40px;background:var(--card);border:1px solid var(--line);border-radius:8px;cursor:pointer;font:600 .9rem system-ui,sans-serif;color:var(--ink)}"
+         ".sep{width:1px;height:26px;background:var(--line);margin:0 .25rem}"
+         "#status{min-height:1.4rem;font-size:.82rem;color:var(--muted);margin:.35rem 0;display:flex;gap:.6rem;flex-wrap:wrap;align-items:center}"
+         "#status.err{color:var(--danger)}#status.ok{color:#16a34a}"
+         "#status a{color:var(--accent);cursor:pointer}"
+         "#wt{margin:.2rem 0;min-height:44px;border:1px solid var(--line);border-radius:8px;padding:.4rem .6rem;background:var(--card);color:var(--ink)}"
+         ".edbody{flex:1;min-height:0;display:flex;gap:0}"
+         ".gutter{flex:none;width:2.7rem;overflow:hidden;text-align:right;padding:.7rem .4rem .7rem 0;font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted);background:var(--card);border:1px solid var(--line);border-right:0;border-radius:8px 0 0 8px;user-select:none;white-space:pre}"
+         "textarea#t{flex:1;min-width:0;height:100%;resize:none;font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;padding:.7rem;border:1px solid var(--line);border-radius:0 8px 8px 0;background:var(--card);color:var(--ink);box-sizing:border-box;tab-size:2}"
+         ".preview{flex:1;min-width:0;height:100%;overflow:auto;padding:.7rem 1.1rem;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font-size:.95rem;line-height:1.55}"
+         ".preview pre{background:var(--card2);padding:.6rem;border-radius:6px;overflow:auto;font-size:.85rem}"
+         ".preview code{font-family:ui-monospace,monospace;font-size:.88em}"
+         ".preview table{border-collapse:collapse}.preview td,.preview th{border:1px solid var(--line);padding:.2rem .5rem}"
+         ".preview img{max-width:100%}"
+         "#conflict{background:var(--card2);border:1px solid var(--danger);border-radius:8px;padding:.6rem .8rem;margin-bottom:.4rem;font-size:.85rem}"
+         "#conflict textarea{width:100%;min-height:120px;font:12px/1.4 ui-monospace,monospace;margin:.4rem 0;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px}"
+         "@media(max-width:560px){.fmtdesk,.fsbtn{display:none}.edtools{gap:.25rem}.edtools .btn{padding:.45rem .65rem;font-size:.85rem}body.editor main{padding:.7rem .7rem .9rem}.gutter{display:none}textarea#t{border-radius:8px}}"
+         "</style></head><body class=editor><main>"
+         f"<div class=edhead><h1>{'new' if create else 'edit'} <span class=fname>{esc(title)}</span>"
+         f"<span class=edsub>{kit.fmt_size(nbytes)}</span></h1></div>"
+         "<div class=edtools>"
          "<button class=btn id=save type=button title='replaces the whole content (Ctrl/⌘+S)'>Save</button>"
-         "<button class=btn id=append type=button title='adds the textarea content at the end'>Append to file</button>"
-         f"{links}<a class=btn id=back href='{esc(back_url)}'>← back</a></div>"
+         "<button class='btn ghost' id=append type=button title='adds the textarea content at the end'>Append</button>"
+         "<span class=sep></span>"
+         "<span class=fmtdesk>"
+         "<button class=fmt type=button data-wrap='**' title='bold'><b>B</b></button>"
+         "<button class=fmt type=button data-wrap='_' title='italic'><i>I</i></button>"
+         "<button class=fmt type=button data-line='- ' title='list'>&#8226; list</button>"
+         "<button class=fmt type=button data-wrap='`' title='code'>&lt;/&gt;</button>"
+         "<button class=fmt type=button data-link title='link'>link</button>"
+         "</span><span class='sep fmtdesk'></span>"
+         f"{pv_btn}{links}<a class='btn ghost' id=back href='{esc(back_url)}'>&#8592; back</a>"
+         "<button class='btn ghost fsbtn' id=fs type=button title='fullscreen'>&#9974;</button>"
+         "<button class='btn ghost fsbtn' id=fontminus type=button title='smaller text'>A&#8722;</button>"
+         "<button class='btn ghost fsbtn' id=fontplus type=button title='larger text'>A+</button>"
+         "</div>"
          "<div id=status></div>"
+         f"{wt}"
+         "<div id=conflict hidden><b>Current version on the server (read-only)</b> — compare, then decide:"
+         "<textarea id=theirs readonly spellcheck=false></textarea>"
+         "<button class=btn id=overwrite type=button>Overwrite anyway</button> "
+         "<button class='btn ghost' id=reload type=button>Reload (discard my edits)</button></div>"
+         "<div class=edbody><div class=gutter id=gutter aria-hidden=true></div>"
+         f"<textarea id=t spellcheck=false>{esc(text)}</textarea>"
+         "<div class=preview id=pvpane hidden></div></div>"
+         "</main>"
          "<script>"
-         + "var U=" + json.dumps({"put": put_url, "patch": patch_url, "back": back_url, "etag": etag}) + ";"
-         "var t=document.getElementById('t'),s=document.getElementById('status');var orig=t.value;"
-         "t.addEventListener('input',function(){s.className='';s.textContent=t.value===orig?'':'unsaved changes'});"
-         "window.addEventListener('beforeunload',function(e){if(t.value!==orig){e.preventDefault();e.returnValue=''}});"
-         "document.getElementById('back').addEventListener('click',function(e){if(t.value!==orig&&!confirm('Discard unsaved changes?')){e.preventDefault()}});"
+         + "var U=" + json.dumps({"put": put_url, "patch": patch_url, "back": back_url, "etag": etag,
+                                  "raw": raw_url, "render": render_url, "md": is_md, "create": create}) + ";"
+         "var t=document.getElementById('t'),s=document.getElementById('status'),g=document.getElementById('gutter');"
+         "var orig=t.value,DKEY='throway-draft:'+location.pathname,fs=14,lastN=0;"
+         "function where(){var p=t.selectionStart,v=t.value.slice(0,p),ln=v.split('\\n').length;return 'L'+ln+' C'+(p-v.lastIndexOf('\\n'))};"
+         "function words(){return (t.value.trim().match(/\\S+/g)||[]).length};"
+         "function bytes(){return new Blob([t.value]).size};"
+         "function state(txt,cls){s.className=cls||'';s.innerHTML='';"
+         "if(txt){s.appendChild(document.createTextNode(txt))};"
+         "var m=document.createElement('span');m.textContent=where()+' \\u00b7 '+words()+' words \\u00b7 '+bytes()+' B';m.style.marginLeft='auto';s.appendChild(m);"
+         "if(t.value!==orig){var d=document.createElement('a');d.textContent='discard';d.title='drop my edits, reload the saved version';d.onclick=function(){try{localStorage.removeItem(DKEY)}catch(e){};orig=t.value;location.reload()};s.appendChild(d)}};"
+         "var restored=false;function update(){if(t.value===orig){state('')}else{state(restored?'draft restored \\u2014 Save to keep it, or discard':'unsaved changes',restored?'err':'')}};"
+         "function gutter(){var n=t.value.split('\\n').length;if(n!==lastN){var o=[];for(var i=1;i<=n;i++)o.push(i);g.textContent=o.join('\\n');lastN=n}g.scrollTop=t.scrollTop};"
+         "function draft(){try{if(t.value===orig){localStorage.removeItem(DKEY)}else{localStorage.setItem(DKEY,t.value)}}catch(e){}};"
+         "function insert(txt){var a=t.selectionStart,z=t.selectionEnd;t.setRangeText(txt,a,z,'end');update();draft();gutter()};"
+         "t.addEventListener('input',function(){restored=false;update();draft();gutter();schedulePreview()});"
+         "t.addEventListener('keyup',update);t.addEventListener('click',update);t.addEventListener('scroll',function(){g.scrollTop=t.scrollTop});"
+         "t.addEventListener('keydown',function(e){"
+         "if(e.key==='Tab'&&!e.shiftKey){e.preventDefault();insert('  ')}});"
          "document.addEventListener('keydown',function(e){if((e.metaKey||e.ctrlKey)&&(e.key==='s'||e.key==='S')){e.preventDefault();send('PUT',U.put)}});"
+         "[].forEach.call(document.querySelectorAll('.fmt'),function(b){b.onclick=function(){"
+         "var a=t.selectionStart,z=t.selectionEnd,v=t.value.slice(a,z),w=b.dataset.wrap;"
+         "if(b.dataset.line){var lines=(v||'').split('\\n');t.setRangeText(lines.map(function(l){return b.dataset.line+l}).join('\\n'),a,z,'select')}"
+         "else if(b.dataset.link!==undefined){t.setRangeText('['+(v||'text')+'](https://)',a,z,'select')}"
+         "else if(w){t.setRangeText(w+(v||'text')+w,a,z,'select')};"
+         "t.focus();update();draft();gutter()}});"
+         # Preview (nur Markdown): POST /render, gedebounced — Rate-Limit schonen
+         "var pane=document.getElementById('pvpane'),pvb=document.getElementById('pv'),timer=null;"
+         "function render(){fetch(U.render,{method:'POST',body:t.value,headers:{'Content-Type':'text/markdown','Accept':'application/json'}})"
+         ".then(function(r){return r.json()}).then(function(j){pane.innerHTML=j.html||''}).catch(function(){pane.textContent='preview unavailable'})};"
+         "function schedulePreview(){if(!U.md||pane.hidden)return;clearTimeout(timer);timer=setTimeout(render,1500)};"
+         "if(pvb){pvb.onclick=function(){pane.hidden=!pane.hidden;g.hidden=!pane.hidden;t.style.borderRadius=pane.hidden?'0 8px 8px 0':'8px';if(!pane.hidden)render()}};"
+         # Draft wiederherstellen
+         "try{var d=localStorage.getItem(DKEY);if(d!==null&&d!==orig){t.value=d;restored=true;gutter()}else{localStorage.removeItem(DKEY)}}catch(e){};"
+         # Konflikt
+         "var conf=document.getElementById('conflict'),theirs=document.getElementById('theirs');"
+         "function showConflict(){fetch(U.raw+'?download=1',{headers:{'Accept':'text/plain'},cache:'no-store'})"
+         ".then(function(r){return r.text()}).then(function(x){theirs.value=x;conf.hidden=false;conf.scrollIntoView({block:'nearest'})}).catch(function(){});"
+         "state('changed on the server since you opened the editor \\u2014 compare above, then overwrite or reload','err')};"
+         "document.getElementById('overwrite').onclick=function(){conf.hidden=true;send('PUT',U.put)};"
+         "document.getElementById('reload').onclick=function(){try{localStorage.removeItem(DKEY)}catch(e){};orig=t.value;location.reload()};"
+         # Save / Append
          "function hdrs(){var h={'Content-Type':'text/plain; charset=utf-8','Accept':'application/json'};"
-         # 1.62.0: kein stilles Ueberschreiben — der Editor schickt den ETag des geladenen Stands
-         "if(U.etag){h['If-Match']=U.etag}"
-         "var w=document.getElementById('wt');if(w&&w.value.trim()){h['X-Throway-Write']=w.value.trim()}return h}"
-         "function send(m,u){s.className='';s.textContent='saving…';"
+         "if(U.etag){h['If-Match']=U.etag};"
+         "var w=document.getElementById('wt');if(w&&w.value.trim()){h['X-Throway-Write']=w.value.trim()}return h};"
+         "function send(m,u){s.className='';state('saving\\u2026');"
          "fetch(u,{method:m,body:t.value,headers:hdrs()})"
          ".then(function(r){return r.json().catch(function(){return {}}).then(function(j){return [r.ok,j,r]})})"
          ".then(function(x){var ok=x[0],j=x[1],r=x[2];"
-         "if(r.status===412){U.etag=j.current_etag||U.etag;s.className='err';"
-         "s.textContent='Someone else changed this file since you opened the editor. Save again to overwrite their version, or reload to see it.';return}"
-         "if(ok){var e=r.headers.get('ETag');if(e){U.etag=e}orig=t.value;s.textContent='saved ✓';setTimeout(function(){location.href=U.back},600)}"
-         "else{s.className='err';s.textContent=(j.error||'failed')+(j.hint?' — '+j.hint:'')}})"
-         ".catch(function(e){s.className='err';s.textContent=''+e})}"
+         "if(r.status===412){U.etag=j.current_etag||U.etag;showConflict();return};"
+         "if(ok){var e=r.headers.get('ETag');if(e){U.etag=e}orig=t.value;conf.hidden=true;draft();state('saved \\u2713 '+(r.status===201?'(created) ':'')+new Date().toLocaleTimeString(),'ok');return};"
+         "state((j.error||'failed')+(j.hint?' \\u2014 '+j.hint:''),'err')})"
+         ".catch(function(e){state(''+e,'err')})};"
          "document.getElementById('save').onclick=function(){send('PUT',U.put)};"
          "document.getElementById('append').onclick=function(){send('PATCH',U.patch)};"
-         "</script>"
-         "</main></body></html>")
+         # Fullscreen + Schriftgroesse
+         "document.getElementById('fs').onclick=function(){if(document.fullscreenElement){document.exitFullscreen()}else{document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen()}};"
+         "function setfont(d){fs=Math.max(12,Math.min(22,fs+d));t.style.fontSize=fs+'px';g.style.fontSize=fs+'px'};"
+         "document.getElementById('fontminus').onclick=function(){setfont(-1)};document.getElementById('fontplus').onclick=function(){setfont(1)};"
+         # Guards
+         "if(U.create){t.value='';};"
+         "update();gutter();"
+         "</script></body></html>")
     return kit.send(200, h, "text/html")
 
 

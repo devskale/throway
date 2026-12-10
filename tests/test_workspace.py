@@ -70,7 +70,7 @@ def test_dir_page_is_a_workspace(ws):
                    "<time datetime=", "expires ", "download as zip", "history"):
         assert needle in h, needle
     # edit nur fuer Text, raw/delete fuer alle
-    assert h.count("?edit=1") == 1 and h.count("data-del='") == 3
+    assert h.count("?edit=1") >= 1 and h.count("data-del='") == 3
     assert "2 files" in h and "·" in h
 
 
@@ -132,7 +132,7 @@ def test_edit_page_for_dir_file_and_single_file(ws):
     _node_check(h)
     assert "<textarea id=t" in h and "hello\n" in h
     assert "'put':" in h.replace('"put":', "'put':") or '"put":' in h
-    assert "ws-dir-1/note.txt" in h and "/history" in h and ">Save</button>" in h and "Append to file</button>" in h
+    assert "ws-dir-1/note.txt" in h and "/history" in h and ">Save</button>" in h and "Append</button>" in h
     # die Stockierung bleibt unveraendert: roh weiter verfuegbar
     st, _, got = ws.get("/d/ws-dir-1/note.txt", headers=AGENT)
     assert st == 200 and got == b"hello\n"
@@ -257,9 +257,10 @@ def test_polish_161(srv):
     st, _, body = srv.get("/d/polish-1/n.txt?edit=1", headers=NAV)
     h = body.decode()
     _node_check(h)
-    assert ">Save</button>" in h and "Append to file</button>" in h and "id=back" in h
-    assert "beforeunload" in h and "e.metaKey||e.ctrlKey" in h and "Discard unsaved changes?" in h
-    assert "field-sizing:content" in h
+    assert ">Save</button>" in h and "Append</button>" in h and "id=back" in h
+    assert "e.metaKey||e.ctrlKey" in h                       # ⌘S dokumentweit
+    assert "beforeunload" not in h and "confirm(" not in h  # 1.65: keine Leave-site-Dialogs mehr (Draft-Autosave)
+    assert "height:100%" in h   # 1.65: Editor fuellt den Viewport
     st, _, body = srv.get("/nope-161", headers=NAV)
     h = body.decode()
     assert "Link expired or not found" in h and "how throway works" in h
