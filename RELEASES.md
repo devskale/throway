@@ -1,11 +1,38 @@
 # throway — Releases
 
-**Current version:** `1.63.0`
+**Current version:** `1.64.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.64.0 — 2026-12-09 — Edit-Vertrag: create-on-PUT, prepend, rename, Single-File-History, POST /render
+
+Editor-Review (live gegen 1.63.0): der Schreib-Vertrag hatte drei Löcher —
+`PUT /d/<key>/new.txt` → 404 (neue Datei nur per Multipart), kein Rename,
+keine History für Einzeldateien (`GET /<id>/history` lieferte die Datei
+selbst); `?mode=prepend` wurde still ignoriert; kein Render-Endpunkt.
+
+- **Create-on-PUT:** PUT auf eine fehlende Dir-Datei legt sie an → 201 +
+  Location + ETag (Typ aus Content-Type oder Name); If-Match auf eine
+  fehlende Datei → 412; PATCH auf eine fehlende → 404 (RFC 9110).
+- **Prepend:** `PATCH …?mode=prepend` stellt den Text oben an (Default
+  append) — Dir-Dateien wie Einzeldateien.
+- **Rename:** `POST /d/<key>/<file>?rename=<new>` (Meta, Disk, History;
+  Kollision → 400, Name-Guard) und `POST /<id>?name=<new>`.
+- **History für Einzeldateien:** jede PUT/PATCH-Änderung wird geloggt
+  (`<id>.history`, Sidecar fällt mit DELETE); `GET /<id>/history` als JSON
+  (Agents) und HTML (Browser).
+- **`POST /render`:** Markdown → HTML-Fragment mit dem Renderer der .md-
+  Seiten (escaped, scheme-guarded), max 256 KB, speichert nichts —
+  Editor-Preview und Pipelines.
+- **Fail-loud Flags:** unbekannte Query-Flags auf PUT/PATCH → 400 (vorher
+  still ignoriert).
+- `/api`: `render`, `rename_file`, `rename_dir_file` + Notes; HELP
+  `edit`/`dirs` dokumentieren den Vertrag.
+- Tests: `test_edit_contract.py` (10, mit Tabellen für Create-Edge-Cases
+  und Render-Fälle). Suite 295.
 
 ## 1.63.0 — 2026-12-09 — Dark Mode + QR-Code; Deploy-Ritual synchronisiert die Doku
 

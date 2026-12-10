@@ -146,7 +146,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.63.0"
+VERSION = "1.64.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -382,13 +382,38 @@ def _remove(fp):
         os.remove(fp)
     except OSError:
         pass
-    for suffix in (".meta", ".thumb"):
+    for suffix in (".meta", ".thumb", ".history"):   # 1.64.0: Einzeldatei-History-Sidecar
         xp = fp + suffix
         if os.path.isfile(xp):
             try:
                 os.remove(xp)
             except OSError:
                 pass
+
+def _fid_history_path(fid):
+    return _id_path(fid) + ".history"
+
+
+def _fid_history(fid):
+    """1.64.0: History fuer EINZELDATEIEN (vorher nur Dirs) — gleiche
+    Sidecar-Mechanik: <id>.history, neueste zuerst, HISTORY_LIMIT."""
+    try:
+        with open(_fid_history_path(fid), "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return []
+
+
+def _append_fid_history(fid, entry):
+    h = _fid_history(fid)
+    h.append(entry)
+    if len(h) > HISTORY_LIMIT:
+        h = h[-HISTORY_LIMIT:]
+    _atomic_json(_fid_history_path(fid), h)
+
+
+_EDIT_FLAGS = {"ttl", "mode", "write", "token", "_"}   # 1.64.0: alles andere auf PUT/PATCH -> 400
+
 
 def _remove_unit(path, is_dir):
     if is_dir:
@@ -836,7 +861,20 @@ CONCURRENCY (since 1.62.0) — no silent overwrites:
    (current_etag) -> GET again, merge, retry with the new If-Match. Without
    If-Match the old last-write-wins behaviour applies (compatible).
    If-None-Match on GET -> 304 Not Modified. The browser editor (?edit=1)
-   sends If-Match and tells you on 412 that someone else changed the file.""",
+   sends If-Match and tells you on 412 that someone else changed the file.
+
+CREATE / PREPEND / RENAME / HISTORY / RENDER (since 1.64.0):
+   PUT   /d/<key>/<new>.txt      on a MISSING dir file creates it -> 201 + Location
+                                  (type from Content-Type or the name); If-Match on a
+                                  missing file -> 412. PATCH on a missing file -> 404.
+   PATCH ...?mode=prepend        puts the text at the TOP (default mode: append).
+   POST  /d/<key>/<file>?rename=<new>   rename inside a dir (collision -> 400)
+   POST  /<id>?name=<new>        rename a single file (display/download name)
+   GET   /<id>/history           edit history of a single file (dirs: /d/<key>/history)
+   POST  /render                 markdown body -> JSON with an "html" field, rendered by
+                                  the same renderer as the .md pages (escaped, scheme-
+                                  guarded); nothing is stored.
+   Unknown query flags on PUT/PATCH -> 400 (fail loud instead of silently ignored).""",
     },
     "delete": {
         "title": "Delete",
@@ -1075,6 +1113,19 @@ class _RequestKit:
     def header(self, name, default=None):
         """A request header value (e.g. Accept), `default` when absent."""
         return self._h.headers.get(name, default)
+
+    def query_keys(self):
+        """1.64.0: Query-Parameter-Namen (fail-laut gegen unbekannte Flags)."""
+        qs = getattr(self._h, "path", "").split("?", 1)
+        return {kv.partition("=")[0] for kv in (qs[1].split("&") if len(qs) > 1 else []) if kv}
+
+    def query_param(self, name, default=None):
+        qs = getattr(self._h, "path", "").split("?", 1)
+        for kv in (qs[1].split("&") if len(qs) > 1 else []):
+            k, _, v = kv.partition("=")
+            if k == name:
+                return unquote(v)
+        return default
 
     @property
     def content_type(self):
@@ -1465,6 +1516,37 @@ class Handler(BaseHTTPRequestHandler):
                        "If-Match: <the new ETag> — see /help/edit",
                   fields={"current_etag": cur})
         return False
+
+    def _fid_history_view(self, fid):
+        h = _fid_history(fid)
+        if self._is_agent():
+            return self._send(200, json.dumps({"id": fid, "history": list(reversed(h)), "total": len(h)}),
+                              "application/json", {"Link": f'<{PUBLIC_BASE}/help/edit>; rel="help"'})
+        rows = "".join(
+            f"<li><span class=ts>{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(e['ts']))}</span>"
+            f"<span class=act>{_html_escape(e.get('action', ''))}</span>"
+            f"<span class=file>{_html_escape(e.get('file', ''))}</span>"
+            f"<div class=det>{self._fid_history_detail(e)}</div></li>"
+            for e in reversed(h))
+        return self._send(200, (
+            "<!doctype html><html lang=en><head><meta charset=utf-8>"
+            f"{_META_MOBILE}<title>throway history — {fid}</title>"
+            f"<style>{_BASE_CSS}li{{flex-wrap:wrap}}li .ts{{color:var(--muted);font-size:.8rem;margin-right:.6rem}}"
+            "li .act{font-weight:600;color:var(--accent);margin-right:.6rem}li .file{font-family:ui-monospace,monospace}"
+            "li .det{color:var(--muted);font-size:.8rem;width:100%}</style></head><body><main>"
+            f"<h1>History — {_html_escape((self._meta_of(fid) or {}).get('name', fid))}</h1>"
+            f"{'<p style=color:var(--muted);font-size:.85rem>No edits yet.</p>' if not h else ''}"
+            f"<ul>{rows}</ul><a class=back href='{PREFIX}/{fid}?edit=1'>← edit</a>"
+            "</main></body></html>"), "text/html")
+
+    @staticmethod
+    def _fid_history_detail(e):
+        a = e.get("action")
+        if a in ("add", "append", "prepend"):
+            return f"{a}ed {e.get('added_bytes', e.get('new_bytes', '?'))} bytes"
+        if a == "put":
+            return f"{e.get('old_bytes', '?')} → {e.get('new_bytes', '?')} bytes"
+        return a or ""
 
     def _browser_nav(self):
         """1.60.0: eine Browser-NAVIGATION (Accept enthaelt text/html, kein
@@ -1956,6 +2038,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._serve_bundle_index(index, dirpath, fid)
             return self._bundle_listing(dirpath, fid)
 
+        # 1.64.0: GET /<id>/history — History einer Einzeldatei (vorher fiel
+        # der Pfad in den Datei-Serve und lieferte die Datei selbst)
+        if len(parts) == 2 and parts[1] == "history" and os.path.isfile(_id_path(parts[0])):
+            return self._fid_history_view(parts[0])
+
         # --- single file ---
         fp = _id_path(fid)
         if not os.path.isfile(fp):
@@ -2103,7 +2190,7 @@ class Handler(BaseHTTPRequestHandler):
         # (single-file ids only; dirs have their own tag handling at create)
         if len(parts) == 1 and parts[0] and parts[0] != DIR_NS \
                 and not want_dir and "url" not in qp and not share \
-                and ("tag" in qp or "untag" in qp):
+                and ("tag" in qp or "untag" in qp or "name" in qp):
             return self._file_tags(parts[0], qp)
 
         # POST /d/<key> -> add files to an existing dir (multipart).
@@ -2162,6 +2249,25 @@ class Handler(BaseHTTPRequestHandler):
                              hint=f"create first: POST {PUBLIC_BASE}/?dir=1&name={parts[1]}"
                                   f"&write=1 (or POST {PUBLIC_BASE}/d/{parts[1]}?create=1"
                                   f" to create-or-get) — see {PUBLIC_BASE}/help/dirs")
+
+        # 1.64.0: POST /render — Markdown -> HTML-Fragment (Editor-Preview,
+        # Pipelines). Derselbe Renderer wie die .md-Seite.
+        if parts == ["render"]:
+            data = self._read_body()
+            if data is None:
+                return self._err(411, "length required")
+            if len(data) > 256 * 1024:
+                return self._err(413, "markdown too large to render (max 256KB)")
+            from throway import mdrender
+            try:
+                html = mdrender.fragment(data.decode("utf-8", errors="replace"))
+            except Exception:
+                return self._err(400, "markdown could not be rendered")
+            return self._send(200, json.dumps({"html": html}), "application/json",
+                              {"Link": f'<{PUBLIC_BASE}/help/markdown>; rel="help"'})
+        # 1.64.0: POST /d/<key>/<file>?rename=<new>
+        if parts and parts[0] == DIR_NS and len(parts) == 3 and parts[2] and "rename" in qp:
+            return dirs.rename(self._kit(), parts[1], parts[2], qp.get("rename", [""])[0])
 
         # 1.59.0 (affordances): nicht-Wurzel-POST, den keine Route reklamiert
         # hat, endete bisher im Raw-Upload — POST /d, /api, /help, /browse,
@@ -2323,6 +2429,14 @@ class Handler(BaseHTTPRequestHandler):
         denied = retain.write_denied(self, meta)
         if denied:
             return self._err(denied[0], denied[1]["error"])
+        if qp.get("name"):
+            # 1.64.0: POST /<id>?name=<new> — Umbenennen (Anzeige/Download-Name)
+            new = _safe_name(unquote(qp["name"][0]))[:128]
+            if not new:
+                return self._err(400, "invalid name")
+            meta["name"] = new
+            _atomic_json(mp, meta)
+            return self._send(200, self._text_result(fid), "application/json")
         add = _parse_tags(qp.get("tag", []))
         remove = _parse_tags(qp.get("untag", []))
         cur = list(meta.get("tags", []))
@@ -2701,12 +2815,18 @@ class Handler(BaseHTTPRequestHandler):
             return self._err(411, "length required")
         if len(data) > MAX_FILE:
             return self._err(413, f"too large (max {MAX_FILE // (1024 * 1024)}MB)")
+        _bad = {k for k in _qp if k} - _EDIT_FLAGS
+        if _bad:
+            return self._err(400, "unknown flag(s): " + ", ".join(sorted(_bad)),
+                             hint="PUT knows ttl= only; unknown flags are rejected instead of ignored — see /help/edit")
+        _old = os.path.getsize(fp)
         if not self._if_match_ok(fp):      # 1.62.0: kein stilles Ueberschreiben
             return
         with open(fp, "wb") as f:
             f.write(data)
         if retain.valid(retain.token_from(self)):
             self._retain_meta(fid)     # token write implies retention
+        _append_fid_history(fid, {"ts": time.time(), "action": "put", "old_bytes": _old, "new_bytes": len(data)})
         evict(THROW_POOL_SIZE)
         self._send(200, self._text_result(fid), "application/json",
                    {"ETag": _etag_of(fp), "Link": f'<{PUBLIC_BASE}/help/edit>; rel="help"'})
@@ -2747,12 +2867,33 @@ class Handler(BaseHTTPRequestHandler):
         cur = os.path.getsize(fp)
         if cur + len(data) > MAX_FILE:
             return self._err(413, f"too large (max {MAX_FILE // (1024 * 1024)}MB)")
+        _qp = {}
+        for kv in (self.path.split("?", 1)[1] if "?" in self.path else "").split("&"):
+            if kv:
+                k, _, v = kv.partition("=")
+                _qp.setdefault(k, []).append(v)
+        _bad = {k for k in _qp if k} - _EDIT_FLAGS
+        if _bad:
+            return self._err(400, "unknown flag(s): " + ", ".join(sorted(_bad)),
+                             hint="PATCH knows mode=append|prepend only — see /help/edit")
+        _mode = (_qp.get("mode") or ["append"])[0]
+        if _mode not in ("append", "prepend"):
+            return self._err(400, f"invalid mode: {_mode!r} — use append (default) or prepend",
+                             hint="PATCH /<id>?mode=prepend puts the text at the top; default is append — see /help/edit")
+        _added = len(data)
         if not self._if_match_ok(fp):      # 1.62.0: kein stilles Ueberschreiben
             return
-        with open(fp, "ab") as f:
-            f.write(data)
+        if _mode == "prepend":
+            with open(fp, "rb") as f:
+                data = data + f.read()
+            with open(fp, "wb") as f:
+                f.write(data)
+        else:
+            with open(fp, "ab") as f:
+                f.write(data)
         if retain.valid(retain.token_from(self)):
             self._retain_meta(fid)     # token write implies retention
+        _append_fid_history(fid, {"ts": time.time(), "action": _mode, "added_bytes": _added})
         evict(THROW_POOL_SIZE)
         self._send(200, self._text_result(fid), "application/json",
                    {"ETag": _etag_of(fp), "Link": f'<{PUBLIC_BASE}/help/edit>; rel="help"'})
@@ -2992,16 +3133,19 @@ function copyDesc() {{
                 "get_dir_file": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>/<file>", "note": "fetch one file from a dir; append &thumb=1 for a small cached WebP preview (raster images only; falls back to the original bytes)"},
                 "dir_zip": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>?zip=1", "note": "download the whole dir as a zip"},
                 "get_dir_history": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>/history", "note": "edit history: list of {ts,file,action,bytes} entries, newest first, capped at HISTORY_LIMIT"},
-                "edit_dir_file": {"method": "PUT", "url": PUBLIC_BASE + "/d/<key>/<file>", "body": "new text (text files only)", "note": "replace a file in a dir, bumps updated_at"},
-                "append_dir_file": {"method": "PATCH", "url": PUBLIC_BASE + "/d/<key>/<file>", "body": "text to append (text files only)", "note": "append to a file in a dir, bumps updated_at"},
+                "edit_dir_file": {"method": "PUT", "url": PUBLIC_BASE + "/d/<key>/<file>", "body": "new text (text files only)", "note": "replace a file in a dir; a MISSING file is created (201 + Location, type from Content-Type or name); ETag/If-Match; unknown flags -> 400"},
+                "append_dir_file": {"method": "PATCH", "url": PUBLIC_BASE + "/d/<key>/<file>", "body": "text to append (text files only)", "note": "append to a file in a dir; &mode=prepend puts the text at the top; ETag/If-Match"},
                 "delete_dir_file": {"method": "DELETE", "url": PUBLIC_BASE + "/d/<key>/<file>", "note": "remove one file from a dir, bumps updated_at"},
                 "delete_dir": {"method": "DELETE", "url": PUBLIC_BASE + "/d/<key>", "note": "delete a whole dir"},
                 "list_dirs": {"method": "GET", "url": PUBLIC_BASE + "/d", "note": "list dirs created with listed=1; filters ?q=<sub> (name or tag), ?created_after/before=<ts>, ?updated_after/before=<ts>; sort ?sort=created|updated|name&order=asc|desc (default created desc)"},
+                "rename_file": {"method": "POST", "url": PUBLIC_BASE + "/<id>?name=<new>", "note": "rename a single file (display/download name, 1-128 chars) — 200 with the updated JSON"},
+                "rename_dir_file": {"method": "POST", "url": PUBLIC_BASE + "/d/<key>/<file>?rename=<new>", "note": "rename a file inside a dir (meta, disk and history follow); collision -> 400"},
+                "render": {"method": "POST", "url": PUBLIC_BASE + "/render", "body": "markdown text (max 256KB)", "response": {"html": "str"}, "note": "render markdown to an HTML fragment with the same renderer the .md pages use (escaped, scheme-guarded) — editor previews, pipelines; nothing is stored"},
                 "delete": {"method": "DELETE", "url": PUBLIC_BASE + "/<id>"},
                 "show_dir": {"method": "POST", "url": PUBLIC_BASE + "/?dir=1&show=1[&name=<slug>]", "note": "create a SHOW-DIR (retain token): indefinite lifetime AND public write — everyone with the URL can add/edit/delete files (no token), whole-dir delete needs the token, history records everything. Flip an existing dir with POST /d/<key>?show=1 (token, idempotent). See /help/retention.", "response": {"id": "str", "url": "str", "dir": True, "open": True, "persistence": {"type": "dir", "expires_at": None, "extendable_by": "none", "max_age": None, "retention": "indefinite"}}},
                 "retain": {"method": "POST", "url": PUBLIC_BASE + "/<id>?retain=1", "note": "flip an EXISTING file, bundle (/<id>) or dir (/d/<key>?retain=1) to indefinite retention: never expires, exempt from pool eviction, public read, but writes/deletes need the retain token. Requires the token (Authorization: Bearer <token> or ?token=). Idempotent. Token-authenticated uploads and PUT/PATCH writes retain implicitly. See /help/retention.", "response": {"id": "str", "url": "str", "retention": "indefinite", "expires_at": None, "persistence": {"type": "single|dir|bundle", "expires_at": None, "extendable_by": "none", "max_age": None, "retention": "indefinite"}}},
-                "edit_text": {"method": "PUT", "url": PUBLIC_BASE + "/<id>", "body": "new text content (text files only)", "note": "replaces the whole text content; bundles are immutable (403 forbidden)"},
-                "append_text": {"method": "PATCH", "url": PUBLIC_BASE + "/<id>", "body": "text to append (text files only)", "note": "bundles are immutable (403 forbidden)"},
+                "edit_text": {"method": "PUT", "url": PUBLIC_BASE + "/<id>", "body": "new text content (text files only)", "note": "replaces the whole text content (ETag/If-Match; every edit is in GET /<id>/history); bundles are immutable (403 forbidden)"},
+                "append_text": {"method": "PATCH", "url": PUBLIC_BASE + "/<id>", "body": "text to append (text files only)", "note": "append text; &mode=prepend puts it at the top; unknown flags -> 400; bundles are immutable (403 forbidden)"},
                 "contract": {"method": "GET", "url": PUBLIC_BASE + "/api"},
                 "write_for_agents": {"method": "GET", "url": PUBLIC_BASE + "/write_for_agents", "note": "human-readable description of this service for agents"},
                 "copy_for_agents": {"method": "GET", "url": PUBLIC_BASE + "/copy_for_agents", "note": "HTML page with a copy-pasteable agent description"},
@@ -3023,7 +3167,8 @@ function copyDesc() {{
                     "get_dir_history": "dirs", "edit_dir_file": "dirs", "append_dir_file": "dirs",
                     "delete_dir_file": "dirs", "delete_dir": "dirs", "list_dirs": "dirs",
                     "delete": "delete", "show_dir": "retention", "retain": "retention",
-                    "edit_text": "edit", "append_text": "edit", "contract": "contract",
+                    "edit_text": "edit", "append_text": "edit", "rename_file": "edit",
+                    "rename_dir_file": "dirs", "render": "markdown", "contract": "contract",
                     "write_for_agents": "contract", "copy_for_agents": "contract",
                     "help": "contract", "releases": "contract"}
         for _k, _ep in spec["endpoints"].items():

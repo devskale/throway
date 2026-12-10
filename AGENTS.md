@@ -83,6 +83,11 @@ Full table: `GET /help/errors`.
 - **The store is ephemeral and shared.** Anyone with a URL can read,
   edit or delete that object. Never put secrets in it.
 - **IDs are opaque.** Never parse meaning into an id.
+- **Editing contract (since 1.64.0):** `PUT /d/<key>/<new>` creates a
+  missing dir file (201); `PATCH …?mode=prepend` puts text at the top;
+  rename with `POST …?rename=` (dirs) / `POST /<id>?name=` (single files);
+  single files have a history too (`GET /<id>/history`); `POST /render`
+  turns markdown into HTML without storing; unknown flags → 400.
 - **No silent overwrites (since 1.62.0):** every file GET/HEAD carries a
   strong `ETag`; send `If-Match: "<etag>"` on PUT/PATCH — a stale tag is
   `412 precondition_failed` with `current_etag` (re-read, merge, retry).

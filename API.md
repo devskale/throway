@@ -274,6 +274,24 @@ Without `If-Match` the old last-write-wins behaviour applies (compatible);
 `If-Match: *` means "exists". `If-None-Match` on `GET` answers `304` for an
 unchanged file. The browser editor sends `If-Match` and says so on `412`.
 
+## Editing contract (since 1.64.0)
+
+- **Create-on-PUT:** `PUT /d/<key>/<new>.md` on a *missing* dir file creates
+  it → `201` + `Location` + `ETag` (type from `Content-Type` or the name).
+  `If-Match` on a missing file → `412`; `PATCH` on a missing file → `404`.
+- **Prepend:** `PATCH …?mode=prepend` puts the text at the top (default
+  `append`); applies to dir files and single files.
+- **Rename:** `POST /d/<key>/<file>?rename=<new>` (meta, disk and history
+  follow; collision → `400`) and `POST /<id>?name=<new>` for single files.
+- **History for single files:** every PUT/PATCH on a single file is logged;
+  `GET /<id>/history` (JSON for agents, HTML for browsers) — before, only
+  dirs had a history and `/<id>/history` served the file itself.
+- **Render:** `POST /render` (markdown body, max 256 KB) → `{"html": …}`
+  with the same escaped, scheme-guarded renderer as the `.md` pages —
+  editor previews and pipelines store nothing.
+- **Fail-loud flags:** unknown query flags on `PUT`/`PATCH` → `400`
+  (`mode=prepend` used to be silently ignored).
+
 ## Dirs — write protection (optional, since 1.29.0)
 
 Create a dir with `&write=1` (server generates a token) or
@@ -428,6 +446,9 @@ schlägt beim Push an.)
 | auth_register | [Account](#account--free-email-registration-since-1550) |
 | auth_login | [Account](#account--free-email-registration-since-1550) |
 | auth_whoami | [Account](#account--free-email-registration-since-1550) |
+| render | [Markdown](#browser-rendering-since-1270--1280) (`POST /render`) |
+| rename_file | [Editing contract](#editing-contract-since-1640) |
+| rename_dir_file | [Editing contract](#editing-contract-since-1640) |
 | pics_create | [Pics](#pics--event-galleries-pics-since-1200) |
 | pics_index | [Pics](#pics--event-galleries-pics-since-1200) |
 | pics_gallery | [Pics](#pics--event-galleries-pics-since-1200) |

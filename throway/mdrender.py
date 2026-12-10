@@ -217,6 +217,14 @@ def _blocks(lines):
     return "".join(out), first_h1
 
 
+def fragment(text):
+    """1.64.0: nur der gerenderte Body — fuer POST /render (Editor-Preview,
+    Pipelines). Derselbe Renderer mit denselben Escaping-/Scheme-Guards wie
+    die .md-Seite, nur ohne <html>-Rahmen."""
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    return _blocks(lines)[0]
+
+
 def render(text, title=None, raw_url=None, og=None):
     """Render markdown text as a full, self-contained HTML page.
     title: filename (page <title> fallback if no `# ` heading exists).

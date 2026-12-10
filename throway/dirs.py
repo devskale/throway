@@ -595,7 +595,7 @@ def _serve_index(kit, index_path, dirpath, key):
     kit.send(200, html, "text/html; charset=utf-8", {"Content-Disposition": "inline"})
 
 
-def response(kit, key, dirpath, meta, write_token=None, etag=None):
+def response(kit, key, dirpath, meta, write_token=None, etag=None, status=200, location=None):
     """JSON response for a dir (agents). write_token appears only in
     the creation response — never re-revealed on create-or-get."""
     files = []
@@ -650,7 +650,9 @@ def response(kit, key, dirpath, meta, write_token=None, etag=None):
     hdrs["Link"] = f'<{kit.public_base}/help/dirs>; rel="help"'   # 1.59.0: Topic-Link
     if etag:
         hdrs["ETag"] = etag                                           # 1.62.0: neuer Stand nach PUT/PATCH
-    return kit.send(200, json.dumps(resp), "application/json", hdrs)
+    if location:
+        hdrs["Location"] = location                                   # 1.64.0: create-on-PUT (201)
+    return kit.send(status, json.dumps(resp), "application/json", hdrs)
 
 
 def listing(kit, key, dirpath, meta):
@@ -882,39 +884,111 @@ def edit(kit, key, parts, append):
         shutil.rmtree(dirpath, ignore_errors=True)
         return kit.gone("expired")
     fpath = os.path.join(dirpath, fname)
-    if fname.endswith(".meta") or fname.endswith(".history") or fname.endswith(".thumb") or fname.endswith(".thumbtmp") or not os.path.isfile(fpath):
+    if fname.endswith(".meta") or fname.endswith(".history") or fname.endswith(".thumb") or fname.endswith(".thumbtmp"):
         return kit.err(404, "not found")
+    # 1.64.0: unbekannte Query-Flags fail-laut (vorher still ignoriert)
+    bad = set(kit.query_keys()) - {"write", "token", "mode", "_"}
+    if bad:
+        return kit.err(400, "unknown flag(s): " + ", ".join(sorted(bad)),
+                       hint="PUT/PATCH know mode=append|prepend (PATCH) and write=/token= — see /help/edit")
+    exists = os.path.isfile(fpath)
     ctype = m.get("files", {}).get(fname) or ""
-    if not kit.is_editable(ctype):
+    if exists and not kit.is_editable(ctype):
         return kit.err(400, "only text files can be edited")
-    if not kit.if_match_ok(fpath):     # 1.62.0: If-Match -> 412 statt stillem Ueberschreiben
-        return
     data = kit.read_body()
     if data is None:
         return kit.err(411, "length required")
-    old_size = os.path.getsize(fpath)
+    mode = "append" if append else "put"
     if append:
-        if old_size + len(data) > kit.max_file:
-            return kit.err(413, "too large (max 5MB)")
+        mode = (kit.query_param("mode") or "append")
+        if mode not in ("append", "prepend"):
+            return kit.err(400, f"invalid mode: {mode!r} — use append (default) or prepend",
+                           hint="PATCH /d/<key>/<file>?mode=prepend puts the text at the top; default is append")
+    old_size = os.path.getsize(fpath) if exists else 0
+    if not exists:
+        # 1.64.0 CREATE-ON-PUT: eine fehlende Dir-Datei wird angelegt (201)
+        # statt 404 — Agents schreiben ein File mit EINEM Call in den Dir.
+        # PATCH (append) braucht ein existierendes Ziel -> 404 (RFC 9110).
+        if append:
+            return kit.err(404, "not found", hint="PATCH appends to an existing file — create it with PUT first")
+        if kit.header("If-Match"):
+            return kit.err(412, "precondition failed: If-Match on a file that does not exist",
+                           hint="create without If-Match (or with If-None-Match: *)")
+        if _size(dirpath) + len(data) > kit.pool_size:
+            return kit.err(413, "dir too large (pool max 100MB)")
+        ctype = ((kit.content_type or "").partition(";")[0].strip()
+                 or mimetypes.guess_type(fname)[0] or "text/plain")
+    if (old_size if mode == "append" else 0) + len(data) > kit.max_file:
+        return kit.err(413, f"too large (max 5MB): {fname}")
+    if exists and not kit.if_match_ok(fpath):     # 1.62.0: If-Match -> 412 statt stillem Ueberschreiben
+        return
+    if mode == "prepend":
+        with open(fpath, "rb") as f:
+            data = data + f.read()
+        with open(fpath, "wb") as f:
+            f.write(data)
+    elif mode == "append":
         with open(fpath, "ab") as f:
             f.write(data)
     else:
-        if len(data) > kit.max_file:
-            return kit.err(413, "too large (max 5MB)")
         with open(fpath, "wb") as f:
             f.write(data)
+    if not exists:
+        m.setdefault("files", {})[fname] = ctype
     _touch(m, now)
     kit.atomic_json(_meta_path(key), m)
-    # history entry: action, file, delta
-    entry = {"ts": now, "file": fname, "action": "append" if append else "put"}
-    if append:
+    entry = {"ts": now, "file": fname, "action": mode}
+    if mode == "append":
         entry["added_bytes"] = len(data)
+    elif mode == "prepend":
+        entry["added_bytes"] = len(data) - old_size
     else:
         entry["old_bytes"] = old_size
         entry["new_bytes"] = len(data)
+    if not exists:
+        entry["action"], entry["added_bytes"] = "add", len(data)
+        entry["via"] = "put"
     _append_history(kit, key, entry)
     kit.evict_pool()
-    return response(kit, key, dirpath, m, etag=kit.etag_of(fpath))
+    return response(kit, key, dirpath, m, etag=kit.etag_of(fpath),
+                    status=200 if exists else 201,
+                    location=f"{kit.public_base}/{NS}/{key}/{quote(fname)}" if not exists else None)
+
+
+@_locked
+def rename(kit, key, old, new):
+    """1.64.0: POST /d/<key>/<old>?rename=<new> — Datei im Dir umbenennen
+    (Meta-Key, Disk, History). Kollision -> 400, kein stilles Ueberschreiben."""
+    if _write_guard(kit, key):
+        return
+    dirpath = _path(key)
+    m = _meta(key)
+    now = time.time()
+    if not m or m.get("type") != "dir":
+        return kit.err(404, "not found")
+    if kit.meta_expired(m, now):
+        shutil.rmtree(dirpath, ignore_errors=True)
+        return kit.gone("expired")
+    fname = os.path.basename(unquote(old))
+    src = os.path.join(dirpath, fname)
+    if fname.endswith(".meta") or fname.endswith(".history") or not os.path.isfile(src):
+        return kit.err(404, "not found")
+    wanted = unquote(new or "").strip()[:128]
+    new_name = kit.safe_name(wanted) or ""
+    if not new_name or new_name != wanted:
+        return kit.err(400, "invalid new name", hint="1-128 chars, no path, unchanged by the name guard; .meta/.history/.thumb are reserved suffixes")
+    if new_name != fname and os.path.exists(os.path.join(dirpath, new_name)):
+        return kit.err(400, f"a file named {new_name} already exists", hint="delete or rename the other file first")
+    if not kit.if_match_ok(src):
+        return
+    os.replace(src, os.path.join(dirpath, new_name))
+    files = m.setdefault("files", {})
+    ct = files.pop(fname, None) or mimetypes.guess_type(new_name)[0] or "application/octet-stream"
+    files[new_name] = ct
+    _touch(m, now)
+    kit.atomic_json(_meta_path(key), m)
+    _append_history(kit, key, {"ts": now, "action": "rename", "file": new_name, "from": fname})
+    return response(kit, key, dirpath, m)
 
 
 @_locked
@@ -1201,6 +1275,10 @@ contains write_token exactly once. Afterwards writes (POST /d/<key>,
 PUT/PATCH/DELETE on its files, DELETE the dir, POST /?share=<name>)
 require the token via the X-Throway-Write header or ?write=<token>
 (401 without it); reads, listing, history and zip stay open.
+   EDIT/CREATE (since 1.64.0): PUT /d/<key>/<file> on a MISSING file creates
+   it (201 + Location; content type from the header or the name); PATCH
+   ?mode=prepend puts text at the top; POST /d/<key>/<file>?rename=<new>
+   renames (collision -> 400). Every change is in the history.
    404 TRAP (since 1.57.0): POST /d/<key> on a dir that does not exist
 (yet) answers 404 with a hint field naming the create endpoint — the dir
 is NOT silently created. Scripts that want create-or-get semantics add
