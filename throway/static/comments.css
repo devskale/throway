@@ -1,0 +1,126 @@
+/* throway comments client (since 1.69.0) — styles of assets/comments.js, loaded by it.
+   Page tokens with fallbacks (--cat-1, --paper, --card, --ink, --line, --muted,
+   --soft, --bad, --radius): the layer recolors with a page that sets them.
+   Pins are small pills, the cursor is the marker, frames are thin accents. */
+
+/* ── the cursor IS the marker: a pin whose tip (hotspot 2,2) is where the comment lands ── */
+html.cmt-can,html.cmt-can *{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M2 2H15A11 11 0 0 1 26 13V15A11 11 0 0 1 15 26H13A11 11 0 0 1 2 15Z' fill='%230d6e64' stroke='%23fff' stroke-width='1.5'/%3E%3Cpath d='M14 9v10M9 14h10' stroke='%23fff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") 2 2,crosshair !important}
+body.cmt-drawing,body.cmt-drawing *{user-select:none;-webkit-user-select:none;cursor:crosshair !important}
+
+/* ── the frame while drawing + the frames of area comments ───────────────── */
+.cmt-draw{position:fixed;z-index:47;border:1.5px dashed var(--cat-1,#0d6e64);
+  background:color-mix(in srgb,var(--cat-1,#0d6e64) 8%,transparent);pointer-events:none}
+.cmt-area{position:absolute;z-index:29;border:1.5px dashed var(--cat-1,#0d6e64);border-radius:3px;
+  background:transparent;background:color-mix(in srgb,var(--cat-1,#0d6e64) 7%,transparent);pointer-events:none}
+.cmt-area.done{border-color:var(--muted,#82796e);background:transparent;
+  background:color-mix(in srgb,var(--muted,#82796e) 6%,transparent)}
+.cmt-area.draft{border-style:dotted;border-color:var(--ink,#211d19)}
+.cmt-area.cmt-current,.cmt-pin.cmt-current{border-style:solid;border-color:var(--ink,#211d19);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--cat-1,#0d6e64) 25%,transparent)}
+.cmt-block{position:relative}
+.cmt-hover{outline:1px dashed color-mix(in srgb,var(--cat-1,#0d6e64) 55%,transparent);outline-offset:2px}
+
+/* ── pins (numbered pills at the spot; a count when comments share a spot) ── */
+.cmt-pin{position:absolute;z-index:30;min-width:24px;height:22px;padding:0 7px;
+  border:1.5px solid var(--card,#fff);border-radius:999px;background:var(--cat-1,#0d6e64);
+  color:var(--paper,#faf8f5);font:700 11px/19px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  text-align:center;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.28)}
+.cmt-pin.done{background:var(--muted,#82796e)}
+.cmt-pin.draft{background:var(--card,#fff);color:var(--ink,#211d19);border:1.5px dashed var(--ink,#211d19)}
+.cmt-pin::before{content:"";position:absolute;left:-3px;top:-2px;right:-3px;bottom:-2px;border-radius:999px}
+.cmt-pin:hover{transform:scale(1.12)}
+.cmt-pin.at{transform:translate(-40%,-115%)}          /* a point pin sits on its tip */
+.cmt-pin.at.low{transform:translate(-40%,15%)}        /* too close to the top edge: hang below */
+.cmt-pin.at:hover{transform:translate(-40%,-115%) scale(1.12)}
+.cmt-pin.at.low:hover{transform:translate(-40%,15%) scale(1.12)}
+.cmt-pin.corner{top:6px;right:6px;left:auto}          /* block-level target without geometry */
+.cmt-pin.corner:hover{transform:scale(1.12)}
+.cmt-current{outline:none}
+
+/* ── toggle ─────────────────────────────────────────────────────────────── */
+#cmt-toggle{position:fixed;right:16px;bottom:16px;z-index:40;display:inline-flex;align-items:center;gap:8px;
+  height:36px;padding:0 8px 0 14px;border:0;border-radius:var(--radius,12px);background:var(--ink,#211d19);
+  color:var(--paper,#faf8f5);font:600 13px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.22)}
+.cmt-badge{min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--cat-1,#0d6e64);
+  color:var(--paper,#faf8f5);font-size:11px;line-height:20px;text-align:center}
+
+/* ── armed placement (touch / keyboard): a full-screen layer takes the gesture ── */
+#cmt-armed{position:fixed;left:0;top:0;right:0;bottom:0;z-index:45;display:none;touch-action:none;cursor:crosshair}
+#cmt-armed.show{display:block}
+.cmt-armed-msg{position:absolute;left:50%;top:14px;transform:translateX(-50%);max-width:90vw;
+  background:var(--ink,#211d19);color:var(--paper,#faf8f5);border-radius:var(--radius,12px);
+  padding:8px 14px;font:600 13px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;cursor:default}
+.cmt-armed-x{position:absolute;left:50%;top:56px;transform:translateX(-50%);height:30px;padding:0 12px;
+  border:0;border-radius:var(--radius,12px);background:var(--card,#fff);color:var(--ink,#211d19);
+  font:600 12px/30px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.2)}
+
+/* ── dock ───────────────────────────────────────────────────────────────── */
+#cmt-dock{position:fixed;top:0;right:0;bottom:0;z-index:50;width:min(360px,100%);display:flex;
+  flex-direction:column;background:var(--card,#fff);color:var(--ink,#211d19);
+  box-shadow:-8px 0 30px rgba(0,0,0,.16);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  transform:translateX(102%);visibility:hidden;transition:transform .18s ease,visibility 0s linear .18s}
+/* visible at once when it opens (focus must land in the composer in the same instant —
+   a keyboard only opens on a focus inside the user's gesture), hidden only after the slide-out */
+#cmt-dock.show{transform:none;visibility:visible;transition:transform .18s ease,visibility 0s}
+.cmt-head{display:flex;align-items:center;gap:8px;padding:10px 10px 10px 14px;border-bottom:1px solid var(--line,#e3ddd2)}
+.cmt-count{color:var(--muted,#82796e);font-size:12.5px;flex:1}
+.cmt-add,.cmt-x,.cmt-frame{background:none;border:0;font:inherit;cursor:pointer;color:var(--muted,#82796e);padding:0;
+  min-width:28px;min-height:28px;display:inline-flex;align-items:center;justify-content:center;border-radius:6px;line-height:1}
+.cmt-add,.cmt-frame{font-size:18px;color:var(--cat-1,#0d6e64)}
+.cmt-frame{font-size:15px}
+.cmt-add:hover,.cmt-x:hover,.cmt-frame:hover{background:var(--soft,#f2efe9)}
+.cmt-x{font-size:20px}
+.cmt-add[hidden],.cmt-frame[hidden]{display:none}
+.cmt-as{background:none;border:0;padding:4px 6px;font:inherit;font-size:12px;color:var(--muted,#82796e);cursor:pointer;
+  border-radius:6px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmt-as:hover{background:var(--soft,#f2efe9);color:var(--ink,#211d19)}
+.cmt-list{flex:1;overflow:auto;padding:4px 14px}
+.cmt-item{padding:12px 0;border-bottom:1px solid var(--line,#e3ddd2)}
+.cmt-who{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted,#82796e)}
+.cmt-num{display:inline-block;min-width:20px;padding:0 6px;margin-right:6px;border-radius:999px;
+  background:var(--cat-1,#0d6e64);color:var(--paper,#faf8f5);font-size:11px;line-height:17px;text-align:center}
+.cmt-item.done .cmt-num{background:var(--muted,#82796e)}
+.cmt-on{font-size:12px;color:var(--cat-1,#0d6e64);margin-top:2px;overflow-wrap:anywhere}
+.cmt-on.idle{color:var(--muted,#82796e)}
+.cmt-on.missing{color:var(--bad,#c0262d)}
+.cmt-txt{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px}
+.cmt-txt .cmt-quote{display:block;color:var(--muted,#82796e);border-left:2px solid var(--line,#e3ddd2);padding-left:8px;margin:2px 0}
+.cmt-item.done .cmt-txt{color:var(--muted,#82796e);text-decoration:line-through}
+.cmt-item.queued .cmt-txt{opacity:.75}
+.cmt-act{display:flex;gap:14px;margin-top:4px}
+.cmt-act button{background:none;border:0;padding:4px 0;min-height:24px;display:inline-flex;align-items:center;font:inherit;
+  font-size:12px;color:var(--cat-1,#0d6e64);cursor:pointer}
+.cmt-act button:hover{text-decoration:underline}
+.cmt-empty{color:var(--muted,#82796e);font-size:13px;padding:12px 0}
+.cmt-empty b{color:var(--ink,#211d19);font-weight:600}
+.cmt-resolved{display:flex;align-items:center;gap:8px;padding:12px 0 4px}
+.cmt-resolved button{background:none;border:0;padding:4px 0;min-height:24px;font:inherit;font-size:12px;font-weight:600;
+  color:var(--muted,#82796e);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.cmt-resolved-list{display:none}
+.cmt-resolved-list.show{display:block}
+
+/* ── composer: a small popover at the pin — text, Enter, done ─────────────── */
+#cmt-pop{position:fixed;left:0;top:0;z-index:48;display:none;width:min(280px,calc(100vw - 16px));padding:8px;
+  background:var(--card,#fff);color:var(--ink,#211d19);border:1px solid var(--line,#e3ddd2);border-radius:10px;
+  box-shadow:0 8px 28px rgba(0,0,0,.2);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+#cmt-pop.show{display:block}
+#cmt-pop textarea{display:block;width:100%;min-height:54px;resize:vertical;border:0;outline:0;padding:2px 4px;
+  font:inherit;background:transparent;color:inherit}
+.cmt-row{display:flex;align-items:center;gap:8px;margin-top:4px}
+.cmt-send{margin-left:auto;min-width:32px;height:26px;background:var(--ink,#211d19);color:var(--paper,#faf8f5);border:0;
+  border-radius:6px;padding:0 9px;font:600 13px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;cursor:pointer}
+.cmt-send:disabled{opacity:.5;cursor:wait}
+.cmt-status{flex:1;min-height:16px;font-size:12px;color:var(--muted,#82796e)}
+.cmt-status.err{color:var(--bad,#c0262d)}
+#cmt-dock>.cmt-status{flex:none;padding:6px 14px}
+#cmt-dock>.cmt-status:empty{display:none}
+
+/* ── page integration ───────────────────────────────────────────────────── */
+/* The dock overlays the page (like BugHerd / Markup): opening it must never reflow the
+   page, or a frame drawn before would cover other content after. Only where the text
+   keeps its width anyway (a 920px page in a ≥1400px viewport) does it sit beside it. */
+@media (min-width:1400px){body.cmt-open{padding-right:376px}}
+@media (prefers-reduced-motion:reduce){#cmt-dock{transition:none}}
+@media print{#cmt-dock,#cmt-toggle,#cmt-pop,.cmt-pin,.cmt-area{display:none !important}}

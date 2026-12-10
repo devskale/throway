@@ -379,6 +379,19 @@ that the client resolves to a pin.
    the listing, travel with the dir (expiry, retention, delete) and are
    counted in GET /d/<key> (comments_total / comments_open).
 
+THE CLIENT (since 1.69.0) — one tag makes a page in a dir commentable
+   <script src="{PUBLIC_BASE}/assets/comments.js" defer></script>
+   Put it into any HTML file of a dir. The script finds its endpoint from the
+   page's own address, loads its stylesheet ({PUBLIC_BASE}/assets/comments.css)
+   and does nothing outside /d/<key>/. In the browser: the cursor is the
+   marker, a click pins a comment and opens a small composer right there
+   (Enter sends, Esc discards), a drag frames an area; the list sits behind
+   the "Comments" button. No name field — a name is opt-in.
+   Targets it writes: "<block> [<css path>] xywh=x%,y%[,w%,h%]" — <block> is
+   the nearest [data-cmt] id (set stable ones; without any the client
+   annotates sections/cards/figures/tables itself), the rest a W3C-style
+   refinement in percent of that element's box.
+
 WHO MAY WRITE
    POST: everyone with the URL — on write-token dirs too. Commenting is the
    point of a shared review doc; the token protects the files, not the

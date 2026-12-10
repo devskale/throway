@@ -1,11 +1,46 @@
 # throway — Releases
 
-**Current version:** `1.68.0`
+**Current version:** `1.69.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.69.0 — 2026-12-10 — Comments: der Client als Modul (ein `<script>`-Tag)
+
+1.66.0 brachte den Datenvertrag; der Client lebte inline in jeder
+visualize-Seite (45 KB pro Upload, in ein Skill eingebaut). Jetzt liefert
+throway ihn selbst aus — Kommentieren ist eine Zeile:
+
+```html
+<script src="/throway/assets/comments.js" defer></script>
+```
+
+- **`/assets/comments.js` + `/assets/comments.css`** (`throway/static/`,
+  Whitelist wie die Homepage-Assets, `Cache-Control: max-age=300`). Das
+  Script leitet den Endpunkt aus der Seitenadresse ab (`/d/<key>/…`), lädt
+  sein Stylesheet selbst und baut die UI erst, wenn es da ist (kein
+  ungestylter Blitz). Außerhalb eines Dirs tut es nichts; ein Tag im
+  `<head>` ohne `defer` wartet auf `DOMContentLoaded`; ein zweites Tag ist
+  ein No-op.
+- **UX vereinfacht** (Nutzer-Feedback, Muster Figma / Vercel Comments): der
+  **Cursor ist der Marker** (Pin, Spitze = Ort — kein mitlaufendes Plus
+  neben dem Zeiger), **Klick = Pin + kleiner Composer direkt am Pin**,
+  **Enter sendet** (Shift+Enter = Umbruch, Esc verwirft), **kein
+  Namensfeld** — ein Name ist Opt-in hinter einem Knopf im Listenkopf. Das
+  Dock ist nur noch die Liste. Ziehen = Rahmen bleibt.
+- **Stabile Block-Ids:** Blöcke ohne `data-cmt` bekamen ihre Id erst beim
+  Klick — nach einem Reload fand der Pin seinen Block nicht mehr (drei von
+  vier Kommentaren im ersten Nutzertest). Die Id wird jetzt allein aus der
+  Seite abgeleitet (Element-Id → Überschrift des Blocks → Tag + Position,
+  nummeriert in Dokumentreihenfolge); `page` löst wieder auf. Die Zahl auf
+  einem Pin ist immer die Listennummer (mehrere am selben Ziel: `2+`).
+- **Doku:** `/help/comments` (Abschnitt THE CLIENT), API.md, README.
+- **Tests:** 342 passed (`test_assets.py` +2: Auslieferung, Hilfe nennt das
+  Tag); validate-live 50/50; Browser-Flow (rodney, echtes Chrome gegen den
+  echten `store.py`, 26 Schritte: Klick → Popover → Enter → Pin, Rahmen,
+  Zitat, Done, Esc, unmarkierter Block übersteht den Reload).
 
 ## 1.68.0 — 2026-12-10 — Slug-IDs: kuratiert (adjektiv-ort-tier) und Opt-in für Agents
 

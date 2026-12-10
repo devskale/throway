@@ -333,6 +333,14 @@ DELETE /d/<key>/comments/<id>      remove
 - **Limits** (`THROWAWAY_COMMENT_*`): text ≤ 2000 chars, author ≤ 40,
   ≤ 200 per dir, 20 s cooldown per IP and dir (`429` + `Retry-After`).
 - Text is immutable — to change a comment, delete and re-comment.
+- **The client (since 1.69.0):** one tag makes any HTML file of a dir
+  commentable — `<script src="/throway/assets/comments.js" defer></script>`.
+  It derives its endpoint from the page's own address, loads
+  `/throway/assets/comments.css` itself and stays inert outside `/d/<key>/`.
+  Cursor = marker, click = pin + a small composer at the pin (Enter sends,
+  Esc discards), drag = area; the list sits behind the *Comments* button.
+  Targets it writes: `<block> [<css path>] xywh=x%,y%[,w%,h%]` (`<block>` =
+  nearest `data-cmt` id — set stable ones on the page's blocks).
 
 ## Editing contract (since 1.64.0)
 

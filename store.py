@@ -147,7 +147,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.68.0"
+VERSION = "1.69.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -1331,7 +1331,11 @@ class Handler(BaseHTTPRequestHandler):
 
     # ── 1.56.1: statische homepage-assets (throway/static) ─────────
     ASSET_TYPES = {"index.css": "text/css; charset=utf-8",
-                   "index.js": "application/javascript; charset=utf-8"}
+                   "index.js": "application/javascript; charset=utf-8",
+                   # 1.69.0: der Kommentar-Client als Modul — ein <script>-Tag
+                   # macht eine Dir-Seite kommentierbar (/help/comments)
+                   "comments.css": "text/css; charset=utf-8",
+                   "comments.js": "application/javascript; charset=utf-8"}
 
     def _serve_asset(self, path):
         name = path[len("/assets/"):].split("?", 1)[0]

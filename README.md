@@ -101,6 +101,7 @@ curl -X DELETE "https://skale.dev/throway/<id>"
 | `DELETE` | `/throway/d/<key>/<file>` | remove one file from a dir |
 | `GET`/`POST` | `/throway/d/<key>/comments` | **element-bound comments** — list / add (JSON: `target`, `text`, `author?`); the agent reads them back and rebuilds the page (since 1.66.0) |
 | `PATCH`/`DELETE` | `/throway/d/<key>/comments/<id>` | mark a comment `open`/`done` / remove it |
+| `GET` | `/throway/assets/comments.js` | the **comment client** — `<script src="/throway/assets/comments.js" defer></script>` makes a page in a dir commentable (since 1.69.0) |
 | `GET` | `/throway/<id>` | download / view a file, bundle root, or dir listing |
 | `GET` | `/throway/<id>/<file>` | fetch one file from a bundle/dir |
 | `GET` | `/throway/d/<key>?zip=1` | download a whole dir as zip |
