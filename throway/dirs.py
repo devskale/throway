@@ -58,7 +58,7 @@ from throway import storage as _storage
 import time
 from urllib.parse import quote, unquote
 
-from throway import og, retain, slugid
+from throway import guard, og, retain, slugid
 
 
 def _env_int(name, default):
@@ -287,6 +287,20 @@ def _write_guard(kit, key):
 
 # --- write path --------------------------------------------------------------
 
+def _guard_files(kit, files):
+    """Reject anonymous HTML phishing/redirector uploads in dirs (1.70.0)."""
+    auth = kit.is_authenticated()
+    for n, d, c in files:
+        safe = kit.safe_name(n) or n or ""
+        ct_eff = mimetypes.guess_type(safe)[0] or c
+        reason = guard.check_html_abuse(d, ct_eff, authenticated=auth)
+        if reason:
+            kit.err(403, f"{safe}: {reason}" if safe else reason,
+                    hint="sign in with a free account (/help/account) or upload as plain text")
+            return True
+    return False
+
+
 @_locked
 def _write_files(kit, key, dirpath, meta, files, create=False):
     """Write new files into a dir, update meta + stats + history.
@@ -376,12 +390,16 @@ def create(kit, key, qp, initial_files=None, retained=False, generated=False):
                     for n, d, _c in initial_files:
                         if len(d) > kit.max_file:
                             return kit.err(413, f"too large (max 5MB): {kit.safe_name(n)}")
+                    if _guard_files(kit, initial_files):
+                        return True
                     files_map, _, _ = _write_files(kit, key, dp, meta, initial_files)
                     if files_map is None:
                         return kit.err(413, "dir too large (pool max 100MB)")
                     kit.evict_pool()
                     return response(kit, key, dp, meta)
                 return response(kit, key, dirpath, existing)
+    if initial_files and _guard_files(kit, initial_files):
+        return True
     os.makedirs(dirpath, exist_ok=True)
     ttl = parse_ttl((qp.get("ttl") or [""])[0]) or DEFAULT_AGE
     qs = kit.query
@@ -471,6 +489,8 @@ def post_add(kit, key):
         cur += len(d)
         if cur > kit.pool_size:
             return kit.err(413, "dir too large (pool max 100MB)")
+    if _guard_files(kit, named):
+        return True
     files_map, _, _ = _write_files(kit, key, dirpath, m, named)
     if files_map is None:
         return kit.err(413, "dir too large (pool max 100MB)")
@@ -491,6 +511,9 @@ def share_store(kit, data, name_hint, ctype, share, ttl_seconds=None,
         return kit.err(400, f"invalid share name: {reason}")
     if len(data) > kit.max_file:
         return kit.err(413, "too large (max 5MB)")
+    fname = name_hint or "file"
+    if _guard_files(kit, [(fname, data, ctype)]):
+        return True
     key = share
     dirpath = _path(key)
     now = time.time()
@@ -618,7 +641,9 @@ def _serve_index(kit, index_path, dirpath, key):
         html = html.replace(b"</body>", footer.encode() + b"</body>", 1)
     else:
         html += footer.encode()
-    kit.send(200, html, "text/html; charset=utf-8", {"Content-Disposition": "inline"})
+    kit.send(200, html, "text/html; charset=utf-8",
+             {"Content-Disposition": "inline",
+              **guard.security_headers("text/html", scope="dir")})
 
 
 def response(kit, key, dirpath, meta, write_token=None, etag=None, status=200, location=None):
@@ -1050,11 +1075,22 @@ def edit(kit, key, parts, append):
         return kit.err(413, f"too large (max 5MB): {fname}")
     if exists and not kit.if_match_ok(fpath):     # 1.62.0: If-Match -> 412 statt stillem Ueberschreiben
         return
-    if mode == "prepend":
+    eff_ctype = (mimetypes.guess_type(fname)[0]
+                 or (m.get("files", {}).get(fname) if exists else ctype))
+    if exists and mode in ("append", "prepend"):
         with open(fpath, "rb") as f:
-            data = data + f.read()
+            _cur = f.read()
+        _new = (data + _cur) if mode == "prepend" else (_cur + data)
+    else:
+        _new = data
+    reason = guard.check_html_abuse(_new, eff_ctype, authenticated=kit.is_authenticated())
+    if reason:
+        return kit.err(403, f"{fname}: {reason}",
+                       hint="sign in with a free account (/help/account) or upload as plain text")
+    if mode == "prepend":
         with open(fpath, "wb") as f:
-            f.write(data)
+            f.write(_new)
+        data = _new
     elif mode == "append":
         with open(fpath, "ab") as f:
             f.write(data)

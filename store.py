@@ -30,7 +30,7 @@ import html as _html
 from urllib.parse import unquote, quote, urlparse, urljoin
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from throway import authreg, comments, contract, dirs, index, og, pics, retain, slugid, storage as _storage
+from throway import authreg, comments, contract, dirs, guard, index, og, pics, retain, slugid, storage as _storage
 from throway import mailer as _mailer
 
 
@@ -147,7 +147,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.69.2"
+VERSION = "1.70.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -585,16 +585,8 @@ def _fetch_remote(raw_url, max_bytes=None):
 
 
 def _link_doc(target):
-    """Tiny redirect HTML document for a stored URL (link=1 uploads)."""
-    esc = _html.escape(target, quote=True)
-    return (
-        "<!doctype html><html><head><meta charset=\"utf-8\">"
-        f"<meta http-equiv=\"refresh\" content=\"0; url={esc}\">"
-        f"<title>{esc}</title></head>"
-        "<body style=\"font-family:sans-serif;padding:2em\">"
-        f"<p>Redirecting to <a href=\"{esc}\">{esc}</a>&hellip;</p>"
-        "</body></html>"
-    ).encode()
+    """Click-through interstitial HTML document for ?link=1 (1.70.0: no auto-redirect)."""
+    return guard.link_doc(target)
 
 def _parse_multipart(payload, content_type):
     """Extract a list of (filename, data, ctype) from multipart/form-data."""
@@ -1206,6 +1198,9 @@ class _RequestKit:
     def not_text_page(self, fname, back_url):
         return self._h._not_text_page(fname, back_url)
 
+    def is_authenticated(self):
+        return self._h._is_authenticated()
+
     def serve_file(self, fp, ctype, orig, force_dl, fid, cache=None):
         return self._h._serve_file(fp, ctype, orig, force_dl, fid, cache=cache)
 
@@ -1335,9 +1330,19 @@ class Handler(BaseHTTPRequestHandler):
                 or any(path.startswith(p) for p in self._INDEXABLE_PREFIXES))
 
     def end_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
         if not self._is_indexable():
             self.send_header("X-Robots-Tag", "noindex, nofollow")
         super().end_headers()
+
+    def _is_authenticated(self):
+        return bool(self._session_user() or retain.valid(retain.token_from(self)))
+
+    def _file_scope(self):
+        path = (getattr(self, "path", "") or "").split("?", 1)[0]
+        if PREFIX and path.startswith(PREFIX + "/"):
+            path = path[len(PREFIX):]
+        return "dir" if path.startswith(f"/{DIR_NS}/") else "single"
 
     # ── 1.56.0: Session-Cookie (authreg-Blueprint) ──────────────────
     SESSION_COOKIE = "ta_session"
@@ -1793,6 +1798,7 @@ class Handler(BaseHTTPRequestHandler):
             fname = _safe_name(orig) or fid
             self.send_header("Content-Disposition",
                              f'attachment; filename="{fname}"')
+            self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("ETag", etag)
             for k, v in (hint or {}).items():
                 self.send_header(k, v)
@@ -1807,6 +1813,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", ct)
             self.send_header("Content-Length", str(size))
             self.send_header("Content-Disposition", "inline")
+            for k, v in guard.security_headers(ctype, scope=self._file_scope()).items():
+                self.send_header(k, v)
             self.send_header("ETag", etag)
             for k, v in (hint or {}).items():
                 self.send_header(k, v)
@@ -1838,6 +1846,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(html)))
         self.send_header("Content-Disposition", "inline")
+        for k, v in guard.security_headers("text/html", scope=self._file_scope()).items():
+            self.send_header(k, v)
         self.send_header("Vary", "User-Agent")
         self.end_headers()
         if self.command != "HEAD":
@@ -1905,6 +1915,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(html)))
         self.send_header("Content-Disposition", "inline")
+        for k, v in guard.security_headers("text/html", scope="bundle").items():
+            self.send_header(k, v)
         # agents get the zip, browsers the page, crawlers injected meta
         self.send_header("Vary", "User-Agent")
         self.end_headers()
@@ -2552,7 +2564,7 @@ class Handler(BaseHTTPRequestHandler):
                     urlparse(raw).hostname or "link")
             if not base.lower().endswith((".html", ".htm")):
                 base += ".html"
-            return self._store(_link_doc(raw), base, "text/html", tags, retained=retained, slug=slug)
+            return self._store(_link_doc(raw), base, "text/html", tags, retained=retained, slug=slug, skip_guard=True)
         try:
             data, fname, ctype = _fetch_remote(raw)
         except _FetchError as e:
@@ -2656,9 +2668,14 @@ class Handler(BaseHTTPRequestHandler):
         return self.rfile.read(int(length))
 
     def _store(self, data, name_hint, ctype, tags=None, ttl_seconds=None, once=False,
-               retained=False, slug=False):
+               retained=False, slug=False, skip_guard=False):
         if len(data) > MAX_FILE:
             return self._err(413, f"too large (max {MAX_FILE // (1024 * 1024)}MB)")
+        if not skip_guard:
+            reason = guard.check_html_abuse(data, ctype, authenticated=self._is_authenticated())
+            if reason:
+                return self._err(403, reason,
+                                 hint="sign in with a free account (/help/account) or upload as plain text")
         fid = slugid.new_id(exists=lambda k: os.path.exists(_id_path(k)), slug=slug)
         fp = _id_path(fid)
         with open(fp, "wb") as f:
@@ -2713,6 +2730,11 @@ class Handler(BaseHTTPRequestHandler):
             total += len(d)
             if total > THROW_POOL_SIZE:
                 return self._err(413, f"bundle too large (pool max {THROW_POOL_SIZE // (1024 * 1024)}MB)")
+            ct_eff = mimetypes.guess_type(safe)[0] or c
+            reason = guard.check_html_abuse(d, ct_eff, authenticated=self._is_authenticated())
+            if reason:
+                return self._err(403, f"{safe}: {reason}",
+                                 hint="sign in with a free account (/help/account) or upload as plain text")
             clean.append((safe, d, c))
         if not clean:
             return self._err(400, "no valid file parts")
@@ -2904,6 +2926,11 @@ class Handler(BaseHTTPRequestHandler):
         if _bad:
             return self._err(400, "unknown flag(s): " + ", ".join(sorted(_bad)),
                              hint="PUT knows ttl= only; unknown flags are rejected instead of ignored — see /help/edit")
+        reason = guard.check_html_abuse(data, self._meta_of(fid).get("ctype"),
+                                        authenticated=self._is_authenticated())
+        if reason:
+            return self._err(403, reason,
+                             hint="sign in with a free account (/help/account) or upload as plain text")
         _old = os.path.getsize(fp)
         if not self._if_match_ok(fp):      # 1.62.0: kein stilles Ueberschreiben
             return
@@ -2970,11 +2997,17 @@ class Handler(BaseHTTPRequestHandler):
         _added = len(data)
         if not self._if_match_ok(fp):      # 1.62.0: kein stilles Ueberschreiben
             return
+        with open(fp, "rb") as f:
+            _existing = f.read()
+        _combined = (data + _existing) if _mode == "prepend" else (_existing + data)
+        reason = guard.check_html_abuse(_combined, self._meta_of(fid).get("ctype"),
+                                        authenticated=self._is_authenticated())
+        if reason:
+            return self._err(403, reason,
+                             hint="sign in with a free account (/help/account) or upload as plain text")
         if _mode == "prepend":
-            with open(fp, "rb") as f:
-                data = data + f.read()
             with open(fp, "wb") as f:
-                f.write(data)
+                f.write(_combined)
         else:
             with open(fp, "ab") as f:
                 f.write(data)

@@ -1,11 +1,36 @@
 # throway — Releases
 
-**Current version:** `1.69.2`
+**Current version:** `1.70.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.70.0 — 2026-12-11 — security-guard: CSP-Sandbox, nosniff, Phishing-HTML-Guard & Link-Interstitial
+
+- **Anlass:** Quishing-Missbrauch über `skale.dev/throway/` (Google-Safe-
+  Browsing-Meldung) + fehlende Origin-Isolation zwischen User-HTML und
+  `skale.dev`.
+- **Neues Modul `throway/guard.py`:**
+  - **`X-Content-Type-Options: nosniff`** auf jeder Antwort (`Handler.end_headers`),
+    **`Referrer-Policy: no-referrer`** auf allen User-Dateien.
+  - **`Content-Security-Policy`:**
+    - Einzel-HTML & Bundles (`/<id>`): `sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; form-action 'none'; frame-ancestors 'none'` — opake `null`-Origin (kein Zugriff auf `skale.dev`-Cookies/`localStorage`), keine Form-Submits, kein Framing; interaktive Seiten (`visualize`) funktionieren weiter.
+    - Dir-HTML (`/d/<key>/<file>`): `form-action 'self'; frame-ancestors 'self'` (hält `comments.js` funktionsfähig, blockt externe Phishing-Forms).
+    - SVG (`image/svg+xml`, `application/svg+xml`): `default-src 'none'; style-src 'unsafe-inline'; sandbox` (kein SVG-XSS).
+  - **Anonymer HTML-Phishing-Guard (`check_html_abuse`, `THROWAWAY_HTML_GUARD=1`):**
+    blockt anonyme HTML-Uploads/Edits (Single, Bundle, Dir, PUT/PATCH) mit
+    `403 forbidden` bei eindeutigen Phishing-/Quishing-Mustern (`type=password`,
+    externe `<form action="https?://">`, externes `<meta http-equiv="refresh">`,
+    obfuskierte `atob`/`unescape`-Redirects/Eval, winzige JS-Redirects ≤4 KB).
+    Angemeldete Accounts & Retain-Token bleiben frei.
+  - **`?link=1` Click-Through-Interstitial (`link_doc`):** kein automatisches
+    `<meta http-equiv="refresh">` (Open Redirector beseitigt), stattdessen
+    explizite Zielvorschau mit Bestätigungs-Link (`rel="noopener noreferrer"`).
+- **Tests:** 355 passed (`test_guard.py` +10: Header je Scope, SVG-Sandbox,
+  Phishing-Payloads via POST/PUT/PATCH/Dir, Clean-HTML/Plain-Text erlaubt,
+  Auth-Bypass, Link-Interstitial).
 
 ## 1.69.2 — 2026-12-11 — noindex: User-Seiten niemals indexieren (X-Robots-Tag)
 
