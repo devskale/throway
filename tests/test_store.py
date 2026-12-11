@@ -16,7 +16,7 @@ BROWSER = {"User-Agent": "Mozilla/5.0 (Macintosh) Chrome/120.0"}
 
 @pytest.fixture
 def srv(tmp_path):
-    s = Server(tmp_path / "main")
+    s = Server(tmp_path / "main", env_extra={"THROWAWAY_RETAIN_TOKEN": "store-test-retain-token"})
     yield s
     s.stop()
 
@@ -318,7 +318,9 @@ def test_dir_index_landing(srv):
 <body><h1>Report</h1><a href="data.json">daten</a></body></html>"""
     body, ctype = multipart([("index.html", idx, "text/html"),
                              ("data.json", b"{}", "application/json")])
-    srv.post("/d/landing", data=body, headers={"Content-Type": ctype})
+    # 1.71.0: HTML rendert nur mit Identitaet — der Landing-Test braucht sie
+    srv.post("/d/landing", data=body, headers={"Content-Type": ctype,
+                                              "Authorization": "Bearer store-test-retain-token"})
     # browser at DIR root -> rendered index.html (+ base tag + footer)
     st, hd, page = srv.get("/d/landing", headers=BROWSER)
     assert st == 200 and hd["Content-Type"].startswith("text/html")

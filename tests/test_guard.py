@@ -38,7 +38,9 @@ def test_nosniff_and_csp_headers_by_scope(srv):
     assert _hdr(hd, "X-Content-Type-Options") == "nosniff"
 
     # Single HTML: sandbox without allow-same-origin, forms blocked
-    st, d = srv.upload_raw(b"<html><body><h1>clean report</h1></body></html>", name="report.html")
+    # 1.71.0: HTML rendert nur mit Identitaet — die CSP-Assertions gelten fuer die Seite
+    st, d = srv.jpost("/?name=report.html", data=b"<html><body><h1>clean report</h1></body></html>",
+                      headers={"Authorization": f"Bearer {RETAIN_TOK}"})
     assert st == 200
     st, hd, _ = srv.get(f"/{d['id']}", headers={"User-Agent": "Mozilla/5.0"})
     assert st == 200
@@ -64,7 +66,8 @@ def test_nosniff_and_csp_headers_by_scope(srv):
         ("index.html", b"<html><body>bundle</body></html>", "text/html"),
         ("style.css", b"body{color:red}", "text/css"),
     ])
-    st, b = srv.jpost("/", data=body, headers={"Content-Type": ct})
+    st, b = srv.jpost("/", data=body, headers={"Content-Type": ct,
+                                             "Authorization": f"Bearer {RETAIN_TOK}"})
     assert st == 200
     st, hd, _ = srv.get(f"/{b['id']}", headers={"User-Agent": "Mozilla/5.0"})
     assert st == 200
@@ -75,7 +78,7 @@ def test_nosniff_and_csp_headers_by_scope(srv):
     st, _ = srv.jpost("/?dir=1&name=guard-dir-ok")
     assert st == 200
     st, _, _ = srv.put("/d/guard-dir-ok/index.html", data=b"<html><body>dir page</body></html>",
-                       headers={"Content-Type": "text/html"})
+                       headers={"Content-Type": "text/html", "Authorization": f"Bearer {RETAIN_TOK}"})
     assert st in (200, 201)
     st, hd, _ = srv.get("/d/guard-dir-ok/index.html", headers={"User-Agent": "Mozilla/5.0"})
     assert st == 200

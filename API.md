@@ -217,6 +217,36 @@ curl -X POST -H "Authorization: Bearer $TOKEN" "$BASE/d/<key>?show=1"
 - Dir responses carry `"open": true`; history records every change.
 - Details: `GET /help/retention` (topic `retention`).
 
+## HTML rendering — identity-gated (since 1.71.0)
+
+User-uploaded HTML opens as a **page** only when the object is renderable;
+otherwise the URL is a **download** (`Content-Disposition: attachment`) —
+useful as a file, useless as a phishing page. `GET /api` shows
+`html_render_auth`.
+
+```bash
+# anonymous: a download (the response carries "renderable": false + "render_hint")
+curl -T page.html "https://skale.dev/throway/?name=page.html"
+
+# with identity (retain token or account session): a page
+curl -T page.html -H "Authorization: Bearer <token>" "https://skale.dev/throway/?name=page.html"
+
+# flip an existing file / bundle / dir (idempotent; 401 without identity)
+curl -X POST -H "Authorization: Bearer <token>" "https://skale.dev/throway/<id>?render=1"
+curl -X POST -H "Authorization: Bearer <token>" "https://skale.dev/throway/d/<key>?render=1"
+```
+
+- Identity implies renderable: every create or write with the retain token
+  or an account session sets the flag (`"renderable": true` in the
+  response) — for dirs on the dir, covering all its files. Anonymous
+  writes never remove it. Server-generated documents (`?link=1`) are
+  always renderable.
+- Gated: single files, bundle `index.html` (a non-renderable bundle root is
+  the zip for everyone), dir files and a dir's `index.html` (a
+  non-renderable dir root shows the listing). Non-HTML stays inline.
+- `THROWAWAY_HTML_RENDER_AUTH=0` turns the gate off (operator switch).
+- Help topic: `rendering`.
+
 ## Browser rendering (since 1.27.0 / 1.28.0)
 
 - **`.md` files** render as self-contained HTML for browsers (own
@@ -514,6 +544,7 @@ schlägt beim Push an.)
 | auth_register | [Account](#account--free-email-registration-since-1550) |
 | auth_login | [Account](#account--free-email-registration-since-1550) |
 | auth_whoami | [Account](#account--free-email-registration-since-1550) |
+| render_flip | [HTML rendering](#html-rendering--identity-gated-since-1710) |
 | render | [Markdown](#browser-rendering-since-1270--1280) (`POST /render`) |
 | comments_list | [Comments](#comments--element-bound-per-dir-since-1660) |
 | comments_add | [Comments](#comments--element-bound-per-dir-since-1660) |
@@ -553,7 +584,7 @@ curl -A "curl" "https://skale.dev/throway/help"
 curl -A "curl" "https://skale.dev/throway/help/markdown"
 ```
 Topics: `overview`, `files`, `bundles`, `dirs`, `markdown`, `view`,
-`edit`, `delete`, `limits`, `account`, `contract`, `retention`, `errors`.
+`edit`, `delete`, `limits`, `account`, `contract`, `retention`, `errors`, `rendering`.
 `errors` (P3, since 1.47.0): every error `code` + retry strategy — only
 429/507 mean "later again", everything else means the request is wrong. Browsers get an HTML index / page;
 unknown topics return `404`. Pull only the topics you need.

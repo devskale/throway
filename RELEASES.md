@@ -1,11 +1,49 @@
 # throway — Releases
 
-**Current version:** `1.70.0`
+**Current version:** `1.71.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.71.0 — 2026-12-11 — HTML rendert nur mit Identität (anonymes HTML ist ein Download)
+
+- **Anlass:** Safe-Browsing-Listung von `skale.dev/throway/` am 11.12. nach
+  einem fremden Quishing-Upload (siehe 1.69.2, 1.70.0). Der Guard von 1.70.0
+  erkennt Formulare, Passwortfelder und Redirects — eine reine QR-Seite
+  nicht. Die Liste hängt am Auslieferungsort, nicht am Muster: Darum
+  rendert HTML ab jetzt nur noch mit Identität.
+- **Konzept `renderable`** (Manifest-Flag, `throway/guard.py`): jede Erzeugung
+  und jeder Write mit Retain-Token oder Account-Session setzt das Flag
+  („identity implies renderable“, das Gegenstück zu „write implies
+  retention“) — bei Dirs am Dir, für alle seine Dateien. Anonyme
+  Schreibweisen entfernen es nie. Servergenerierte Dokumente (`?link=1`)
+  tragen es immer.
+- **Auslieferung:** ohne Flag ist HTML ein Download
+  (`Content-Disposition: attachment`): Einzeldatei, Bundle-`index.html`
+  (nicht renderbarer Bundle-Root = Zip für alle), Dir-Datei und
+  Dir-`index.html` (nicht renderbarer Dir-Root = Listing). Crawler bekommen
+  dann keine OG-Card. Non-HTML bleibt inline.
+- **Flip:** `POST /<id>?render=1` (File, Bundle) und `POST /d/<key>?render=1`
+  (Dir) mit Token oder Session, idempotent; ohne Identität 401.
+- **Vertrag:** Antworten tragen `renderable` (effektiv: was die URL jetzt
+  tut); anonymes HTML zusätzlich `render_hint`. `/api` nennt
+  `html_render_auth` und den Endpunkt `render_flip`; neues Help-Topic
+  `rendering`.
+- **Operator-Schalter:** `THROWAWAY_HTML_RENDER_AUTH=0` stellt das alte
+  Verhalten wieder her (Header, Guard und Interstitial bleiben aktiv). Auf
+  lubu ist das Gate mit dem Deploy von 1.71.0 **aus**, bis visualize den
+  Token beim Share mitschickt (Issue html-render-identitaet) — bestehende
+  geteilte Seiten rendern weiter. Aktivieren: Drop-in `render-gate.conf`
+  entfernen, Restart.
+- **Doku:** AGENTS.md, API.md, README, CONTEXT (Begriff Renderable).
+- **Tests:** 369 passed (`test_render_gate.py` +14: anonym, Token, Session,
+  Write-implies, Flip, Bundle, Dir, Share, Link-Doc, Crawler, Gate aus,
+  `/api` + Help). Fünf Alttests luden anonym HTML als Seite hoch und
+  laden jetzt mit Token: `test_guard` (CSP), `test_og` ×3 (OG-Card),
+  `test_store::test_dir_index_landing`. validate-live 54/54 (+4, kennt den
+  Schalter).
 
 ## 1.70.0 — 2026-12-11 — security-guard: CSP-Sandbox, nosniff, Phishing-HTML-Guard & Link-Interstitial
 

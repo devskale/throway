@@ -44,6 +44,12 @@ Uploads/Writes erzeugen oder flippen Objekte auf `retain` („write implies
 retention"); retained Objekte sind public-read, token-gated-write, vom
 Sweep und Pool-Eviction ausgenommen.
 
+**Renderable** — Manifest-Flag (`renderable`): HTML dieses Objekts darf als
+Seite ausgeliefert werden. Identität (Retain-Token oder Account-Session)
+setzt es bei Erzeugung und bei jedem Write („identity implies renderable");
+servergenerierte Dokumente tragen es immer. Ohne Flag ist HTML ein Download.
+Querschnitts-Konzept in `throway/guard.py` (1.71.0).
+
 **Write token** — Optionale Dir-Schreibprotektion (`&write=1` bei
 Erzeugung, genau einmal gezeigt). Schreibzugriffe brauchen danach
 `X-Throway-Write`-Header oder `?write=`, konstantzeitverglichen.

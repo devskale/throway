@@ -104,15 +104,19 @@ def test_canonical():
 
 # --- behavior: real server ---------------------------------------------------
 
+TOK = "og-test-retain-token"
+TOKH = {"Authorization": f"Bearer {TOK}"}   # 1.71.0: Karten leben auf gerenderten Seiten
+
+
 @pytest.fixture(scope="module")
 def srv(tmp_path_factory):
-    s = Server(tmp_path_factory.mktemp("og"))
+    s = Server(tmp_path_factory.mktemp("og"), env_extra={"THROWAWAY_RETAIN_TOKEN": TOK})
     yield s
     s.stop()
 
 
 def _upload(srv, name, data, ctype):
-    st, h, raw = srv.post(f"/?name={name}", data=data, headers=AGENT)
+    st, h, raw = srv.post(f"/?name={name}", data=data, headers={**AGENT, **TOKH})
     assert st == 200, raw
     return json.loads(raw)
 
@@ -185,7 +189,7 @@ def test_bundle_index_crawler_card(srv):
     files = [("index.html", HTML, "text/html"),
              ("app.js", b"console.log(1)", "text/javascript")]
     body, ctype = multipart(files)
-    st, h, raw = srv.post("/", data=body, headers={**AGENT, "Content-Type": ctype})
+    st, h, raw = srv.post("/", data=body, headers={**AGENT, "Content-Type": ctype, **TOKH})
     assert st == 200
     fid = json.loads(raw)["id"]
     st, h, page = srv.get(f"/{fid}/", headers=BROWSER)
@@ -215,7 +219,7 @@ def test_dir_html_file_crawler_card(srv):
     st, h, raw = srv.post("/?dir=1", data=b"", headers=AGENT)
     key = json.loads(raw)["id"]
     body, ctype = multipart([("doc.html", HTML, "text/html")])
-    srv.post(f"/d/{key}", data=body, headers={**AGENT, "Content-Type": ctype})
+    srv.post(f"/d/{key}", data=body, headers={**AGENT, "Content-Type": ctype, **TOKH})
     st, h, page = srv.get(f"/d/{key}/doc.html", headers=TWBOT)
     assert st == 200
     assert b'property="og:title" content="What is Codemode' in page

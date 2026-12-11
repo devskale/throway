@@ -106,6 +106,7 @@ curl -X DELETE "https://skale.dev/throway/<id>"
 | `GET` | `/throway/<id>/<file>` | fetch one file from a bundle/dir |
 | `GET` | `/throway/d/<key>?zip=1` | download a whole dir as zip |
 | `GET` | `/throway/<id>?download=1` | force download |
+| `POST` | `/throway/<id>?render=1` · `/throway/d/<key>?render=1` | **make HTML a page** (token or session) — since 1.71.0 anonymous HTML is a download; identity implies `renderable` |
 | `PUT` | `/throway/<id>` | replace text (text only) |
 | `PATCH` | `/throway/<id>` | append text (text only) |
 | `DELETE` | `/throway/<id>` | delete file / bundle / dir |

@@ -16,6 +16,8 @@ Lifetime:  4 hours (files auto-delete); dirs 7d sliding; retained = never
 Auth:      none required for the base service. Two opt-in gates: retain
            token for indefinite objects; free email registration
            (POST /api/auth/register) for lifetimes beyond 4h/7d (up to 14d)
+HTML:      renders as a page only with identity (retain token or account
+           session, since 1.71.0); anonymous HTML is delivered as a download
 ```
 
 > **CODING_RULES.md lesen vor jeder Code-Änderung** — Release-Checkliste,
@@ -106,6 +108,12 @@ Full table: `GET /help/errors`.
   the default stays the full list.
 - **Use `?name=`** on uploads so content type + download filename are
   right (especially images).
+- **HTML renders only with identity (since 1.71.0):** anonymous HTML
+  (single, bundle, dir file) is delivered as a download; a create or write
+  with the retain token or an account session sets `renderable` ("identity
+  implies renderable"); `POST /<id>?render=1` / `POST /d/<key>?render=1`
+  flips existing objects. Responses carry `renderable`.
+  Details: **`GET /help/rendering`**.
 - **Lifetime:** files/bundles default 4h; anonymous `ttl=` is capped at
   4h (dirs 7d) — a free account (`POST /api/auth/register`, see
   `/help/account`) unlocks up to 14d. Beyond the cap → 403 with `hint`, never

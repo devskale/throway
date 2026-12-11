@@ -176,6 +176,26 @@ def check_surface(expect_version):
     check("Agent-Guide erwähnt retention", b"retention" in raw.lower())
 
 
+def check_render_gate():
+    """1.71.0: HTML ist ohne Identitaet ein Download. Das Gate ist ein
+    Operator-Schalter (THROWAWAY_HTML_RENDER_AUTH) — erwartet wird, was
+    /api als html_render_auth ankuendigt."""
+    _, _, spec = jreq("GET", "/api")
+    gate = spec.get("html_render_auth") is not False
+    st, _, d = jreq("POST", f"/?name=v{SFX}-dl.html", b"<html><body>x</body></html>")
+    CLEANUP_FILES.append(d.get("id"))
+    check("anonymes HTML: renderable wie angekuendigt",
+          st == 200 and d.get("renderable") is (not gate), d.get("renderable"))
+    _, hd, _ = req("GET", f"/{d.get('id')}")
+    check("anonymes HTML: attachment (Gate) bzw. inline",
+          (hd.get("content-disposition") or "").startswith("attachment" if gate else "inline"))
+    st, _, d = jreq("POST", f"/?name=v{SFX}-pg.html", b"<html><body>y</body></html>", AUTH)
+    CLEANUP_FILES.append(d.get("id"))
+    check("Token-HTML: renderable true", st == 200 and d.get("renderable") is True)
+    _, hd, _ = req("GET", f"/{d.get('id')}")
+    check("Token-HTML: inline", (hd.get("content-disposition") or "").startswith("inline"))
+
+
 def check_retention_uploads():
     st, hd, d = jreq("POST", f"/?name=v{SFX}-keep.txt", b"retained", AUTH)
     CLEANUP_FILES.append(d.get("id"))
@@ -394,6 +414,7 @@ def main():
     atexit.register(cleanup)
 
     check_surface(expect_version)
+    check_render_gate()
     check_retention_uploads()
     check_retention_writes()
     check_bundles()

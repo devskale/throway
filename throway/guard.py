@@ -8,9 +8,13 @@ Pure stdlib module with a narrow interface owned here:
     external form actions, external meta-refresh, obfuscated redirects)
   - link_doc(target) -> bytes
     (click-through interstitial for ?link=1 instead of silent meta-refresh)
+  - mark_renderable(meta, authenticated, force=False) / renderable(meta)
+    (1.71.0: HTML opens as a page only with identity — "identity implies
+    renderable"; anonymous HTML is delivered as a download)
 
 Env override: THROWAWAY_HTML_GUARD=0 disables the anonymous HTML content
 guard (headers and interstitial stay active).
+THROWAWAY_HTML_RENDER_AUTH=0 disables the render gate the same way.
 """
 import html as _html
 import os
@@ -73,6 +77,42 @@ def security_headers(ctype, scope="single"):
     return hdrs
 
 
+# --- 1.71.0: HTML rendert nur mit Identitaet --------------------------------
+# Ein anonymer HTML-Upload ist eine Datei, keine Seite: ohne "renderable" im
+# Manifest liefern alle Serve-Pfade attachment statt inline. "Identity implies
+# renderable" (Retain-Token oder Account-Session) ist das Gegenstueck zu
+# "write implies retention"; servergenerierte Dokumente (Link-Interstitial)
+# setzen das Flag selbst. THROWAWAY_HTML_RENDER_AUTH=0 schaltet das Gate ab
+# (Header, Guard und Interstitial bleiben aktiv).
+
+RENDER_HINT = ("HTML opens as a page only with identity: retain token "
+               "(Authorization: Bearer) or account session — anonymous HTML "
+               "is delivered as a download; see /help/rendering")
+
+
+def render_gate():
+    """True when HTML without identity is delivered as a download."""
+    return os.environ.get("THROWAWAY_HTML_RENDER_AUTH", "1").strip() != "0"
+
+
+def is_document_html(ctype):
+    """text/html or application/xhtml+xml — the types a browser opens as a page."""
+    return _base_ctype(ctype) in _HTML_TYPES
+
+
+def mark_renderable(meta, authenticated, force=False):
+    """Record identity on a manifest: a create or write WITH identity makes
+    its HTML renderable; force=True for server-generated documents."""
+    if meta is not None and (authenticated or force):
+        meta["renderable"] = True
+    return meta
+
+
+def renderable(meta):
+    """Serving decision: may this object's HTML open as a page?"""
+    return (not render_gate()) or bool((meta or {}).get("renderable"))
+
+
 def check_html_abuse(data, ctype, authenticated=False):
     """Return a short reason string if an unauthenticated HTML upload looks
     like a phishing page or Quishing redirector; None when clean."""
@@ -128,3 +168,41 @@ def link_doc(target):
         "<p class=\"note\">Automatic redirects are disabled to protect against phishing.</p>"
         "</body></html>"
     ).encode("utf-8")
+
+
+HELP_TOPICS = {
+    "rendering": {
+        "title": "HTML pages vs. downloads (identity-gated)",
+        "summary": "HTML opens as a page only for objects created or written with identity (retain token or account session); anonymous HTML is delivered as a download",
+        "body": """HTML RENDERING — IDENTITY-GATED (since 1.71.0)
+
+throway serves user-uploaded HTML as a PAGE only when the object is
+renderable. Everything else is a download (Content-Disposition:
+attachment): useful as a file, useless as a phishing page.
+
+  curl -X POST --data-binary @page.html "{PUBLIC_BASE}/?name=page.html" \\
+       -H "Authorization: Bearer <token>"
+
+How an object becomes renderable:
+- created or written with a retain token (Authorization: Bearer / ?token=)
+  or with an account session (X-Throway-Session / Bearer session token,
+  see /help/account) — identity implies renderable, like write implies
+  retention;
+- POST {PUBLIC_BASE}/<id>?render=1 (token or session) flips an EXISTING
+  file or bundle; POST {PUBLIC_BASE}/d/<key>?render=1 flips a dir.
+  Idempotent. Anonymous callers get 401 write_denied;
+- server-generated documents (?link=1 interstitial) are always renderable.
+
+Responses carry "renderable": true or false — the effective fact: what
+the URL does now. Dirs: the flag lives on the dir and covers its files; an
+authenticated write anywhere in the dir (add, PUT, PATCH) makes it
+renderable. Anonymous writes never remove the flag.
+
+Non-HTML content is unaffected (images, text, PDF, CSS/JS stay inline as
+before). The anonymous phishing guard (403) applies independently BEFORE
+storing.
+
+Operators: THROWAWAY_HTML_RENDER_AUTH=0 disables the gate; GET /api shows
+\"html_render_auth\".""",
+    },
+}

@@ -147,7 +147,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.70.0"
+VERSION = "1.71.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -933,6 +933,9 @@ HELP_ORDER.append("retention")
 # 1.66.0: element-gebundene Kommentare pro Dir (Issue comments-modul)
 HELP.update(comments.HELP_TOPICS)
 HELP_ORDER.append("comments")
+# 1.71.0: HTML rendert nur mit Identitaet (Safe-Browsing-Listung 11.12.2026)
+HELP.update(guard.HELP_TOPICS)
+HELP_ORDER.append("rendering")
 # 1.59.0 (affordances): Account als eigenes Topic — die Registration war
 # vorher nur im 403-Text und in zwei Prosa-Saetzen auffindbar (0 Treffer in
 # /api, 0 in /help), obwohl sie die beworbene Nutzung (ttl=) gate-t.
@@ -1201,8 +1204,9 @@ class _RequestKit:
     def is_authenticated(self):
         return self._h._is_authenticated()
 
-    def serve_file(self, fp, ctype, orig, force_dl, fid, cache=None):
-        return self._h._serve_file(fp, ctype, orig, force_dl, fid, cache=cache)
+    def serve_file(self, fp, ctype, orig, force_dl, fid, cache=None, renderable=True):
+        return self._h._serve_file(fp, ctype, orig, force_dl, fid, cache=cache,
+                                   renderable=renderable)
 
     def serve_thumb(self, fpath, ctype, px=None):
         return self._h._serve_thumb(fpath, ctype, px=px)
@@ -1765,11 +1769,14 @@ class Handler(BaseHTTPRequestHandler):
                    "text/html; charset=utf-8")
         return True
 
-    def _serve_file(self, fp, ctype, orig, force_dl, fid, cache=None):
+    def _serve_file(self, fp, ctype, orig, force_dl, fid, cache=None, renderable=True):
         """Serve a single stored file (inline or attachment). Agents also get
         a Link hint pointing at the machine-readable contract."""
         size = os.path.getsize(fp)
         is_inline = any(ctype.startswith(p) for p in INLINE_TYPES)
+        # 1.71.0: HTML ohne Identitaet im Manifest ist ein Download, keine Seite
+        if not renderable and guard.is_document_html(ctype):
+            force_dl = True
         hint = {'Link': f'<{PUBLIC_BASE}/api>; rel="help"'} if self._is_agent() else None
         # 1.62.0: starker ETag + If-None-Match -> 304 (Bedingungale GETs)
         etag = _etag_of(fp)
@@ -2097,7 +2104,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._serve_thumb(fpath, ctype)
                 if self._maybe_serve_markdown(fpath, ctype, fname, fname):
                     return
-                return self._serve_file(fpath, ctype, fname, force_dl, fname)
+                return self._serve_file(fpath, ctype, fname, force_dl, fname,
+                                       renderable=guard.renderable(m))
             # dir root: JSON listing for agents, HTML for browsers, zip on ?zip=1
             if is_dir:
                 if force_dl or "zip=1" in query or self._wants_agent_repr():
@@ -2109,7 +2117,8 @@ class Handler(BaseHTTPRequestHandler):
                 # for browsers with a 500 on the legacy /<dir-id> path
                 return dirs.listing(self._kit(), fid, dirpath, m)
             # bundle root
-            if force_dl or self._is_agent():
+            # 1.71.0: nicht renderables Bundle = Zip fuer alle (kein index.html)
+            if force_dl or self._is_agent() or not guard.renderable(m):
                 return self._serve_bundle_zip(dirpath, fid)
             index = os.path.join(dirpath, "index.html")
             if os.path.isfile(index):
@@ -2187,7 +2196,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._not_text_page(orig or fid, f"{PREFIX}/")
         if self._maybe_serve_markdown(fp, ctype, orig, fid):
             return
-        self._serve_file(fp, ctype, orig, force_dl, fid)
+        self._serve_file(fp, ctype, orig, force_dl, fid,
+                         renderable=guard.renderable(self._meta_of(fid)))
 
     def do_POST(self):
         if not self._rate(): return
@@ -2268,6 +2278,17 @@ class Handler(BaseHTTPRequestHandler):
                     # POST /d?retain=1 erzeugte still retained Muell-Files)
                     return self._err(404, "not found")
                 return self._retain_flip(parts[0])
+
+        # 1.71.0: POST /<id>?render=1 bzw. POST /d/<key>?render=1 (Token ODER
+        # Session) — HTML darf als Seite ausliefern. Ohne Identitaet 401.
+        if "render=1" in query:
+            if not self._is_authenticated():
+                return self._err(401, guard.RENDER_HINT)
+            if parts and parts[0] == DIR_NS and len(parts) == 2 and parts[1]:
+                return dirs.render_flip(self._kit(), parts[1])
+            if len(parts) == 1 and parts[0] and parts[0] not in (DIR_NS, pics.NS):
+                return self._render_flip(parts[0])
+            return self._err(404, "not found")
 
         # POST /<id>?tag=a&tag=b&untag=c -> update tags on an existing file
         # (single-file ids only; dirs have their own tag handling at create)
@@ -2504,6 +2525,40 @@ class Handler(BaseHTTPRequestHandler):
         _atomic_json(mp, m)
 
     @_storage.locked("files")
+    def _mark_renderable(self, fid):
+        """1.71.0: identity implies renderable — a PUT/PATCH with token or
+        session sets the manifest flag (single file or bundle)."""
+        bdir = os.path.join(ROOT, fid)
+        if os.path.isdir(bdir) and fid != DIR_NS and fid != pics.NS:
+            mp = os.path.join(bdir, fid + ".meta")
+        else:
+            mp = _id_path(fid) + ".meta"
+        if not os.path.isfile(mp):
+            return
+        try:
+            with open(mp, "r", encoding="utf-8") as _f:
+                m = json.load(_f)
+        except Exception:
+            return
+        guard.mark_renderable(m, True)
+        _atomic_json(mp, m)
+
+    @_storage.locked("files")
+    def _render_flip(self, fid):
+        """POST /<id>?render=1 (token or session) — flip an existing file or
+        bundle to renderable. Idempotent; the caller checked identity."""
+        fp = _id_path(fid)
+        bdir = os.path.join(ROOT, fid)
+        bundle = os.path.isdir(bdir) and fid != DIR_NS and fid != pics.NS
+        if not bundle and not os.path.isfile(fp):
+            return self._err(404, "not found")
+        self._mark_renderable(fid)
+        return self._send(200, json.dumps({
+            "id": fid, "url": f"{PUBLIC_BASE}/{fid}", "bundle": bundle,
+            "renderable": True}), "application/json",
+            {"Link": f'<{PUBLIC_BASE}/help/rendering>; rel="help"'})
+
+    @_storage.locked("files")
     def _file_tags(self, fid, qp):
         """POST /<id>?tag=<t>&untag=<t> — update meta tags on a stored file."""
         fp = _id_path(fid)
@@ -2564,7 +2619,8 @@ class Handler(BaseHTTPRequestHandler):
                     urlparse(raw).hostname or "link")
             if not base.lower().endswith((".html", ".htm")):
                 base += ".html"
-            return self._store(_link_doc(raw), base, "text/html", tags, retained=retained, slug=slug, skip_guard=True)
+            return self._store(_link_doc(raw), base, "text/html", tags, retained=retained, slug=slug,
+                              skip_guard=True, generated=True)
         try:
             data, fname, ctype = _fetch_remote(raw)
         except _FetchError as e:
@@ -2668,7 +2724,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.rfile.read(int(length))
 
     def _store(self, data, name_hint, ctype, tags=None, ttl_seconds=None, once=False,
-               retained=False, slug=False, skip_guard=False):
+               retained=False, slug=False, skip_guard=False, generated=False):
         if len(data) > MAX_FILE:
             return self._err(413, f"too large (max {MAX_FILE // (1024 * 1024)}MB)")
         if not skip_guard:
@@ -2692,6 +2748,8 @@ class Handler(BaseHTTPRequestHandler):
             meta["expires"] = time.time() + lifetime
         if once:
             meta["once"] = True
+        # 1.71.0: identity implies renderable (generated: server doc, always)
+        guard.mark_renderable(meta, self._is_authenticated(), force=generated)
         if tags:
             meta["tags"] = tags
         _atomic_json(fp + ".meta", meta)
@@ -2706,6 +2764,9 @@ class Handler(BaseHTTPRequestHandler):
             "content_type": meta["ctype"],
             "editable": _is_editable(meta["ctype"]),
             "writable": not meta.get("retain"),
+            "renderable": guard.renderable(meta),
+            **({"render_hint": guard.RENDER_HINT}
+               if not guard.renderable(meta) and guard.is_document_html(meta["ctype"]) else {}),
             **({"tags": meta["tags"]} if meta.get("tags") else {}),
             "persistence": _persistence_block("single", meta.get("expires")),
             "expires_in": None if retained else lifetime,
@@ -2758,6 +2819,7 @@ class Handler(BaseHTTPRequestHandler):
             meta["retain"] = True          # token-gated: never expires
         else:
             meta["expires"] = time.time() + TTL_HOURS * 3600
+        guard.mark_renderable(meta, self._is_authenticated())   # 1.71.0
         _atomic_json(os.path.join(dirpath, fid + ".meta"), meta)
         evict(THROW_POOL_SIZE)
         _bump_stats(len(clean), sum(len(d) for _, d, _ in clean))
@@ -2768,6 +2830,10 @@ class Handler(BaseHTTPRequestHandler):
             "bundle": True,
             "editable": False,
             "writable": False,
+            "renderable": guard.renderable(meta),
+            **({"render_hint": guard.RENDER_HINT}
+               if not guard.renderable(meta)
+               and any(guard.is_document_html(t) for t in files_map.values()) else {}),
             "persistence": _persistence_block("bundle", meta.get("expires")),
             "files": [
                 {"name": n,
@@ -2841,6 +2907,7 @@ class Handler(BaseHTTPRequestHandler):
             "content_type": meta.get("ctype", "text/plain"),
             "editable": _is_editable(meta.get("ctype", "text/plain")),
             "writable": not meta.get("retain"),
+            "renderable": guard.renderable(meta),
             "persistence": _persistence_block("single", meta.get("expires")),
             "expires_at": _fmt_exp(meta.get("expires")),
         })
@@ -2938,6 +3005,8 @@ class Handler(BaseHTTPRequestHandler):
             f.write(data)
         if retain.valid(retain.token_from(self)):
             self._retain_meta(fid)     # token write implies retention
+        if self._is_authenticated():
+            self._mark_renderable(fid)     # 1.71.0: identity implies renderable
         _append_fid_history(fid, {"ts": time.time(), "action": "put", "old_bytes": _old, "new_bytes": len(data)})
         evict(THROW_POOL_SIZE)
         self._send(200, self._text_result(fid), "application/json",
@@ -3013,6 +3082,8 @@ class Handler(BaseHTTPRequestHandler):
                 f.write(data)
         if retain.valid(retain.token_from(self)):
             self._retain_meta(fid)     # token write implies retention
+        if self._is_authenticated():
+            self._mark_renderable(fid)     # 1.71.0: identity implies renderable
         _append_fid_history(fid, {"ts": time.time(), "action": _mode, "added_bytes": _added})
         evict(THROW_POOL_SIZE)
         self._send(200, self._text_result(fid), "application/json",
@@ -3223,6 +3294,7 @@ function copyDesc() {{
             "pool_bytes": THROW_POOL_SIZE,
             "rate_limit_per_min": RATE_LIMIT,
             "retention_token": retain.ENABLED,
+            "html_render_auth": guard.render_gate(),
             "retention": {"available": retain.ENABLED,
                           "auth": "server-side token: Authorization: Bearer <token> or ?token=",
                           "help": PUBLIC_BASE + "/help/retention"},
@@ -3272,6 +3344,7 @@ function copyDesc() {{
                 "help": {"method": "GET", "url": PUBLIC_BASE + "/help", "note": "modular help index (JSON for agents, HTML for browsers); each topic fetched separately at /help/<topic> so agents gather only what they need"},
                 "releases": {"method": "GET", "url": PUBLIC_BASE + "/releases", "note": "release notes; raw markdown for agents, rendered HTML for browsers"},
                 "auth_register": {"method": "POST", "url": PUBLIC_BASE + "/api/auth/register", "body": "JSON: email, passphrase (>= 8 chars)", "note": "free email account — unlocks lifetimes up to 14d for files and dirs (and PUT /<id>?ttl= extension); a verify link is mailed (30 min). Same prefix: POST /api/auth/verify (token), /api/auth/resend (email), /api/auth/reset-request (email), /api/auth/reset (token, passphrase). Anonymous ttl= beyond the cap -> 403 with hint. See /help/account."},
+                "render_flip": {"method": "POST", "url": PUBLIC_BASE + "/<id>?render=1", "note": "HTML opens as a page only with identity (retain token or account session); anonymous HTML is delivered as a download. POST /<id>?render=1 (file or bundle) or POST /d/<key>?render=1 (dir) flips an EXISTING object to renderable — idempotent, 401 without identity; responses carry renderable: true|false"},
                 "auth_login": {"method": "POST", "url": PUBLIC_BASE + "/api/auth/login", "body": "JSON: email, passphrase", "note": "returns the session token (JSON token) — scripts send it as X-Throway-Session or Authorization: Bearer; browsers get an HttpOnly cookie; 401 on bad credentials; POST /api/auth/logout ends the session"},
                 "auth_whoami": {"method": "GET", "url": PUBLIC_BASE + "/api/auth/whoami", "note": "current session as JSON with a user key (email or null); GET /api/auth/config has the registration mode (open, invite or closed) and ttl_max_registered"},
             },
@@ -3291,7 +3364,7 @@ function copyDesc() {{
                     "edit_text": "edit", "append_text": "edit", "rename_file": "edit",
                     "rename_dir_file": "dirs", "render": "markdown", "contract": "contract",
                     "write_for_agents": "contract", "copy_for_agents": "contract",
-                    "help": "contract", "releases": "contract"}
+                    "help": "contract", "releases": "contract", "render_flip": "rendering"}
         for _k, _ep in spec["endpoints"].items():
             if _k.startswith("pics_"):
                 _ep["ns"], _ep["help"] = "pics", PUBLIC_BASE + "/help/pics"

@@ -340,6 +340,7 @@ def _write_files(kit, key, dirpath, meta, files, create=False):
         added += 1
         added_bytes += len(d)
     meta["files"] = files_map
+    guard.mark_renderable(meta, kit.is_authenticated())   # 1.71.0: write implies
     _touch(meta, time.time())
     kit.atomic_json(_meta_path(key), meta)
     # History am ERFOLGsort (CR 1.48.2): NUR die neu geschriebenen
@@ -438,6 +439,7 @@ def create(kit, key, qp, initial_files=None, retained=False, generated=False):
         meta["name"] = key
     if write_token:
         meta["write_token"] = write_token
+    guard.mark_renderable(meta, kit.is_authenticated())   # 1.71.0
     kit.atomic_json(_meta_path(key), meta)
     # write initial files (+ history: P5 verlangt 3 adds bei 3 Parts)
     if initial_files:
@@ -606,7 +608,8 @@ def get(kit, key, parts, query):
                                etag=kit.etag_of(fpath), markdown=ctype == "text/markdown")
         if kit.serve_markdown(fpath, ctype, fname, fname):
             return
-        return kit.serve_file(fpath, ctype, fname, force_dl, f"{NS}/{key}/{fname}")
+        return kit.serve_file(fpath, ctype, fname, force_dl, f"{NS}/{key}/{fname}",
+                              renderable=guard.renderable(m))
     # root: zip on ?zip=1 / ?download=1
     if "zip=1" in query or force_dl:
         return kit.serve_zip(dirpath, key)
@@ -616,7 +619,8 @@ def get(kit, key, parts, query):
     # Issue throway-dir-index-landing: browsers get index.html inline
     # when present (parity with bundles) — ?listing=1 forces the listing.
     index_f = os.path.join(dirpath, "index.html")
-    if os.path.isfile(index_f) and "listing=1" not in query:
+    # 1.71.0: index.html nur als Seite, wenn der Dir renderable ist — sonst Listing
+    if os.path.isfile(index_f) and "listing=1" not in query and guard.renderable(m):
         return _serve_index(kit, index_f, dirpath, key)
     return listing(kit, key, dirpath, m)
 
@@ -691,6 +695,7 @@ def response(kit, key, dirpath, meta, write_token=None, etag=None, status=200, l
     # type). false when a write token or retain token gates writes.
     resp["writable"] = not (meta.get("write_token")
                             or (meta.get("retain") and not meta.get("open")))
+    resp["renderable"] = guard.renderable(meta)   # 1.71.0: HTML als Seite? /help/rendering
     if write_token:
         resp["write_token"] = write_token
         resp["write_note"] = ("store this token now — writes need it as the "
@@ -1099,6 +1104,7 @@ def edit(kit, key, parts, append):
             f.write(data)
     if not exists:
         m.setdefault("files", {})[fname] = ctype
+    guard.mark_renderable(m, kit.is_authenticated())   # 1.71.0: write implies
     _touch(m, now)
     kit.atomic_json(_meta_path(key), m)
     entry = {"ts": now, "file": fname, "action": mode}
@@ -1215,6 +1221,19 @@ def retain_flip(kit, key):
         "id": key, "url": f"{kit.public_base}/{NS}/{key}", "dir": True,
         "retention": "indefinite", "expires_at": None,
         "persistence": kit.persistence_block("dir", None)}), "application/json")
+
+
+@_locked
+def render_flip(kit, key):
+    """POST /d/<key>?render=1 (token or session) — flip a dir to renderable
+    (1.71.0). Idempotent; the dispatcher already checked identity (401)."""
+    m = _meta(key)
+    if not m or m.get("type") != "dir":
+        return kit.err(404, "not found")
+    if not m.get("renderable"):
+        guard.mark_renderable(m, True)
+        kit.atomic_json(_meta_path(key), m)
+    return response(kit, key, _path(key), m)
 
 
 # --- history -----------------------------------------------------------------
