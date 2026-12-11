@@ -42,7 +42,6 @@ import secrets
 import time
 
 from throway import dirs as _dirs
-from throway import retain as _retain
 from throway import storage as _storage
 
 

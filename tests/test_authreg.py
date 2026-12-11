@@ -9,7 +9,6 @@ SMTP bleibt unkonfiguriert → mailer dry-run (nie Netzwerk in Tests).
 """
 import json
 import os
-import time
 
 import pytest
 
@@ -187,7 +186,7 @@ def test_register_uniform_and_guards(srv):
 
 
 def test_login_session_logout(srv, tmp_path):
-    a = _auth_srv_user(srv, tmp_path)
+    _auth_srv_user(srv, tmp_path)
     st, h, b = srv.post("/api/auth/login",
                         json.dumps({"email": "E2E@x.io", "passphrase": "passphrase123"}).encode(),
                         {**AGENT, "Content-Type": "application/json"})

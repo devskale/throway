@@ -16,7 +16,7 @@ _HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.environ.setdefault("THROWAWAY_ROOT", tempfile.mkdtemp(prefix="gen-api-md-"))
 sys.path.insert(0, _HERE)
 
-import store                                    # noqa: E402
+import store                                    # noqa: E402,F401 (Seiteneffekt: Env/Defaults)
 from throway import contract                    # noqa: E402
 
 API_MD = os.path.join(_HERE, "API.md")

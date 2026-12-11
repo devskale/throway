@@ -206,7 +206,6 @@ def test_404_is_html_for_navigations_and_json_for_everyone_else(srv):
 
 def test_expired_object_gives_html_page_for_browsers(srv, tmp_path):
     """Der haeufigste menschliche 404: ein expiretes Objekt."""
-    import os
     st, _, raw = srv.post("/?name=gone.txt", data=b"bye")
     fid = json.loads(raw)["id"]
     mp = srv.root + "/" + fid + ".meta"

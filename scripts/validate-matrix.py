@@ -119,8 +119,8 @@ def main():
     f_txt = up("/?name=m.txt", b"hello")
     f_ret = up("/?name=mr.txt", b"retained", AUTH)
     f_bin = up("/?name=m.bin", b"\x89PNG")
-    up("/?dir=1&name=mn")
-    up("/?dir=1&name=mr", headers=AUTH)
+    up("/?dir=1&name=matrix-anon")
+    up("/?dir=1&name=matrix-ret", headers=AUTH)
     f_md = up("/?name=d2.md", b"# x", AUTH)
 
     MP = (b"--x\r\nContent-Disposition: form-data; name=\"f\"; filename=\"n.txt\"\r\n"
@@ -131,19 +131,22 @@ def main():
         ("GET /api",                 req("GET", "/api", expect_first="HTTP/1.1 200")),
         ("GET file",                 req("GET", f"/{f_txt['id']}", expect_first="HTTP/1.1 200")),
         ("GET fehlt (404)",          req("GET", "/deadbeef0000000f", expect_first="HTTP/1.1 404")),
-        ("GET dir listing",          req("GET", "/d/mn", expect_first="HTTP/1.1 200")),
-        ("GET dir zip",              req("GET", "/d/mn?zip=1", expect_first="HTTP/1.1 200")),
-        ("GET dir history",          req("GET", "/d/mn/history", expect_first="HTTP/1.1 200")),
-        ("GET retained dir zip",     req("GET", "/d/mr?zip=1", expect_first="HTTP/1.1 200")),
+        ("GET dir listing",          req("GET", "/d/matrix-anon", expect_first="HTTP/1.1 200")),
+        ("GET dir zip",              req("GET", "/d/matrix-anon?zip=1", expect_first="HTTP/1.1 200")),
+        ("GET dir history",          req("GET", "/d/matrix-anon/history", expect_first="HTTP/1.1 200")),
+        ("GET retained dir zip",     req("GET", "/d/matrix-ret?zip=1", expect_first="HTTP/1.1 200")),
         ("GET markdown retained",    req("GET", f"/{f_md['id']}", expect_first="HTTP/1.1 200")),
         ("HEAD /api",                req("HEAD", "/api", expect_first="HTTP/1.1 200")),
         ("POST upload",              req("POST", "/?name=h.txt", b"x", "text/plain", "HTTP/1.1 200")),
         ("POST retain ohne Token",   req("POST", "/?retain=1", b"x", "text/plain", "HTTP/1.1 401")),
         ("POST once ohne Token (legal, 200)",
          req("POST", "/?once=1", b"x", "text/plain", "HTTP/1.1 200")),
-        ("POST dir add",             req("POST", "/d/mn", MP, CT, "HTTP/1.1 200")),
+        ("POST dir add",             req("POST", "/d/matrix-anon", MP, CT, "HTTP/1.1 200")),
         ("POST dir add fehlt",       req("POST", "/d/gibtsnicht", MP, CT, "HTTP/1.1 404")),
-        ("POST dir non-multipart",   req("POST", "/d/mn", b"Y" * 30, "text/plain", "HTTP/1.1 400")),
+        ("POST dir non-multipart 400", req("POST", "/d/matrix-anon", b"Y" * 30, "text/plain", "HTTP/1.1 400")),
+        # 1.58.1: Roh-Body an ?create=1 ist ein Add (?name= nennt die Datei)
+        ("POST dir create=1 raw-body 200",
+         req("POST", "/d/matrix-raw?create=1&name=note.txt", b"N" * 20, "text/plain", "HTTP/1.1 200")),
         ("POST tags retained 401",   req("POST", f"/{f_ret['id']}?tag=x", b"Z" * 20,
                                          "text/plain", "HTTP/1.1 401")),
         ("POST flip ohne Token 401", req("POST", f"/{f_txt['id']}?retain=1", b"",

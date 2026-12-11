@@ -6,7 +6,6 @@ get card meta only for card-crawler UAs (browsers/agents byte-identical),
 md docs / dir pages / bundle index pages carry meta for everyone.
 """
 import json
-import time
 
 import pytest
 

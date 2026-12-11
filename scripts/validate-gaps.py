@@ -55,29 +55,58 @@ def dir_expires_in(j):
     return int((dt - ct).total_seconds())
 
 
+def err(path, data=None, headers=None):
+    """(code, json) eines erwarteten Fehlers; (None, None) wenn er durchging."""
+    try:
+        call(path, data, headers)
+        return None, None
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"{}")
+
+
+def _session(users_file, email="gaps@x.io"):
+    """Account-Session in-process (wie die Suite): registrieren, verifizieren,
+    Token ausstellen — derselbe Users-Store wie der Server."""
+    sys.path.insert(0, HERE)
+    import throway.authreg as a
+    a.set_users_file_for_test(users_file)
+    a.register_user(email, "passphrase123", ip="7.7.7.7")
+    a.verify_registration(a._mint_token("verify", email))
+    return a.issue_session(email)
+
+
 def main():
     root = tempfile.mkdtemp(prefix="tx-gaps-")
     env = dict(os.environ, THROWAWAY_ROOT=root, STORE_PORT=str(PORT),
-               THROWAWAY_RATE_LIMIT="500")
+               THROWAWAY_RATE_LIMIT="500", REGISTRATION_MODE="open",
+               THROWAWAY_USERS_FILE=os.path.join(root, "users.json"))
     proc = subprocess.Popen([sys.executable, os.path.join(HERE, "store.py")],
                             env=env, stdout=open(root + "/log", "wb"),
                             stderr=subprocess.STDOUT)
     atexit.register(lambda: (proc.terminate(), shutil.rmtree(root, ignore_errors=True)))
     time.sleep(1.2)
 
-    # 1) ttl= clamps (Upload + Dir)
-    j = call("/?name=t.txt&ttl=24h", b"x")
-    check("ttl=24h -> ~86400s", abs(j["expires_in"] - 86400) < 5, j["expires_in"])
-    j = call("/?name=t.txt&ttl=30d", b"x")
-    check("ttl=30d -> clamp 14d", j["expires_in"] == 1209600, j["expires_in"])
+    # 1) ttl= clamps: anonym bis zur Kappe (4h File / 7d Dir), darueber 403 mit
+    #    Hint; eine Account-Session schaltet bis 14d frei (Contract seit 1.55.0)
+    api = call("/api")
+    file_max, dir_max = 14 * 86400, api["dir_ttl_seconds"]["max"]
     j = call("/?name=t.txt&ttl=1h", b"x")
     check("ttl=1h -> clamp min 4h", j["expires_in"] == 14400, j["expires_in"])
-    j = call("/?dir=1&name=dt&ttl=2d", b"")
+    code, ej = err("/?name=t.txt&ttl=24h", b"x")
+    check("anonym ttl=24h -> 403 + hint", code == 403 and "hint" in ej, (code, ej))
+    code, ej = err("/?name=t.txt&ttl=30d", b"x")
+    check("anonym ttl=30d -> 403", code == 403, (code, ej))
+    j = call("/?dir=1&name=gaps-dir-a&ttl=2d", b"")
     e = dir_expires_in(j)
     check("Dir ttl=2d -> 172800", e == 172800, (e, sorted(j)))
-    j = call("/?dir=1&name=dt2&ttl=100d", b"")
+    code, ej = err("/?dir=1&name=gaps-dir-b&ttl=100d", b"")
+    check("anonym Dir ttl=100d -> 403", code == 403, (code, ej))
+    tok = _session(os.path.join(root, "users.json"))
+    j = call("/?name=t.txt&ttl=30d", b"x", headers={"X-Throway-Session": tok})
+    check("Session ttl=30d -> clamp 14d", j["expires_in"] == file_max, j["expires_in"])
+    j = call("/?dir=1&name=gaps-dir-c&ttl=100d", b"", headers={"X-Throway-Session": tok})
     e = dir_expires_in(j)
-    check("Dir ttl=100d -> clamp max", e == 1209600, (e, sorted(j)))
+    check("Session Dir ttl=100d -> clamp max", e == dir_max, (e, dir_max))
 
     # 2) once=1 + share -> 400 (1.45.8: war still akzeptiert, once ignoriert)
     try:
@@ -94,16 +123,16 @@ def main():
     check("download=1 -> attachment", "attachment" in cd, cd)
 
     # 4) Zip-Inhalte wirklich entpackbar UND korrekt
-    call("/?dir=1&name=zp", b"")
+    call("/?dir=1&name=zips-dir", b"")
     MP = (b"--z\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.txt\"\r\n"
           b"Content-Type: text/plain\r\n\r\nINHALT-A\r\n--z\r\n"
           b"Content-Disposition: form-data; name=\"f\"; filename=\"b.txt\"\r\n"
           b"Content-Type: text/plain\r\n\r\nINHALT-B\r\n--z--\r\n")
-    r = urllib.request.Request(BASE + "/d/zp", data=MP, method="POST")
+    r = urllib.request.Request(BASE + "/d/zips-dir", data=MP, method="POST")
     r.add_header("User-Agent", "curl/8.0")
     r.add_header("Content-Type", "multipart/form-data; boundary=z")
     urllib.request.urlopen(r).read()
-    r = urllib.request.Request(BASE + "/d/zp?zip=1")
+    r = urllib.request.Request(BASE + "/d/zips-dir?zip=1")
     r.add_header("User-Agent", "curl/8.0")
     zf = zipfile.ZipFile(io.BytesIO(urllib.request.urlopen(r).read()))
     names = sorted(zf.namelist())
@@ -122,10 +151,10 @@ def main():
           sorted(zf2.namelist()) == ["a.txt", "b.txt"], zf2.namelist())
 
     # 5) GET /d Filter + sort
-    call("/?dir=1&name=fa", b"")
-    call("/?dir=1&name=fb&listed=1&tag=q1", b"")
-    j = call("/d?q=fb")
-    check("/d?q= filtert", j["total"] == 1 and j["dirs"][0]["name"] == "fb", j.get("total"))
+    call("/?dir=1&name=filter-a", b"")
+    call("/?dir=1&name=filter-b&listed=1&tag=q1", b"")
+    j = call("/d?q=filter-b")
+    check("/d?q= filtert", j["total"] == 1 and j["dirs"][0]["name"] == "filter-b", j.get("total"))
     j = call("/d?sort=name&order=asc")
     names = [d["name"] for d in j["dirs"]]
     check("/d sort=name asc", names == sorted(names), names)

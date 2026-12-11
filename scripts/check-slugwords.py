@@ -21,7 +21,6 @@ english-words/master/words_alpha.txt
 """
 import argparse
 import os
-import random
 import sys
 import tempfile
 
@@ -60,7 +59,6 @@ def main():
                 rc = 1
         if not rc:
             print("dictionary: OK (alle Wörter belegt)")
-    rng = random.Random(1)
     print("Stichprobe:", ", ".join(slugid.new_id() for _ in range(args.sample)))
     print("check-slugwords:", "OK" if rc == 0 else "FAIL")
     return rc

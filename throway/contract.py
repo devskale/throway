@@ -24,7 +24,6 @@ Interface:
                             placeholders (and literal braces) untouched —
                             safe to run over any note string
 """
-import re
 
 
 def limits():

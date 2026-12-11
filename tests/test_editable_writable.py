@@ -40,7 +40,7 @@ def test_open_dir_writable_true_editable_false(srv):
     assert d["editable"] is False          # container is not a text payload
     assert d["writable"] is True           # permission: anyone may write
     # prove it: PUT without any token succeeds
-    st, _, raw = srv.put(f"/d/ew-open/a.txt", data=b"changed",
+    st, _, raw = srv.put("/d/ew-open/a.txt", data=b"changed",
                          headers={**AGENT, "Content-Type": "text/plain"})
     assert st == 200
     assert srv.get("/d/ew-open/a.txt", headers=AGENT)[2] == b"changed"

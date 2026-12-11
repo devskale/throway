@@ -159,7 +159,6 @@ def test_no_raw_error_sends_anywhere():
     Ausnahmen: der _err-Körper selbst (er BAUT das code-Feld)."""
     import glob
     import os
-    import sys
     repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     files = [os.path.join(repo, "store.py")] + \
         sorted(glob.glob(os.path.join(repo, "throway", "*.py")))

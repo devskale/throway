@@ -16,15 +16,12 @@ import re
 import json
 import time
 import shutil
-import secrets
 import socket
-import threading
 import zipfile
 import ipaddress
 import mimetypes
 import urllib.error
 import urllib.request
-import hmac
 import hashlib
 import html as _html
 from urllib.parse import unquote, quote, urlparse, urljoin
@@ -147,7 +144,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.72.0"
+VERSION = "1.72.1"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -669,7 +666,7 @@ def _ttl_or_400(handler, qp, kind="file"):
     if not handler._session_user():
         anon_cap = TTL_HOURS * 3600 if kind == "file" else 7 * 24 * 3600
         if secs > anon_cap:
-            handler._err(403, f"anonymous ttl is capped at "
+            handler._err(403, "anonymous ttl is capped at "
                         + (f"{TTL_HOURS}h" if kind == "file" else "7d")
                         + " — register free (POST /api/auth/register, email)"
                           " for up to 14d",

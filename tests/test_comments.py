@@ -194,7 +194,7 @@ def test_patch_rejects_bad_status_fields_and_unknown_comment(d):
     st, _, raw = d.patch(f"/d/cmt-dir-1/comments/{cid}",
                          data=json.dumps({"status": "done", "text": "neu"}).encode(), headers=JSON)
     assert st == 400 and "text" in json.loads(raw)["error"]
-    st, _, raw = d.patch(f"/d/cmt-dir-1/comments/deadbeef", data=b'{"status": "done"}', headers=JSON)
+    st, _, raw = d.patch("/d/cmt-dir-1/comments/deadbeef", data=b'{"status": "done"}', headers=JSON)
     assert st == 404 and "comment" in json.loads(raw)["error"]
     st, _, raw = d.patch(f"/d/cmt-dir-1/comments/{cid}?mode=append", data=b'{"status": "done"}', headers=JSON)
     assert st == 400 and "flag" in json.loads(raw)["error"]

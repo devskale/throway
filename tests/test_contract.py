@@ -12,7 +12,6 @@ import subprocess
 import sys
 import tempfile
 
-import pytest
 
 _HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _HERE)

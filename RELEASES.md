@@ -1,11 +1,35 @@
 # throway — Releases
 
-**Current version:** `1.72.0`
+**Current version:** `1.72.1`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.72.1 — 2026-12-11 — CI wieder grün: Lint, validate-matrix, validate-gaps
+
+- **Anlass:** Die CI war seit 1.49.0 bei jedem Push rot (letzter grüner Run
+  `d91a046`, 1.45.7): `lint`, `validate-matrix` und `validate-gaps`, drei
+  Jobs, deren Scheitern niemandem mehr auffiel. Kein Server-Verhalten ändert
+  sich in diesem Release.
+- **Lint (ruff, E9+F): 17 → 0.** Unbenutzte Importe (unter anderem `secrets`,
+  `threading`, `hmac` in `store.py`), leere f-Strings, zwei ungenutzte
+  Variablen. `gen-api-md.py` behält den Seiteneffekt-Import von `store`
+  (`# noqa: F401`).
+- **validate-matrix (27 → 29):** Dir-Namen nach der 5–32-Zeichen-Regel
+  (`matrix-anon`, `matrix-ret`); Roh-Body an einen bestehenden Dir bleibt
+  400 („dir add requires multipart“), Roh-Body an `?create=1` ist der
+  1.58.1-Fall (200) — beides jetzt je eine Zeile.
+- **validate-gaps (16 → 18):** `ttl=` über der anonymen Kappe ist seit den
+  Accounts eine 403 mit `hint` statt der stillen Klemmung; die Klemmungen
+  (14 d File, Dir-Maximum aus `/api`) werden mit einer Account-Session
+  geprüft. Dir-Namen nachgezogen.
+- **Test-Hygiene:** `tests/test_assets.py` startete vier Server pro
+  Suite-Lauf, ohne sie zu stoppen (Generator statt Fixture) — jetzt ein
+  pytest-Fixture; nach der Suite laufen 0 Server-Prozesse.
+- **Tests:** Suite 376 passed; validate-live 54/54; validate-matrix 29/29;
+  validate-gaps 18/18; ruff 0 (0.1.3 lokal und die aktuelle Version).
 
 ## 1.72.0 — 2026-12-11 — Safe-Browsing-Watchdog + ADR 0003 (User-HTML auf eigenem Host)
 
