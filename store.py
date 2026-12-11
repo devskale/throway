@@ -30,7 +30,7 @@ import html as _html
 from urllib.parse import unquote, quote, urlparse, urljoin
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from throway import authreg, comments, contract, dirs, guard, index, og, pics, retain, slugid, storage as _storage
+from throway import authreg, comments, contract, dirs, guard, index, og, pics, retain, safebrowse, slugid, storage as _storage
 from throway import mailer as _mailer
 
 
@@ -147,7 +147,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.71.0"
+VERSION = "1.72.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -936,6 +936,9 @@ HELP_ORDER.append("comments")
 # 1.71.0: HTML rendert nur mit Identitaet (Safe-Browsing-Listung 11.12.2026)
 HELP.update(guard.HELP_TOPICS)
 HELP_ORDER.append("rendering")
+# 1.72.0: Safe-Browsing-Watchdog (Listung 11.12.2026 unbemerkt bis zur roten Seite)
+HELP.update(safebrowse.HELP_TOPICS)
+HELP_ORDER.append("safebrowsing")
 # 1.59.0 (affordances): Account als eigenes Topic — die Registration war
 # vorher nur im 403-Text und in zwei Prosa-Saetzen auffindbar (0 Treffer in
 # /api, 0 in /help), obwohl sie die beworbene Nutzung (ttl=) gate-t.
@@ -3295,6 +3298,7 @@ function copyDesc() {{
             "rate_limit_per_min": RATE_LIMIT,
             "retention_token": retain.ENABLED,
             "html_render_auth": guard.render_gate(),
+            "safe_browsing": safebrowse.api_block(PUBLIC_BASE),
             "retention": {"available": retain.ENABLED,
                           "auth": "server-side token: Authorization: Bearer <token> or ?token=",
                           "help": PUBLIC_BASE + "/help/retention"},
@@ -3440,4 +3444,5 @@ if __name__ == "__main__":
     except Exception:
         pass
     print(f"store on :{PORT} root={ROOT} ttl={TTL_HOURS}h")
+    safebrowse.start(PUBLIC_BASE, VERSION)   # 1.72.0: Safe-Browsing-Watchdog
     StoreServer(("0.0.0.0", PORT), Handler).serve_forever()

@@ -247,6 +247,27 @@ curl -X POST -H "Authorization: Bearer <token>" "https://skale.dev/throway/d/<ke
 - `THROWAWAY_HTML_RENDER_AUTH=0` turns the gate off (operator switch).
 - Help topic: `rendering`.
 
+## Safe Browsing watchdog (since 1.72.0)
+
+`GET /api` carries `safe_browsing`: the host's Google Safe Browsing status,
+checked in the background (first run 120 s after boot, then every 6 h).
+
+```json
+"safe_browsing": {"status": "clear", "source": "safe-browsing-api",
+                  "host": "skale.dev", "checked_at": "…Z", "detail": "…",
+                  "alert_error": null, "help": "…/help/safebrowsing"}
+```
+
+- `status`: `clear` | `listed` | `unknown` — a failed lookup is `unknown`,
+  never `clear`. `listed` means browser links from this host show a red
+  warning until a Search Console review clears it.
+- `source`: `safe-browsing-api` (official Lookup API v4, key in
+  `THROWAWAY_SB_API_KEY`) or `transparency-report (unofficial)` (fallback
+  without a key — stable so far, not a contract).
+- Operator mail on the transition to `listed`: `THROWAWAY_OPERATOR_EMAIL`
+  (needs SMTP); a failed handover shows in `alert_error`.
+- Help topic: `safebrowsing`.
+
 ## Browser rendering (since 1.27.0 / 1.28.0)
 
 - **`.md` files** render as self-contained HTML for browsers (own
@@ -584,7 +605,7 @@ curl -A "curl" "https://skale.dev/throway/help"
 curl -A "curl" "https://skale.dev/throway/help/markdown"
 ```
 Topics: `overview`, `files`, `bundles`, `dirs`, `markdown`, `view`,
-`edit`, `delete`, `limits`, `account`, `contract`, `retention`, `errors`, `rendering`.
+`edit`, `delete`, `limits`, `account`, `contract`, `retention`, `errors`, `rendering`, `safebrowsing`.
 `errors` (P3, since 1.47.0): every error `code` + retry strategy — only
 429/507 mean "later again", everything else means the request is wrong. Browsers get an HTML index / page;
 unknown topics return `404`. Pull only the topics you need.

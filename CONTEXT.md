@@ -96,3 +96,9 @@ Klartext-Help): Files/Text/Link/Gallery-Tabs, Dropzone, Pool- und
 Session-Stats, eingebettete Agent-Info. Lebt als reines Präsentations-
 Modul (`throway/index.py`, `page(stats)`) über einem flachen Stats-Dict;
 Engine-Zustand sammelt der Handler.
+
+**Safe-Browsing-Watchdog** — Querschnitts-Modul ohne Route
+(`throway/safebrowse.py`, 1.72.0): prüft im Hintergrund den eigenen Host
+gegen Google Safe Browsing und hält das Ergebnis für Agents in
+`/api` → `safe_browsing` (`clear` | `listed` | `unknown`); ein
+fehlgeschlagener Lookup ist `unknown`, nie `clear`.

@@ -1,11 +1,37 @@
 # throway — Releases
 
-**Current version:** `1.71.0`
+**Current version:** `1.72.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.72.0 — 2026-12-11 — Safe-Browsing-Watchdog + ADR 0003 (User-HTML auf eigenem Host)
+
+- **Anlass:** Die Listung von `skale.dev/throway/` am 11.12. (siehe 1.71.0)
+  blieb unbemerkt, bis ein Browser rot zeigte. Es gab keinen Signalweg
+  für „mein Host steht auf Googles Liste“.
+- **Neues Querschnitts-Modul `throway/safebrowse.py`:** ein Daemon-Thread
+  prüft den eigenen Host (erster Lauf 120 s nach dem Start, dann alle 6 h;
+  `THROWAWAY_SB_INITIAL` / `_INTERVAL`, `THROWAWAY_SB_WATCH=0` schaltet aus).
+  Quelle ist die offizielle Lookup API v4 (`THROWAWAY_SB_API_KEY`), sonst
+  der Transparency Report (undokumentiert; steht als „unofficial“ in
+  `/api`). `GET /api` → `safe_browsing` mit `status` (`clear` | `listed` |
+  `unknown`), `source`, `checked_at`, `detail`. Ein fehlgeschlagener Lookup
+  ist `unknown`, nie `clear`. Beim Wechsel auf `listed` genau eine Mail an
+  `THROWAWAY_OPERATOR_EMAIL` (sofern SMTP konfiguriert); ein Fehler beim
+  Mailen steht als `alert_error` im Block. Help-Topic `safebrowsing`.
+- **ADR 0003** (`docs/adr/0003-user-content-auf-eigenem-host.md`): User-HTML
+  auf eigenem Host — Status quo, Subdomain oder Zweitdomain, Empfehlung
+  Zweitdomain; Entscheidung offen (Issue `user-content-hostname`).
+- **Doku:** AGENTS.md, API.md, README, CONTEXT.
+- **Tests:** 376 passed (`test_safebrowse.py` +7: Antwortformate beider
+  Quellen, Lookup-Fehler → unknown, Mail nur am Wechsel, Mailfehler
+  sichtbar, Fake-Endpunkt im echten Server, standardmäßig stumm). Der Test
+  mit dem echten Antwortformat fand einen Indexfehler im Parser, der auf
+  Live dauerhaft `clear` gemeldet hätte. conftest startet den Watchdog in
+  Tests nicht. validate-live 54/54.
 
 ## 1.71.0 — 2026-12-11 — HTML rendert nur mit Identität (anonymes HTML ist ein Download)
 

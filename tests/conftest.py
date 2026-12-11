@@ -102,6 +102,7 @@ class Server:
             "THROWAWAY_ROOT": self.root,
             "STORE_PORT": str(self.port),
             "THROWAWAY_PICS_ADMIN_TOKEN": "testtoken123",
+            "THROWAWAY_SB_WATCH": "0",           # 1.72.0: Watchdog in Tests nie starten
         })
         env.update(env_extra or {})
         # Retro 2026-10-01 (P6): das Log-Handle merken und in stop()

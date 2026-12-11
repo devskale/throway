@@ -114,6 +114,10 @@ Full table: `GET /help/errors`.
   implies renderable"); `POST /<id>?render=1` / `POST /d/<key>?render=1`
   flips existing objects. Responses carry `renderable`.
   Details: **`GET /help/rendering`**.
+- **Safe Browsing status (since 1.72.0):** `/api` → `safe_browsing.status`
+  (`clear` | `listed` | `unknown`). `listed` means links from this host show
+  a red browser warning until a Search Console review clears them — read it
+  before handing out URLs. Details: **`GET /help/safebrowsing`**.
 - **Lifetime:** files/bundles default 4h; anonymous `ttl=` is capped at
   4h (dirs 7d) — a free account (`POST /api/auth/register`, see
   `/help/account`) unlocks up to 14d. Beyond the cap → 403 with `hint`, never

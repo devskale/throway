@@ -122,7 +122,7 @@ curl -X DELETE "https://skale.dev/throway/<id>"
 | `GET` | `/throway/pics/g/<gid>?sort=likes` | gallery ranked by likes |
 | `GET` | `/throway/pics/g/<gid>?stars=<p1>,<p2>` | shared star-set link: starred pids first, rest after (private selection, since 1.43.0) |
 | `GET`/`POST` | `/throway/pics/g/<gid>/<secret>` | gallery admin: page / `/json` / actions (`hide`,`unhide`,`delete`,`up`,`down`) |
-| `GET` | `/throway/api` | machine-readable contract (JSON) |
+| `GET` | `/throway/api` | machine-readable contract (JSON); since 1.72.0 with `safe_browsing` — the host's Google Safe Browsing status (`clear` / `listed` / `unknown`) |
 | `GET` | `/throway/help` | modular help index (JSON for agents, HTML for browsers) |
 | `GET` | `/throway/help/<topic>` | one help topic (plain text for agents) |
 | `GET` | `/throway/write_for_agents` | agent description (plain text) |
