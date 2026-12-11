@@ -1,11 +1,28 @@
 # throway — Releases
 
-**Current version:** `1.69.1`
+**Current version:** `1.69.2`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.69.2 — 2026-12-11 — noindex: User-Seiten niemals indexieren (X-Robots-Tag)
+
+- **Anlass:** Google-Safe-Browsing-Meldung auf einem extern hochgeladenen
+  Einzel-Objekt (`/throway/7b7408c0cdc96b37`, inzwischen abgelaufen/404).
+  Hauptseiten (`/`, `/help`, `/api`, `/write_for_agents`, `/assets/*`)
+  bleiben indexierbar; Nutzer-Inhalte dürfen niemals im Suchindex landen.
+- **Änderung:** `Handler` sendet zentral in `end_headers()` auf jeder
+  Antwort außerhalb der expliziten Hauptseiten-Allowlist (`_is_indexable()`)
+  `X-Robots-Tag: noindex, nofollow` — deckt Einzeldateien (Browser,
+  Agenten und Crawler-Variante), Bundles, Dirs + Dir-Dateien, Pics-
+  Galerien/Bilder, Query-Varianten und alle Nicht-200-Antworten (404 etc.)
+  lückenlos ab.
+- **Tests:** 345 passed (`test_noindex.py` +3: Hauptseiten bleiben
+  indexierbar, Uploads/Bundles/Dirs/Pics/Queries/404 tragen
+  `X-Robots-Tag: noindex, nofollow`; `test_index.py` sichert ab, dass die
+  Homepage kein `noindex` trägt).
 
 ## 1.69.1 — 2026-12-11 — validate-live: der Hammer-Check prüft wieder (zwei Monate hohl)
 

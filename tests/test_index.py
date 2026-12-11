@@ -40,6 +40,7 @@ def test_markers_present():
         "Choose files — or drop them here", "since start",
     ):
         assert m in h, m
+    assert "noindex" not in h
 
 
 def test_stats_rendered():

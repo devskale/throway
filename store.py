@@ -147,7 +147,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.69.1"
+VERSION = "1.69.2"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -1307,6 +1307,37 @@ class _RequestKit:
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     def log_message(self, *a): pass
+
+    # 1.69.2: Allowlist der indexierbaren Hauptseiten — alles andere (Uploads,
+    # Bundles, Dirs, Pics-Galerien, 404, Query-Varianten) bekommt zentral
+    # X-Robots-Tag: noindex, nofollow.
+    _INDEXABLE_EXACT = frozenset(("/", "/help", "/api", "/write_for_agents"))
+    _INDEXABLE_PREFIXES = ("/help/", "/assets/")
+
+    def send_response(self, code, message=None):
+        self._last_status = code
+        super().send_response(code, message)
+
+    def _is_indexable(self):
+        if getattr(self, "_last_status", 0) != 200:
+            return False
+        if self.command not in ("GET", "HEAD"):
+            return False
+        raw = getattr(self, "path", "") or ""
+        path = raw.split("?", 1)[0]
+        if PREFIX and path.startswith(PREFIX + "/"):
+            path = path[len(PREFIX):]
+        elif PREFIX and path == PREFIX:
+            path = "/"
+        if "?" in raw and not path.startswith("/assets/"):
+            return False
+        return (path in self._INDEXABLE_EXACT
+                or any(path.startswith(p) for p in self._INDEXABLE_PREFIXES))
+
+    def end_headers(self):
+        if not self._is_indexable():
+            self.send_header("X-Robots-Tag", "noindex, nofollow")
+        super().end_headers()
 
     # ── 1.56.0: Session-Cookie (authreg-Blueprint) ──────────────────
     SESSION_COOKIE = "ta_session"
