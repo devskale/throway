@@ -63,6 +63,12 @@ Done = active + live version correct + feature smoke green + heartbeat started.
 - After any piped pytest run, read `${PIPESTATUS[0]}` — `echo $?` after
   a pipe reports `tail`'s exit, and a hung suite behind `timeout` reads
   as green. This cost an hour: an infinite loop shipped as "passed".
+- **Vakuum-Checks in Threads** (Retro 1.69.1): `Thread.join()` re-raise
+  nicht und `all([])` ist `True` — der Hammer-Check in validate-live las
+  zwei Monate nur "alle 200" (8× AttributeError auf stderr, exit 0).
+  Listen aus Threads strikt der Laenge nach pruefen (`len(x) == N`),
+  `req` liefert bytes / `jreq` JSON, und den stderr eines gruenen Laufs
+  lesen.
 - Hung run drill: `PYTHONFAULTHANDLER=1`, wait, `kill -ABRT <pid>` →
   full stack dump names the loop. `py-spy` needs root on macOS. Then
   `pkill -9 -f "store.py"` — zombies from killed runs poison the next.
@@ -247,7 +253,7 @@ bevor er grün sagt. Beweis-Protokolle aus den Releases 1.49.0–1.53.0:
 
 ```
 [ ] tests green — confirmed via ${PIPESTATUS[0]}, not a piped echo
-[ ] scripts/validate-live.py green (Spawner-Modus; live nach Deploy nochmal mit --base)
+[ ] scripts/validate-live.py green + stderr leer (Spawner-Modus; live nach Deploy nochmal mit --base)
 [ ] browser feature? -> rodney flow that triggers it (not markup-grep)
 [ ] scripts/release-check.sh green (version + docs drift; CI runs it too)
 [ ] VERSION + RELEASES.md + docs (api/help/API.md/AGENTS/README) current

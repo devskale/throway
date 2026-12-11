@@ -1,11 +1,28 @@
 # throway — Releases
 
-**Current version:** `1.69.0`
+**Current version:** `1.69.1`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.69.1 — 2026-12-11 — validate-live: der Hammer-Check prüft wieder (zwei Monate hohl)
+
+- **Befund:** `check_parallel_hammer` las `d.get("dir")` auf dem Rückgabe-
+  wert von `req` — das sind bytes, kein JSON. Alle 8 Threads warfen
+  `AttributeError`, `dirflags` blieb leer, `all([])` ist `True`: „alle 200
+  UND dir-Antwort“ prüfte seit `de11b20` (2.10.) nur „alle 200“ — bei exit 0
+  und 8 Tracebacks auf stderr. Jedes „validate-live 50/50“ seit Oktober war
+  an dieser Stelle ungeprüft. Gefunden beim `--base`-Lauf nach dem
+  1.69.0-Deploy (Server-Seite dort: 8× 200, 8/8 Files — passt).
+- **Fix:** `jreq` statt `req`, strikt `len(dirflags) == 8`, FAIL-Detail mit
+  `codes`/`dirflags`. Kein Server-Code angefasst.
+- **CODING_RULES:** „Vakuum-Checks in Threads“ (Tests) + Gate-Zeile „green +
+  stderr leer“.
+- **Tests:** Suite 342 passed; validate-live 50/50, stderr 0 Zeilen.
+- Hinweis: `--base` ist erst nach dem Deploy von 1.69.1 wieder ganz grün
+  (erster Check vergleicht die live-Version).
 
 ## 1.69.0 — 2026-12-10 — Comments: der Client als Modul (ein `<script>`-Tag)
 

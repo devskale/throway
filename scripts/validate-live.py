@@ -307,7 +307,9 @@ def check_parallel_hammer():
 
     def add(i):
         body, ct = multipart([(f"f{i}.txt", f"c{i}".encode(), "text/plain")])
-        st, _, d = req("POST", f"/d/v{SFX}hammer", body, {"Content-Type": ct})
+        # jreq (JSON) statt req (bytes): req liess jeden Thread werfen, und
+        # all([]) war True — der Check las zwei Monate nur "alle 200" (1.69.1)
+        st, _, d = jreq("POST", f"/d/v{SFX}hammer", body, {"Content-Type": ct})
         codes.append(st)
         dirflags.append(d.get("dir"))
 
@@ -315,7 +317,8 @@ def check_parallel_hammer():
     [t.start() for t in ts]
     [t.join() for t in ts]
     check("8 parallele Adds: alle 200 UND dir-Antwort",
-          codes == [200] * 8 and all(dirflags), str(codes))
+          codes == [200] * 8 and len(dirflags) == 8 and all(dirflags),
+          f"codes={codes} dirflags={dirflags}")
     st, _, d = jreq("GET", f"/d/v{SFX}hammer")
     check("8/8 Files nach Hammer (kein Data-Loss)", len(d.get("files", [])) == 8)
 
