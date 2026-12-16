@@ -92,10 +92,13 @@ def _public_discovery(stats, prefix):
                 meta = f"{v} {'view' if v == 1 else 'views'}"
             else:
                 meta = _html.escape(e.get("detail") or "")
+            obj_id = _html.escape(e.get("id") or "")
             out.append(
                 f"<li><span class='pbadge pb-{kind}'>{lbl}</span>"
                 f"<a href='{url}' title='{name}'>{name}</a>"
-                f"<span class='pmeta'>{meta}</span></li>"
+                f"<span class='pmeta'>{meta}</span>"
+                f"<button type='button' class='pflag' data-flag-kind='{kind}' data-flag-id='{obj_id}' "
+                f"title='Flag as spam' aria-label='Flag as spam'>&#9873;</button></li>"
             )
         return "".join(out)
 

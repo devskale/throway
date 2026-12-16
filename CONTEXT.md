@@ -126,3 +126,10 @@ Engine-Zustand sammelt der Handler.
 gegen Google Safe Browsing und hält das Ergebnis für Agents in
 `/api` → `safe_browsing` (`clear` | `listed` | `unknown`); ein
 fehlgeschlagener Lookup ist `unknown`, nie `clear`.
+
+**Moderation** — Öffentliches Spam-Flagging & Admin-Takedown
+(`throway/moderation.py`, 1.78.0): `POST /browse/flag` meldet lebende
+`listed=1`-Objekte aller vier Arten (pseudonymer Reporter-Hash, Auto-Hide
+ab Schwelle 3 außer Retained); `/admin` + `POST /admin/action` bieten dem
+Operator (Admin-/Retain-Token oder `HttpOnly`-Cookie) Queue-Sicht sowie
+`delete`, `unlist` und `dismiss`.

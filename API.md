@@ -102,7 +102,21 @@ curl "$BASE/browse?q=release+docs&type=all"
 - The homepage has a **public** checkbox on the Files and Text tabs (adds
   `listed=1`) and a `public` link to the index.
 
-Help topic: `files` (section PUBLIC LISTING) — `GET $BASE/help/files`.
+- **Spam flagging & admin moderation (since 1.78.0, topic `moderation`):**
+  - `POST $BASE/browse/flag` (`kind=file|bundle|dir|gallery`, `id=<id>`,
+    optional `reason` ≤ 200 chars) flags a live public object as spam
+    (unlisted/missing → `404`). One flag per reporter (pseudonymous IP
+    hash). At `THROWAWAY_SPAM_HIDE_THRESHOLD` (default `3`) distinct
+    reporters, non-retained objects auto-hide from `/`, `/browse`, `/d` and
+    `/pics` until reviewed.
+  - `GET $BASE/admin` (HTML login + dashboard for browsers; JSON for agents
+    with `Authorization: Bearer <token>` or `X-Throway-Admin`) lists the
+    flagged queue and all live public objects. Auth accepts
+    `THROWAWAY_ADMIN_TOKEN` or `THROWAWAY_RETAIN_TOKEN`.
+  - `POST $BASE/admin/action` (`action=delete|unlist|dismiss`, `kind`, `id`)
+    deletes permanently, sets `listed=false`, or clears flags & restores.
+
+Help topic: `files` (section PUBLIC LISTING) and `moderation` — `GET $BASE/help/moderation`.
 
 ## Pics — event galleries (`/pics`, since 1.20.0)
 
@@ -689,7 +703,10 @@ schlägt beim Push an.)
 | import_url | [Upload a file](#upload-a-file) (`?url=`) |
 | browse_files | [Help](#help-modular-api-gatherable) (`/browse`) |
 | tag_file | [Upload a file](#upload-a-file) (Tags) |
-| list_file | [Public listing](#public-listing--listed1-since-1760) |
+| list_file | [Public listing](#public-listing--unified-search--listed1-since-1760-unified-search-1770) |
+| flag_public | [Public listing & moderation](#public-listing--unified-search--listed1-since-1760-unified-search-1770) (`POST /browse/flag`) |
+| admin_queue | [Public listing & moderation](#public-listing--unified-search--listed1-since-1760-unified-search-1770) (`GET /admin`) |
+| admin_action | [Public listing & moderation](#public-listing--unified-search--listed1-since-1760-unified-search-1770) (`POST /admin/action`) |
 | download_bundle_file | [View / download a bundle](#view--download-a-bundle) |
 | create_dir | [Dirs](#dirs--one-unified-concept-under-dkey) |
 | add_to_dir | [Dirs](#dirs--one-unified-concept-under-dkey) |

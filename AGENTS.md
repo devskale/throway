@@ -156,6 +156,14 @@ Full table: `GET /help/errors`.
   **`GET /help/files`**.
 - **Listing `GET /d`:** filters `?q=`, `?tag=`, `?created_after/before=`,
   `?updated_after/before=`, sort `?sort=created|updated|name&order=`.
+- **Spam flagging & admin moderation (since 1.78.0):** anyone can flag a
+  live public (`listed=1`) object via `POST /browse/flag`
+  (`kind=file|bundle|dir|gallery`, `id`, `reason?`; unlisted/missing → 404;
+  deduplicated per reporter; auto-hides at `THROWAWAY_SPAM_HIDE_THRESHOLD`,
+  default 3, retained exempt). Operators review and take down via
+  `GET /admin` and `POST /admin/action` (`action=delete|unlist|dismiss`;
+  auth via `THROWAWAY_ADMIN_TOKEN` or `THROWAWAY_RETAIN_TOKEN`). Details:
+  **`GET /help/moderation`**.
 
 ## Retention — indefinite objects (token-gated, seit 1.44.0)
 

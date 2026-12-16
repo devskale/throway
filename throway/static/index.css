@@ -31,5 +31,8 @@ ul.publist li.pempty{color:var(--muted);font-size:.8rem}
 .pbadge.pb-dir{border-color:#0ea5e9;color:#0284c7}
 .pbadge.pb-bundle{border-color:#8b5cf6;color:#7c3aed}
 .pbadge.pb-gallery{border-color:#ec4899;color:#db2777}
+.pflag{border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:.76rem;padding:.05rem .25rem;border-radius:4px;flex:none;opacity:.6}
+.pflag:hover{color:var(--danger);opacity:1}
+.pflag.flagged{color:#b45309;opacity:1;cursor:default}
 @media(max-width:640px){.pubgrid{grid-template-columns:1fr}.gsearch button{padding:.48rem .85rem;font-size:.85rem}}
 

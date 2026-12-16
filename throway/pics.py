@@ -1950,7 +1950,9 @@ def _read_form(kit):
 # --- GET views ---------------------------------------------------------------
 
 def _get_index(kit, root, query):
-    gals = all_galleries(root, listed_only=True)
+    from throway import moderation
+    gals = [(gid, g) for gid, g in all_galleries(root, listed_only=True)
+            if not moderation.is_hidden(root, "gallery", gid)]
     if kit.is_agent() and "html=1" not in query:
         out = []
         for gid, g in gals[:PICS_JSON_CAP]:

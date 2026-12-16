@@ -34,7 +34,7 @@ import html as _html
 from urllib.parse import unquote, quote, urlparse, urljoin
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from throway import authreg, browse, comments, contract, dirs, guard, index, og, pics, retain, safebrowse, slugid, storage as _storage, media
+from throway import authreg, browse, comments, contract, dirs, guard, index, moderation, og, pics, retain, safebrowse, slugid, storage as _storage, media
 from throway import mailer as _mailer
 
 
@@ -206,7 +206,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.77.0"
+VERSION = "1.78.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -1043,6 +1043,9 @@ HELP_ORDER.append("rendering")
 # 1.72.0: Safe-Browsing-Watchdog (Listung 11.12.2026 unbemerkt bis zur roten Seite)
 HELP.update(safebrowse.HELP_TOPICS)
 HELP_ORDER.append("safebrowsing")
+# 1.78.0: Öffentliche Moderation (Spam-Flagging + Admin-Takedown)
+HELP.update(moderation.HELP_TOPICS)
+HELP_ORDER.append("moderation")
 # 1.59.0 (affordances): Account als eigenes Topic — die Registration war
 # vorher nur im 403-Text und in zwei Prosa-Saetzen auffindbar (0 Treffer in
 # /api, 0 in /help), obwohl sie die beworbene Nutzung (ttl=) gate-t.
@@ -2214,6 +2217,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/browse":
             return browse.get(self._kit(), self.path.split("?", 1)[1] if "?" in self.path else "",
                               ttl_hours=TTL_HOURS)
+        # --- 1.78.0: admin moderation dashboard (/admin) ---
+        if path == "/admin":
+            return moderation.get_admin(self._kit(), ttl_hours=TTL_HOURS)
         # --- pics: event gallery — /pics, /pics/i/<id>, /pics/<secret>/… ---
         pics_parts = path.lstrip("/").split("/")
         if pics_parts and pics_parts[0] == pics.NS:
@@ -2371,6 +2377,17 @@ class Handler(BaseHTTPRequestHandler):
         _path = self.path.split("?", 1)[0].rstrip("/")
         if _path.startswith("/api/auth/"):
             return self._auth_post(_path)
+        if _path == "/browse/flag":
+            return moderation.post_flag(self._kit(), ttl_hours=TTL_HOURS)
+        if _path == "/admin/login":
+            return moderation.post_admin_login(self._kit())
+        if _path == "/admin/logout":
+            return moderation.post_admin_logout(self._kit())
+        if _path == "/admin/action":
+            return moderation.post_admin_action(self._kit())
+        if _path == "/admin" or _path.startswith("/admin/"):
+            return self._err(404, "not found",
+                             hint=f"admin moderation: GET {PUBLIC_BASE}/admin or POST {PUBLIC_BASE}/admin/action")
         # 1.42.x P2: Idempotenz-Key. Ein Agent, der nach Timeout wiederholt,
         # darf keine zweite Datei erzeugen. Header oder ?idem=; der Key wird
         # nur gehasht gespeichert. Treffer -> dieselbe Antwort wie beim
@@ -3550,6 +3567,7 @@ function copyDesc() {{
         }
         spec["endpoints"].update(pics.api_endpoints(PUBLIC_BASE))
         spec["endpoints"].update(comments.api_endpoints(PUBLIC_BASE))
+        spec["endpoints"].update(moderation.api_endpoints(PUBLIC_BASE))
         # 1.62.0 (A6, progressive discovery): jede Route traegt ihren
         # Namespace (ns) und einen Help-Pointer; ?ns=core|pics|account|meta
         # schichtet die Liste (Default weiter: alle — kompatibel).
@@ -3563,7 +3581,8 @@ function copyDesc() {{
                     "edit_text": "edit", "append_text": "edit", "rename_file": "edit",
                     "rename_dir_file": "dirs", "render": "markdown", "contract": "contract",
                     "write_for_agents": "contract", "copy_for_agents": "contract",
-                    "help": "contract", "releases": "contract", "render_flip": "rendering"}
+                    "help": "contract", "releases": "contract", "render_flip": "rendering",
+                    "flag_public": "moderation", "admin_queue": "moderation", "admin_action": "moderation"}
         for _k, _ep in spec["endpoints"].items():
             if _k.startswith("pics_"):
                 _ep["ns"], _ep["help"] = "pics", PUBLIC_BASE + "/help/pics"

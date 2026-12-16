@@ -105,6 +105,8 @@ curl -X DELETE "https://skale.dev/throway/<id>"
 | `GET` | `/throway/<id>` | download / view a file, bundle root, or dir listing |
 | `GET` | `/throway/browse` | **unified public search & index**: all `listed=1` files, bundles, dirs & galleries at once (JSON for agents, Google-style search page for browsers); `?q=<terms>&tag=&type=file\|dir\|bundle\|gallery\|image\|video\|audio\|text\|pdf&sort=relevance\|created\|views\|name\|size\|expires` |
 | `POST` | `/throway/<id>?listed=1` | publish (`1`) or withdraw (`0`) a file or bundle in the public index — default uploads stay unlisted |
+| `POST` | `/throway/browse/flag` | **flag public spam** (`kind=file\|bundle\|dir\|gallery`, `id`, `reason?`); auto-hides at 3 distinct reporters (retained exempt, since 1.78.0) |
+| `GET`/`POST` | `/throway/admin` · `/throway/admin/action` | **admin moderation** (HTML dashboard + JSON API; `THROWAWAY_ADMIN_TOKEN` or `THROWAWAY_RETAIN_TOKEN`): review flags and `delete`, `unlist`, or `dismiss` any public item |
 | `GET` | `/throway/<id>/<file>` | fetch one file from a bundle/dir |
 | `GET` | `/throway/d/<key>?zip=1` | download a whole dir as zip |
 | `GET` | `/throway/<id>?download=1` | force download |

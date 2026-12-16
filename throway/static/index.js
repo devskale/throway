@@ -663,4 +663,29 @@
     });
   }
   initAuth();
+
+  /* 1.78.0: spam flag button on homepage public lists */
+  document.addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest('.pflag') : null;
+    if (!b || b.disabled) return;
+    var reason = window.prompt('Report as spam? Optional reason (Cancel aborts):', '');
+    if (reason === null) return;
+    b.disabled = true;
+    fetch(PREFIX + '/browse/flag', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: b.dataset.flagKind, id: b.dataset.flagId, reason: reason || '' })
+    })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (res) {
+        if (res.ok && res.j && res.j.flagged) {
+          b.classList.add('flagged');
+          b.textContent = res.j.hidden ? 'hidden' : '⚑ ' + res.j.flags;
+          if (res.j.hidden && b.closest('li')) b.closest('li').style.opacity = '.45';
+        } else {
+          b.disabled = false;
+        }
+      })
+      .catch(function () { b.disabled = false; });
+  });
 })();

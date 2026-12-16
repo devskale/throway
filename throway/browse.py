@@ -276,10 +276,10 @@ def _collect_files_and_bundles(kit, now, ttl_hours):
     return out
 
 
-def _collect_dirs(kit, now):
+def _collect_dirs(kit, now, include_hidden=False):
     """Collect live listed dirs via dirs.public_entries (single source of truth)."""
     out = []
-    for d in dirs.public_entries(kit, now=now):
+    for d in dirs.public_entries(kit, now=now, include_hidden=include_hidden):
         exp = d["expires"]
         out.append({
             "kind": "dir",
@@ -581,10 +581,13 @@ def _render_page(kit, items, counts, avail_tags, *, q_raw, terms, want_type,
             tag_links.append(f"<a class='taglink' href='{thref}'>#{esc(t)}</a>")
         tags_html = f"<span class=tags>{' '.join(tag_links)}</span>" if tag_links else ""
 
+        flag_lbl = f"⚑ {e['flags']}" if e.get("flags") else "⚑ flag"
+        flag_btn = (f"<button type='button' class='flagbtn' data-flag-kind='{esc(kind)}' "
+                    f"data-flag-id='{esc(e['id'])}' title='Flag as spam'>{flag_lbl}</button>")
         rows.append(
-            f"<li data-kind='{esc(kind)}'>{media}"
+            f"<li data-kind='{esc(kind)}' data-id='{esc(e['id'])}'>{media}"
             f"<div class='res'>"
-            f"<div class='title'>{badge}<a href='{url}'>{title_html}</a></div>"
+            f"<div class='title'>{badge}<a href='{url}'>{title_html}</a>{flag_btn}</div>"
             f"<div class='rurl'>{display_url}</div>"
             f"{snippet}"
             f"<div class='meta'>{meta}</div>"
@@ -611,6 +614,7 @@ def _render_page(kit, items, counts, avail_tags, *, q_raw, terms, want_type,
         f"curl {base}/api                        # full machine-readable API",
     )
 
+    flag_ep = json.dumps(f"{prefix}/browse/flag")
     js = (
         "<script>(function(){"
         "var f=document.getElementById('searchForm');"
@@ -622,6 +626,24 @@ def _render_page(kit, items, counts, avail_tags, *, q_raw, terms, want_type,
         "if(ev.key==='/'&&document.activeElement.tagName!=='INPUT'&&document.activeElement.tagName!=='TEXTAREA'){"
         "var q=document.getElementById('qInput');if(q){ev.preventDefault();q.focus();q.select();}"
         "}});"
+        f"var FLAG_URL={flag_ep};"
+        "document.addEventListener('click',function(ev){"
+        "var b=ev.target.closest&&ev.target.closest('.flagbtn');"
+        "if(!b||b.disabled)return;"
+        "var reason=window.prompt('Report as spam? Optional reason (Cancel aborts):','');"
+        "if(reason===null)return;"
+        "b.disabled=true;"
+        "fetch(FLAG_URL,{method:'POST',headers:{'Content-Type':'application/json'},"
+        "body:JSON.stringify({kind:b.dataset.flagKind,id:b.dataset.flagId,reason:reason||''})})"
+        ".then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j};});})"
+        ".then(function(res){"
+        "if(res.ok&&res.j.flagged){"
+        "b.classList.add('flagged');"
+        "b.textContent=res.j.hidden?'⚑ hidden':'⚑ flagged ('+res.j.flags+')';"
+        "if(res.j.hidden){var li=b.closest('li');if(li)li.style.opacity='.45';}"
+        "}else{b.disabled=false;}"
+        "}).catch(function(){b.disabled=false;});"
+        "});"
         "})();</script>"
     )
 
@@ -670,6 +692,10 @@ def _render_page(kit, items, counts, avail_tags, *, q_raw, terms, want_type,
         ".badge.b-dir{border-color:#0ea5e9;color:#0284c7}"
         ".badge.b-bundle{border-color:#8b5cf6;color:#7c3aed}"
         ".badge.b-gallery{border-color:#ec4899;color:#db2777}"
+        ".flagbtn{margin-left:auto;border:1px solid var(--line);background:transparent;color:var(--muted);"
+        "border-radius:999px;padding:.08rem .5rem;font-size:.72rem;cursor:pointer}"
+        ".flagbtn:hover{border-color:#dc2626;color:#dc2626}"
+        ".flagbtn.flagged{border-color:#d97706;color:#b45309;cursor:default}"
         "h1 small{color:var(--muted);font-weight:normal}"
         "a.btn.sm{font-size:.8rem;padding:.2rem .7rem}"
         "p.empty{color:var(--muted);margin:1rem 0}"
@@ -688,23 +714,40 @@ def _render_page(kit, items, counts, avail_tags, *, q_raw, terms, want_type,
         f"<ul class='pub'>{''.join(rows)}</ul>{empty}"
         f"<p class='sub' style='margin-top:1rem'><a href='{prefix}/d'>public dirs</a> · "
         f"<a href='{prefix}/pics'>public galleries</a> · "
+        f"<a href='{prefix}/admin'>admin</a> · "
         f"only uploads made with <code>listed=1</code> appear here — everything else stays a secret link</p>"
         f"{ahint}"
         f"<a class=back href='{prefix}/'>← throway</a></main>{js}</body></html>"
     )
 
 
-def _collect_all(kit, now, ttl_hours):
-    """Collect all live listed objects across all 4 domains and attach view counts."""
+def collect_public(kit, now=None, ttl_hours=4, include_hidden=False):
+    """Collect live listed objects across all 4 domains with view + flag counts.
+    Auto-hidden spam entries are omitted unless `include_hidden=True` (admin)."""
+    from throway import moderation
+    now = time.time() if now is None else now
     views_map = get_views(kit.root)
-    entries = (
+    flags_map = moderation.flag_map(kit.root)
+    raw = (
         _collect_files_and_bundles(kit, now, ttl_hours)
-        + _collect_dirs(kit, now)
+        + _collect_dirs(kit, now, include_hidden=include_hidden)
         + _collect_galleries(kit)
     )
-    for e in entries:
-        e["views"] = int(views_map.get(f"{e['kind']}:{e['id']}") or 0)
+    entries = []
+    for e in raw:
+        key = f"{e['kind']}:{e['id']}"
+        rec = flags_map.get(key)
+        hidden = bool(rec and rec.get("hidden"))
+        if hidden and not include_hidden:
+            continue
+        e["views"] = int(views_map.get(key) or 0)
+        e["flags"] = len(rec.get("reporters") or []) if rec else 0
+        entries.append(e)
     return entries
+
+
+def _collect_all(kit, now, ttl_hours):
+    return collect_public(kit, now=now, ttl_hours=ttl_hours, include_hidden=False)
 
 
 def home_lists(kit, ttl_hours=4, limit=5):

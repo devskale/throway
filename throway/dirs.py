@@ -81,6 +81,7 @@ RESERVED_NAMES = {
     "api", "index", "d", "releases", "llms", "llms-full", "llms_full",
     "write_for_agents", "copy_for_agents", "store", "static", "favicon",
     "robots", "sitemap", "assets", "health", "browse", "list", "pics",
+    "admin",
 }
 
 
@@ -1294,11 +1295,33 @@ def _history_detail_html(e):
     return ""
 
 
+@_locked
+def admin_unlist(key):
+    """Admin takedown: set listed=False on a dir manifest atomically."""
+    m = _meta(key)
+    if not m or m.get("type") != "dir":
+        return False
+    m["listed"] = False
+    _storage.atomic_json(_meta_path(key), m)
+    return True
+
+
+@_locked
+def admin_delete(key):
+    """Admin takedown: permanently remove a dir from disk."""
+    p = _path(key)
+    if not os.path.isdir(p):
+        return False
+    shutil.rmtree(p, ignore_errors=True)
+    return True
+
+
 # --- the /d listing (listed dirs only) ----------------------------------------
 
-def public_entries(kit, now=None):
+def public_entries(kit, now=None, include_hidden=False):
     """All live listed dirs as raw entry dicts (single source of truth for
     both GET /d and the unified public search in throway/browse.py)."""
+    from throway import moderation
     nd = os.path.join(ROOT, NS)
     now = time.time() if now is None else now
     out = []
@@ -1312,6 +1335,8 @@ def public_entries(kit, now=None):
         if not m or not m.get("listed"):
             continue
         if kit.meta_expired(m, now):
+            continue
+        if not include_hidden and moderation.is_hidden(kit.root, "dir", key):
             continue
         created = m.get("created", 0)
         updated = m.get("updated", created)

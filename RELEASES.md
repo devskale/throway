@@ -1,11 +1,57 @@
 # throway — Releases
 
-**Current version:** `1.77.0`
+**Current version:** `1.78.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.78.0 — 2026-12-16 — Öffentliche Moderation: Spam-Flagging & Admin-Takedown
+
+- **Anlass:** „Spam kann auch raufgeladen worden sein — öffentliche Dinge
+  sollen als Spam geflaggt werden können, und ich als Admin soll sie
+  runternehmen können.“
+- **Neues Modul `throway/moderation.py`:**
+  - **Spam-Flagging (`POST /browse/flag`, Web + Agent):** meldet jedes
+    lebende `listed=1`-Objekt (`file`, `bundle`, `dir`, `gallery`) optional
+    mit `reason` (≤ 200 Zeichen). Unlisted oder fehlende Objekte liefern
+    `404` (keine URL-Enumeration). Dedupliziert pro Melder per pseudonymem
+    IP-Hash (`sha256`, keine Klartext-IP auf Platte). Atomar gespeichert in
+    `.flags.meta` (`.meta`-Suffix → unsichtbar für `sweep`/`_units`/
+    `_index`/`GET /<id>`).
+  - **Auto-Hide:** ab `THROWAWAY_SPAM_HIDE_THRESHOLD` (Default `3`)
+    verschiedenen Meldern verschwindet das Objekt automatisch aus `/`,
+    `/browse`, `/d` und `/pics`, bis der Admin entscheidet. Retained-Objekte
+    sind vom Auto-Hide ausgenommen (kein Troll-DoS auf gepinnte Doks).
+  - **Admin-Dashboard & Takedown (`/admin`, `POST /admin/action`):**
+    Auth per `THROWAWAY_ADMIN_TOKEN` oder bestehendem
+    `THROWAWAY_RETAIN_TOKEN` (Constant-Time-Vergleich; `Authorization:
+    Bearer`, `X-Throway-Admin`, `?token=` oder `HttpOnly; SameSite=Lax`-
+    Cookie `ta_admin` nach Login auf `POST /admin/login`, Logout via
+    `POST /admin/logout`). Zeigt **Flagged queue** (Anzahl, Gründe,
+    `AUTO-HIDDEN`-Badge) **und** alle aktuell öffentlichen Objekte (auch
+    ungeflaggte) mit Ein-Klick-Aktionen **`Unlist`** (`listed: false`),
+    **`Delete`** (löscht Datei/Bundle/Dir/Galerie inkl. Bildern dauerhaft)
+    und **`Dismiss`** (Flags löschen & wieder einblenden). Agents erhalten
+    dasselbe als JSON.
+- **UI-Integration:** `⚑ flag`-Buttons auf `/browse` und in den
+  öffentlichen Karten auf `/` (`throway/static/index.js`, kein Inline-JS
+  auf `/`); `X-Robots-Tag: noindex, nofollow` auf `/admin*`; `admin` in
+  `dirs.RESERVED_NAMES`.
+- **Beweise:** `tests/test_moderation.py` (5): Flaggen nur auf `listed=1`
+  (unlisted/fehlend → 404, Traversal → 400), Reporter-Deduplizierung (keine
+  Klartext-IP in `.flags.meta`), Auto-Hide ab Schwelle über `/`, `/browse`,
+  `/d`, `/pics` + Retained-Ausnahme + `dismiss` stellt wieder her,
+  Admin-`unlist` & Admin-`delete` über alle 4 Arten (`file`, `bundle`,
+  `dir`, `gallery` inkl. Galerie-Bildern) mit `THROWAWAY_ADMIN_TOKEN` und
+  `THROWAWAY_RETAIN_TOKEN`, Browser-Login (`HttpOnly`-Cookie ohne Klartext-
+  Token), XSS-Escape auf Namen & Gründen, `X-Robots-Tag: noindex, nofollow`,
+  POST-Guard auf `/admin`, `/api` + `/help/moderation` + `node --check`.
+  Browser-Flow (rodney, echtes Chrome): auf `/browse` flaggen (`⚑ flagged
+  (1)`) → Login auf `/admin` → Grund in `#flaggedQueue` → `Delete` löscht
+  das Objekt aus Queue und `/browse`. Suite 456 passed; validate-live 54/54;
+  validate-matrix 30/30; validate-gaps 37/37; ruff 0.
 
 ## 1.77.0 — 2026-12-16 — Öffentliche Suche wie Google: alle Listen gleichzeitig suchen & filtern (Web + Agent)
 
