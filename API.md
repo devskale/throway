@@ -45,6 +45,43 @@ Slugs come from three hand-curated lists (417 × 280 × 464 ≈ 2^25.7, see
 limit (all methods) guards the smaller address space — hex-16 and
 1.67.0 slugs stay addressable until their objects expire.
 
+## Public listing — `listed=1` (since 1.76.0)
+
+**An upload is a secret URL by default.** Nothing enumerates it — not
+`/browse`, not any other route, for browsers or agents. Only objects you
+publish are findable:
+
+```bash
+# publish at upload (single file, raw or multipart; ?url= import; bundle)
+curl -X POST --data-binary @report.pdf "$BASE/?name=report.pdf&listed=1"
+# -> 200 {..., "listed": true}
+
+# publish / withdraw an EXISTING single file or bundle (idempotent)
+curl -X POST "$BASE/<id>?listed=1"        # -> {..., "listed": true}
+curl -X POST "$BASE/<id>?listed=0"        # -> {..., "listed": false}
+```
+
+- **The public index:** `GET $BASE/browse` — JSON for agents
+  (`{"files": [...], "total": n}`), an HTML page for browsers (thumbnails
+  for images, inline players for audio, filter chips). Entries: `id`, `url`,
+  `name`, `content_type`, `size`, `tags`, `created_at`, `expires_at`;
+  bundles add `bundle: true`, `files: n`.
+- **Filters:** `?tag=<t>` (AND), `?q=<substr>` (name/tag),
+  `?type=image|video|audio|text|pdf|bundle`; sort `?sort=created|name|size|
+  expires&order=asc|desc`. `?json=1` / `?html=1` force the representation.
+- **Dirs** are listed separately: `GET $BASE/d` (created with `listed=1`,
+  as before). `listed=1` with `share=` is a 400 (a share is a dir — create
+  it with `?dir=1&name=<name>&listed=1`).
+- **Validation:** `listed=<anything else>` → `400 bad_request` and nothing
+  is stored. Retained objects need the retain token to flip.
+- **Breaking note for `/browse` consumers:** before 1.76.0 `/browse`
+  listed every live single file; it now lists published objects only —
+  agents that relied on enumeration must upload with `listed=1`.
+- The homepage has a **public** checkbox on the Files and Text tabs (adds
+  `listed=1`) and a `public` link to the index.
+
+Help topic: `files` (section PUBLIC LISTING) — `GET $BASE/help/files`.
+
 ## Pics — event galleries (`/pics`, since 1.20.0)
 
 Anyone can create a gallery and becomes its admin via a per-gallery secret
@@ -630,6 +667,7 @@ schlägt beim Push an.)
 | import_url | [Upload a file](#upload-a-file) (`?url=`) |
 | browse_files | [Help](#help-modular-api-gatherable) (`/browse`) |
 | tag_file | [Upload a file](#upload-a-file) (Tags) |
+| list_file | [Public listing](#public-listing--listed1-since-1760) |
 | download_bundle_file | [View / download a bundle](#view--download-a-bundle) |
 | create_dir | [Dirs](#dirs--one-unified-concept-under-dkey) |
 | add_to_dir | [Dirs](#dirs--one-unified-concept-under-dkey) |

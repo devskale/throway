@@ -241,6 +241,25 @@ def main():
     check("Video 6 MB -> 413 (bleibt 5 MB), 1 Statuszeile",
           resp.startswith(b"HTTP/1.1 413") and resp.count(b"HTTP/1.1") == 1, resp[:80])
 
+    # 11) 1.76.0: Default unauffindbar — /browse fuehrt NUR listed=1; Flip hin/zurueck;
+    #     Muell-Flag ist 400 und speichert nichts.
+    secret = call("/?name=gap-secret.txt", b"s")
+    resp, body = call("/browse", headers=UA, raw=True)
+    check("anonymer Upload NICHT in /browse", secret["id"].encode() not in body, body[:120])
+    pub = call("/?name=gap-public.txt&listed=1", b"p")
+    resp, body = call("/browse", headers=UA, raw=True)
+    check("listed=1 in /browse", pub["id"].encode() in body and pub.get("listed") is True, pub.get("listed"))
+    flipped = call(f"/{secret['id']}?listed=1", b"")
+    check("Flip listed=1 -> gelistet", flipped.get("listed") is True)
+    back = call(f"/{secret['id']}?listed=0", b"")
+    resp, body = call("/browse", headers=UA, raw=True)
+    check("Flip listed=0 -> weg", back.get("listed") is False and secret["id"].encode() not in body)
+    try:
+        call("/?name=gap-junk.txt&listed=maybe", b"j")
+        check("listed=maybe -> 400", False, "ging durch")
+    except urllib.error.HTTPError as e:
+        check("listed=maybe -> 400", e.code == 400, e.code)
+
     proc.terminate()
     fails = [x for x in results if not x]
     print(f"\n{len(results) - len(fails)}/{len(results)} PASS")

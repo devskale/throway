@@ -16,7 +16,8 @@
   var statusEl = $('status'), resultEl = $('result'), upBtn = $('up'), dirMode = $('dirMode'),
       ttlSel = $('ttlSel'), createBtn = $('create'), createText = $('createText'),
       createName = $('createName'), createTtl = $('createTtl'), createShare = $('createShare'),
-      shareSel = $('shareSel'), onceSel = $('onceSel'), createOnce = $('createOnce');
+      shareSel = $('shareSel'), onceSel = $('onceSel'), createOnce = $('createOnce'),
+      pubSel = $('pubSel'), createPub = $('createPub');   /* 1.76.0: public = listed=1 */
 
   /* --- upload type tabs (segmented control) ---
      SOTA rules applied: unmistakable active state (pill + weight), instant
@@ -209,6 +210,7 @@
     if (dirMode.checked) q.dir = 1;
     if (shareSel.value.trim()) q.share = shareSel.value.trim();
     if (onceSel.checked) q.once = 1;
+    if (pubSel.checked) q.listed = 1;
     if (ttlSel.value) q.ttl = ttlSel.value;
     dz.options.url = PREFIX + '/' + qs(q);
     resultEl.style.display = 'none';
@@ -222,6 +224,7 @@
     if (createName.value.trim()) q.name = createName.value.trim();
     if (createShare.value.trim()) q.share = createShare.value.trim();
     if (createOnce.checked) q.once = 1;
+    if (createPub.checked) q.listed = 1;
     if (createTtl.value) q.ttl = createTtl.value;
     resultEl.style.display = 'none';
     setStatus('Creating…');

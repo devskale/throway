@@ -365,7 +365,7 @@ def check_names_escaping_idem():
     st, _, d = jreq("POST", "/?name=evil.meta", b"x", AUTH)
     CLEANUP_FILES.append(d.get("id"))
     check(".meta-name neutralisiert", st == 200 and d.get("name") != "evil.meta")
-    st, _, d = jreq("POST", f"/?name=v{SFX}<b>x</b>.txt", b"evil", AUTH)
+    st, _, d = jreq("POST", f"/?name=v{SFX}<b>x</b>.txt&listed=1", b"evil", AUTH)   # 1.76.0: listed, or /browse would not show it
     CLEANUP_FILES.append(d.get("id"))
     st, _, raw = req("GET", "/browse")
     check("HTML im Dateinamen escaped",

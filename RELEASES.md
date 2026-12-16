@@ -1,11 +1,55 @@
 # throway — Releases
 
-**Current version:** `1.75.2`
+**Current version:** `1.76.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.76.0 — Öffentlich nur auf Wunsch: `listed=1` publisht, default bleibt unauffindbar
+
+- **Anlass:** „Per default anonym und nicht findbar; wer öffentlich
+  hochlädt, ist findbar und listbar — über Web oder agentisch.“
+- **Baseline-Befund:** Dirs hatten das Modell bereits (`listed=1` →
+  `GET /d`). **Einzeldateien nicht:** `GET /browse` listete **alle**
+  lebenden Einzeldateien — auch anonyme, ohne Filter, als JSON und als
+  Seite. Das war das Gegenteil der dokumentierten Regel „Unlisted by
+  default“ (die bisher nur für Dirs formuliert war).
+- **Default unlisted (jetzt wirklich):** ein Upload ist eine geheime URL,
+  nichts enumeriert ihn. `/browse` zeigt **nur** Objekte mit `listed: true`.
+- **`?listed=1`** bei der Erzeugung — Einzeldatei (raw, multipart, `?url=`-
+  Import) und Bundle; Antworten tragen `listed`. `listed=0` bleibt
+  unlisted; jeder andere Wert ist `400 bad_request` und speichert nichts
+  (Regel „unbekanntes Flag fällt nie durch“). `listed=1` + `share=` → 400
+  (ein Share ist ein Dir: `?dir=1&name=…&listed=1`).
+- **`POST /<id>?listed=1|0`** veröffentlicht/entzieht Einzeldatei oder Bundle
+  (idempotent, übliche Write-Gates: retained → Token). Neuer Endpoint
+  `list_file` im Vertrag.
+- **`/browse` als öffentlicher Index:** JSON für Agents, Seite für Browser
+  (Thumbs für Bilder, Inline-Player für Audio, Filter-Chips, Verweis auf
+  öffentliche Dirs); Filter `tag` (AND), `q`, neu `type=image|video|audio|
+  text|pdf|bundle`; Bundles erscheinen mit `bundle: true, files: n`.
+- **Homepage:** Checkbox **public** auf Files- und Text-Tab (setzt
+  `listed=1`, default aus) und Nav-Link **public**.
+- **Bewusste Vertragsänderung:** `/browse` listete vorher alle Dateien —
+  Agents, die darauf zählten, müssen `listed=1` anlegen. Für Dirs galt das
+  schon immer; die Privacy-Regel geht vor.
+- **Missbrauch:** anonymes Publizieren ist konsistent mit anonymen
+  `listed=1`-Dirs (bestehendes Modell); anonymer HTML-Content rendert
+  ohnehin nicht (Render-Gate 1.71.0). Als Risiko benannt, nicht neu
+  eingebaut.
+- **Beweise:** `tests/test_public_listing.py` (11): anonymer Upload in
+  keinem Listing (JSON + Seite), jeder Upload-Pfad mit `listed=1`, Bundle
+  mit Zähler, Flip hin/zurück + Gates (retained 401, 404, `listed=maybe`
+  400 ohne Speicherung, `share=` 400 ohne Dir), Filter/Sortierung, Escape
+  der Seite, `/d` unverändert, `/api` + HELP + Homepage. Browser-Flow
+  (rodney, echtes Chrome): Upload ohne Haken → `/browse` 0, mit Haken → 1,
+  Text-Tab → 2; Seite „Public files 2“, Privates nirgends. validate-gaps
+  +5 Privacy-Fälle (37/37); `test_tags_and_browse` und der validate-live-
+  Escape-Check auf `listed=1` umgestellt (sonst prüften sie ins Leere). Suite
+  444 passed; validate-live 54/54; validate-matrix 30/30; validate-gaps
+  37/37; ruff 0.
 
 ## 1.75.2 — 2026-12-16 — Generierte Ids halten jedes Verbraucher-Regex (CI-Flake aufgeklärt)
 

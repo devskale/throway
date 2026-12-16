@@ -144,8 +144,12 @@ Full table: `GET /help/errors`.
 - **`?json=1` / `?html=1`** force the listing representation on
   `/d/<key>`, `/d`, history, browse — against the UA heuristic (since
   1.47.0).
-- **Unlisted by default.** Only dirs created with `listed=1` appear in
-  `GET /d`; names are never enumerated otherwise.
+- **Unlisted by default — nothing is findable unless asked.** An upload is
+  a secret URL: no route enumerates it, web or agent. Only objects created
+  with `listed=1` enter a public index — dirs in `GET /d`, single files and
+  bundles in `GET /browse` (since 1.76.0; before, `/browse` listed every
+  file). `POST /<id>?listed=1|0` publishes/withdraws a file or bundle;
+  responses carry `listed`. Details: **`GET /help/files`**.
 - **Listing `GET /d`:** filters `?q=`, `?created_after/before=`,
   `?updated_after/before=`, sort `?sort=created|updated|name&order=`.
 

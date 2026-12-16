@@ -205,7 +205,7 @@ def test_rate_limit(tight_srv):
 
 
 def test_tags_and_browse(srv):
-    st, meta = srv.upload_raw(b"paper", name="p.pdf", qs="tag=papers&tag=2026")
+    st, meta = srv.upload_raw(b"paper", name="p.pdf", qs="tag=papers&tag=2026&listed=1")   # 1.76.0: only listed files are browsable
     assert st == 200
     st, _, body = srv.get("/browse?tag=papers", headers=AGENT)
     assert st == 200

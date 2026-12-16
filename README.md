@@ -103,6 +103,8 @@ curl -X DELETE "https://skale.dev/throway/<id>"
 | `PATCH`/`DELETE` | `/throway/d/<key>/comments/<id>` | mark a comment `open`/`done` / remove it |
 | `GET` | `/throway/assets/comments.js` | the **comment client** — `<script src="/throway/assets/comments.js" defer></script>` makes a page in a dir commentable (since 1.69.0) |
 | `GET` | `/throway/<id>` | download / view a file, bundle root, or dir listing |
+| `GET` | `/throway/browse` | **public index**: only uploads made with `listed=1` (JSON for agents, HTML page for browsers); filters `?tag=&q=&type=image\|video\|audio\|text\|pdf\|bundle` |
+| `POST` | `/throway/<id>?listed=1` | publish (`1`) or withdraw (`0`) a file or bundle in the public index — default uploads stay unlisted |
 | `GET` | `/throway/<id>/<file>` | fetch one file from a bundle/dir |
 | `GET` | `/throway/d/<key>?zip=1` | download a whole dir as zip |
 | `GET` | `/throway/<id>?download=1` | force download |
@@ -149,6 +151,12 @@ curl -X DELETE "https://skale.dev/throway/<id>"
 
 ## 🖼️ Behavior
 
+- **Unlisted by default, public on request** (1.76.0): an upload is a secret
+  URL — nothing lists it. Tick **public** on the homepage (or pass
+  `listed=1`) and it appears in the public index [`/throway/browse`](https://skale.dev/throway/browse)
+  (JSON for agents, page for browsers, filterable by tag/name/type);
+  `POST /<id>?listed=1|0` publishes or withdraws later. Public dirs stay in
+  `/throway/d`.
 - **Images, text-like types (text, html, json, pdf, svg) and videos** render
   inline in the browser — videos in the native player, with seeking
   (Range/206, 1.74.0). Everything else downloads. Append `?download=1` to
