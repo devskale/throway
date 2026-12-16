@@ -34,7 +34,7 @@ import html as _html
 from urllib.parse import unquote, quote, urlparse, urljoin
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from throway import authreg, comments, contract, dirs, guard, index, og, pics, retain, safebrowse, slugid, storage as _storage, media
+from throway import authreg, browse, comments, contract, dirs, guard, index, og, pics, retain, safebrowse, slugid, storage as _storage, media
 from throway import mailer as _mailer
 
 
@@ -206,7 +206,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.76.0"
+VERSION = "1.77.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -840,16 +840,19 @@ TAGS on uploads/imports (filter+sort later):
    POST {PUBLIC_BASE}/?name=x.pdf&tag=papers&tag=2026
    -> up to 5 tags per file ([a-z0-9-], 1-24 chars); returned in the JSON.
    Update later:  POST {PUBLIC_BASE}/<id>?tag=a&untag=b
-   Browse/filter: GET  {PUBLIC_BASE}/browse?tag=papers&q=&type=image&sort=created&order=desc
-   (sort: created | name | size | expires; type: image|video|audio|text|pdf|bundle)
+   Search/filter: GET  {PUBLIC_BASE}/browse?q=release+docs&tag=papers&type=image&sort=relevance&order=desc
+   (sort: relevance | created | views | name | size | expires; type: file|dir|bundle|gallery|image|video|audio|text|pdf|other)
 
-PUBLIC LISTING (since 1.76.0) — findable ONLY on request:
+PUBLIC LISTING & UNIFIED SEARCH (1.76.0 / 1.77.0) — findable ONLY on request:
    POST {PUBLIC_BASE}/?name=x.pdf&listed=1     -> listed in GET {PUBLIC_BASE}/browse
    POST {PUBLIC_BASE}/<id>?listed=1            -> publish later; ?listed=0 withdraws
    Ordinary uploads are UNLISTED: nothing enumerates them — the URL alone
    opens them (anyone holding it can read/edit/delete: it is a secret, not
-   a permission). /browse shows only listed files and bundles (agents get
-   JSON, browsers a page); public dirs stay GET {PUBLIC_BASE}/d.
+   a permission). /browse is the unified public search across ALL listed
+   objects — single files, bundles, dirs and pics galleries (multi-term
+   ?q= AND search including inner filenames & text content, ?type=, ?tag=, relevance
+   ranking; JSON for agents with items/files/dirs/galleries/counts, search
+   page for browsers). Public dirs alone also stay at GET {PUBLIC_BASE}/d.
 
 IMPORT FROM A URL (server-side fetch):
    POST {PUBLIC_BASE}/?url=<encoded-url>[&name=<filename>]
@@ -1336,6 +1339,11 @@ class _RequestKit:
 
     def bump_stats(self, files, bytes_):
         return _bump_stats(files, bytes_)
+
+    def record_view(self, kind, obj_id):
+        if getattr(self._h, "command", "") == "GET":
+            return browse.record_view(ROOT, kind, obj_id)
+        return 0
 
     def safe_name(self, name):
         return _safe_name(name)
@@ -2202,9 +2210,10 @@ class Handler(BaseHTTPRequestHandler):
         # --- dirs: /d (listing) and /d/<key>[/<file>|/history] ---
         if path == "/" + DIR_NS:
             return dirs.listing_browse(self._kit())
-        # --- tagged file browser: /browse?tag=<t>&q=&sort=&order= ---
+        # --- unified public search & index: /browse?q=&type=&tag=&sort=&order= ---
         if path == "/browse":
-            return self._browse(self.path.split("?", 1)[1] if "?" in self.path else "")
+            return browse.get(self._kit(), self.path.split("?", 1)[1] if "?" in self.path else "",
+                              ttl_hours=TTL_HOURS)
         # --- pics: event gallery — /pics, /pics/i/<id>, /pics/<secret>/… ---
         pics_parts = path.lstrip("/").split("/")
         if pics_parts and pics_parts[0] == pics.NS:
@@ -2252,6 +2261,8 @@ class Handler(BaseHTTPRequestHandler):
                     ctype = mimetypes.guess_type(fname)[0] or "application/octet-stream"
                 if "thumb=1" in query:
                     return self._serve_thumb(fpath, ctype)
+                if self.command == "GET" and (m or {}).get("listed"):
+                    browse.record_view(ROOT, "dir" if is_dir else "bundle", fid)
                 if self._maybe_serve_markdown(fpath, ctype, fname, fname):
                     return
                 return self._serve_file(fpath, ctype, fname, force_dl, fname,
@@ -2267,6 +2278,8 @@ class Handler(BaseHTTPRequestHandler):
                 # for browsers with a 500 on the legacy /<dir-id> path
                 return dirs.listing(self._kit(), fid, dirpath, m)
             # bundle root
+            if self.command == "GET" and (m or {}).get("listed"):
+                browse.record_view(ROOT, "bundle", fid)
             # 1.71.0: nicht renderables Bundle = Zip fuer alle (kein index.html)
             if force_dl or self._is_agent() or not guard.renderable(m):
                 return self._serve_bundle_zip(dirpath, fid)
@@ -2300,12 +2313,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._gone("expired")
         ctype = "application/octet-stream"
         orig = None
+        f_listed = False
         if os.path.isfile(mp):
             try:
                 with open(mp, "r", encoding="utf-8") as _f:
                     m = json.load(_f)
                 ctype = m.get("ctype") or ctype
                 orig = m.get("name")
+                f_listed = bool(m.get("listed"))
             except Exception:
                 pass
         # once=1 files: auto-delete after the first successful read, so the
@@ -2344,6 +2359,8 @@ class Handler(BaseHTTPRequestHandler):
                                         history_url=f"{PREFIX}/{fid}/history",
                                         markdown=ctype == "text/markdown")
             return self._not_text_page(orig or fid, f"{PREFIX}/")
+        if self.command == "GET" and f_listed:
+            browse.record_view(ROOT, "file", fid)
         if self._maybe_serve_markdown(fp, ctype, orig, fid):
             return
         self._serve_file(fp, ctype, orig, force_dl, fid,
@@ -2839,166 +2856,7 @@ class Handler(BaseHTTPRequestHandler):
         return self._store(data, override or fname, ctype, tags, retained=retained, slug=slug,
                            listed=listed)
 
-    def _browse_family(self, ctype, bundle):
-        if bundle:
-            return "bundle"
-        ct = (ctype or "").lower()
-        for fam in ("image", "video", "audio", "text"):
-            if ct.startswith(fam + "/"):
-                return fam
-        return "pdf" if "pdf" in ct else "other"
-
-    def _browse(self, query):
-        """GET /browse — the PUBLIC index (1.76.0): single files and bundles
-        uploaded with listed=1 (or flipped via POST /<id>?listed=1).
-        Nothing else is ever enumerated — an ordinary upload is a secret
-        URL. Filters: ?tag=<t>[&tag=<t2>] (AND), ?q=<substr> (name/tag),
-        ?type=image|video|audio|text|pdf|bundle; ?sort=created|name|size|
-        expires &order=asc|desc. JSON for agents, an HTML page for browsers."""
-        qp = {}
-        for kv in query.split("&"):
-            if not kv:
-                continue
-            k, _, v = kv.partition("=")
-            qp.setdefault(k, []).append(v)
-        want_tags = _parse_tags(qp.get("tag", []))
-        qtext = (unquote((qp.get("q") or [""])[0]) or "").strip().lower()
-        want_type = (unquote((qp.get("type") or [""])[0]) or "").strip().lower()
-        sort = (unquote((qp.get("sort") or [""])[0]) or "created").strip().lower()
-        order = (unquote((qp.get("order") or [""])[0]) or "desc").strip().lower()
-        if sort not in ("created", "name", "size", "expires"):
-            sort = "created"
-        if order not in ("asc", "desc"):
-            order = "desc"
-        now = time.time()
-        entries = []
-        for f in os.listdir(ROOT):
-            if f.endswith(".meta"):
-                continue
-            p = os.path.join(ROOT, f)
-            bundle = False
-            if os.path.isfile(p):
-                m = _load_meta(p + ".meta")
-                if not m or not m.get("listed"):
-                    continue            # 1.76.0: ordinary uploads are never enumerated
-            elif os.path.isdir(p) and f not in (DIR_NS, pics.NS):
-                m = _bundle_meta(p, f)
-                if not m or not m.get("bundle") or not m.get("listed"):
-                    continue
-                bundle = True
-            else:
-                continue
-            if m.get("retain"):
-                expires = None          # retained: never expires
-            else:
-                if bundle:
-                    expires = m.get("expires")
-                else:
-                    expires = m.get("expires", os.path.getmtime(p) + TTL_HOURS * 3600)
-                if expires is None or expires < now:
-                    continue
-            name = m.get("name", f)
-            size = _dir_size(p) if bundle else os.path.getsize(p)
-            ftags = m.get("tags", [])
-            e = {
-                "id": f,
-                "url": f"{PUBLIC_BASE}/{f}",
-                "name": name,
-                "size": size,
-                "tags": ftags,
-                "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(m.get("created", now))),
-                "expires_at": _fmt_exp(expires),
-                "_family": self._browse_family(m.get("ctype"), bundle),
-            }
-            if bundle:
-                e["bundle"] = True
-                e["files"] = len(m.get("files") or {})
-            else:
-                e["content_type"] = m.get("ctype", "application/octet-stream")
-            if want_tags and not all(t in ftags for t in want_tags):
-                continue
-            if qtext and qtext not in name.lower() and not any(qtext in t for t in ftags):
-                continue
-            if want_type and e["_family"] != want_type:
-                continue
-            e["_k"] = {"created": m.get("created", 0), "name": name.lower(), "size": size,
-                       "expires": expires if expires is not None else float("inf")}[sort]
-            entries.append(e)
-        entries.sort(key=lambda e: e["_k"], reverse=(order != "asc"))
-        total = len(entries)
-        for e in entries:
-            e.pop("_k", None)
-            e.pop("_family", None)
-        if self._wants_agent_repr():
-            return self._send(200, json.dumps({"files": entries, "total": total}), "application/json")
-        return self._send(200, self._browse_page(entries, total, want_type, qtext, want_tags), "text/html")
-
-    def _browse_page(self, entries, total, want_type, qtext, want_tags):
-        """1.76.0: the public index as a page for browsers — previews for
-        images and audio, filter links per type, pointers to public dirs."""
-        def flink(t, label):
-            qs = ["type=" + t] if t else []
-            if qtext:
-                qs.append("q=" + quote(qtext))
-            qs += ["tag=" + t2 for t2 in want_tags]
-            active = (want_type == t)
-            return (f"<a class='chip{' on' if active else ''}' href='{PREFIX}/browse"
-                    + ("?" + "&amp;".join(qs) if qs else "") + f"'>{label}</a>")
-        filters = " ".join(flink(t, lbl) for t, lbl in
-                           (("", "all"), ("image", "images"), ("video", "videos"), ("audio", "audio"),
-                            ("text", "text"), ("pdf", "pdf"), ("bundle", "bundles")))
-        rows = []
-        for e in entries:
-            url = _html_escape(e["url"])
-            name = _html_escape(e["name"])
-            ct = e.get("content_type", "")
-            meta = f"{_fmt_size(e['size'])} · {_html_escape(ct) if ct else 'bundle'}"
-            if e.get("bundle"):
-                meta += f" · {e['files']} files"
-            meta += f" · exp {e['expires_at'] or '∞ retained'}"
-            media = ""
-            if ct.startswith("image/"):
-                media = f"<img class=thumb src='{url}?thumb=1' alt='' loading=lazy decoding=async width=44 height=44>"
-            elif ct.startswith("audio/"):
-                media = f"<audio controls preload=none src='{url}' style='width:100%;max-width:420px;margin:.2rem 0'></audio>"
-            elif ct.startswith("video/"):
-                media = f"<a class='btn sm' href='{url}'>▶ play</a>"
-            tags = (f"<span class=tags>{' '.join('#' + _html_escape(t) for t in e['tags'])}</span>"
-                    if e["tags"] else "")
-            rows.append(f"<li>{media}<a href='{url}'>{name}</a><span class=meta>{meta}</span>{tags}</li>")
-        empty = ("<p class=empty>No public uploads yet. Upload with <code>?listed=1</code> — or tick "
-                 "<b>public</b> on the homepage — to list a file here.</p>" if not entries else "")
-        ahint = _agent_hint(
-            f"curl -A curl '{PUBLIC_BASE}/browse?type=video&q=<substr>'  # same list as JSON (filter+sort)",
-            f"curl -X POST --data-binary @local '{PUBLIC_BASE}/?name=<file>&listed=1'  # upload + publish",
-            f"curl -X POST '{PUBLIC_BASE}/<id>?listed=1'  # publish an existing file or bundle",
-            f"curl {PUBLIC_BASE}/api                        # full machine-readable API",
-        )
-        return ("<!doctype html><html lang=en><head><meta charset=utf-8>"
-                f"{_META_MOBILE}"
-                f"<title>throway — public files</title><style>{_BASE_CSS}"
-                "ul.pub{list-style:none;padding:0;margin:0}"
-                "ul.pub li{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .6rem;padding:.55rem 0;border-bottom:1px solid var(--line)}"
-                "ul.pub li:last-child{border-bottom:0}"
-                "ul.pub img.thumb{border-radius:6px;object-fit:cover}"
-                "ul.pub a{text-decoration:none;font-weight:600;overflow-wrap:anywhere}"
-                "li .meta{display:block;width:100%;font-size:.75rem;color:var(--muted)}"
-                "li .tags{display:block;width:100%;font-size:.75rem}"
-                "li audio{flex-basis:100%}"
-                ".filters{display:flex;flex-wrap:wrap;gap:.4rem;margin:.2rem 0 1rem}"
-                ".chip{text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:.15rem .7rem;font-size:.85rem;color:var(--ink)}"
-                ".chip.on{background:var(--accent);border-color:var(--accent);color:#fff}"
-                "h1 small{color:var(--muted);font-weight:normal}"
-                "a.btn.sm{font-size:.8rem;padding:.2rem .7rem}"
-                "p.empty{color:var(--muted)}"
-                "</style></head><body><main>"
-                f"<h1>Public files <small>{total}</small></h1>"
-                f"<div class='filters'>{filters}</div>"
-                f"<ul class='pub'>{''.join(rows)}</ul>{empty}"
-                f"<p class='sub' style='margin-top:1rem'><a href='{PREFIX}/d'>public dirs</a> · "
-                f"only uploads made with <code>listed=1</code> appear here — everything else stays a secret link</p>"
-                f"{ahint}"
-                f"<a class=back href='{PREFIX}/'>← throway</a></main></body></html>")
+    # 1.77.0: GET /browse moved to throway/browse.py (unified public search)
 
     def _read_body(self):
         """The whole request body (multipart paths). None when there is no
@@ -3656,7 +3514,7 @@ function copyDesc() {{
                 },
                 "download": {"method": "GET", "url": PUBLIC_BASE + "/<id>", "note": "images and text-like types render inline; videos play inline in the browser's native player (Range/206 honoured, seeking works — since 1.74.0); bundle root serves index.html inline (browser) or zip (agent); append ?download=1 to force download; append ?thumb=1 for a small cached WebP preview (raster images only)"},
                 "import_url": {"method": "POST", "url": PUBLIC_BASE + "/?url=<url>[&name=<name>][&link=1][&tag=<t>]", "note": "MAX {MAX_FILE_MB}MB. Two modes: (1) default — fetch the remote http(s) document SERVER-SIDE and store it as a normal file (name from Content-Disposition/URL path, overridable via &name=); (2) &link=1 — store the URL itself as a tiny redirect HTML document (browsers get redirected, agents can PUT/PATCH it). Private/loopback hosts are blocked. Optional &tag=<t> (repeatable, up to 5) attaches tags.", "response": "same JSON as upload"},
-                "browse_files": {"method": "GET", "url": PUBLIC_BASE + "/browse?tag=<t>[&q=<substr>][&type=image|video|audio|text|pdf|bundle][&sort=created|name|size|expires][&order=asc|desc]", "note": "PUBLIC index (agents JSON, browsers a page): only single files and bundles uploaded with listed=1 — or published later via POST /<id>?listed=1. Ordinary uploads are unlisted and never enumerated. Filter by one or more &tag= values (AND), by &type= family, by name/tag substring &q=; sort with &sort= (default created) and &order= (default desc). Each entry: id, url, name, content_type, size, tags, created_at, expires_at; bundles add bundle:true, files:n."},
+                "browse_files": {"method": "GET", "url": PUBLIC_BASE + "/browse[?q=<terms>][&type=file|dir|bundle|gallery|image|video|audio|text|pdf|other][&tag=<t>][&sort=relevance|created|views|name|size|expires][&order=asc|desc]", "note": "PUBLIC index & unified search (agents JSON, browsers a search page): searches ALL live listed=1 objects at once — single files, bundles, dirs and pics galleries. Ordinary uploads are unlisted and never enumerated. Multi-term AND &q= matches name, id, tags, content_type, kind, inner filenames (matched_files) and bounded text content (snippet); repeatable &tag= (AND); &type= filters kind or file family; &sort= defaults to relevance when q is set, else created (desc). JSON returns items (unified), files (files+bundles, backwards-compat), dirs, galleries, counts, query, total."},
                 "tag_file": {"method": "POST", "url": PUBLIC_BASE + "/<id>?tag=<t>[&tag=<t2>][&untag=<t3>]", "note": "update tags on an existing single file without touching its content or expiry. Tags: lowercase [a-z0-9-], 1-24 chars, max 5 per file."},
                 "list_file": {"method": "POST", "url": PUBLIC_BASE + "/<id>?listed=1", "note": "publish (listed=1) or withdraw (listed=0) an EXISTING single file or bundle in the public index GET /browse. Idempotent; ordinary uploads are unlisted by default; retained objects need the retain token. Responses carry listed: true|false. See /help/files.", "response": {"id": "str", "url": "str", "listed": "bool", "bundle?": True}},
                 "download_bundle_file": {"method": "GET", "url": PUBLIC_BASE + "/<id>/<filename>", "note": "serve a single file from a bundle (Range/206 supported); append &thumb=1 for a small cached WebP preview (raster images only; falls back to the original bytes)"},
@@ -3670,7 +3528,7 @@ function copyDesc() {{
                 "append_dir_file": {"method": "PATCH", "url": PUBLIC_BASE + "/d/<key>/<file>", "body": "text to append (text files only)", "note": "append to a file in a dir; &mode=prepend puts the text at the top; ETag/If-Match"},
                 "delete_dir_file": {"method": "DELETE", "url": PUBLIC_BASE + "/d/<key>/<file>", "note": "remove one file from a dir, bumps updated_at"},
                 "delete_dir": {"method": "DELETE", "url": PUBLIC_BASE + "/d/<key>", "note": "delete a whole dir"},
-                "list_dirs": {"method": "GET", "url": PUBLIC_BASE + "/d", "note": "list dirs created with listed=1; filters ?q=<sub> (name or tag), ?created_after/before=<ts>, ?updated_after/before=<ts>; sort ?sort=created|updated|name&order=asc|desc (default created desc)"},
+                "list_dirs": {"method": "GET", "url": PUBLIC_BASE + "/d", "note": "list dirs created with listed=1; filters ?q=<terms> (multi-term AND across name, id, tags, inner filenames), ?tag=<t> (AND), ?created_after/before=<ts>, ?updated_after/before=<ts>; sort ?sort=created|updated|name&order=asc|desc (default created desc). Also included in unified search GET /browse."},
                 "rename_file": {"method": "POST", "url": PUBLIC_BASE + "/<id>?name=<new>", "note": "rename a single file (display/download name, 1-128 chars) — 200 with the updated JSON"},
                 "rename_dir_file": {"method": "POST", "url": PUBLIC_BASE + "/d/<key>/<file>?rename=<new>", "note": "rename a file inside a dir (meta, disk and history follow); collision -> 400"},
                 "render": {"method": "POST", "url": PUBLIC_BASE + "/render", "body": "markdown text (max 256KB)", "response": {"html": "str"}, "note": "render markdown to an HTML fragment with the same renderer the .md pages use (escaped, scheme-guarded) — editor previews, pipelines; nothing is stored"},
@@ -3767,6 +3625,10 @@ function copyDesc() {{
             "max_mb": MAX_FILE // (1024 * 1024),
             "agent_description": self._agent_description(),
         }
+        _pub = browse.home_lists(self._kit(), ttl_hours=TTL_HOURS, limit=5)
+        stats["latest_public"] = _pub["latest"]
+        stats["popular_public"] = _pub["popular"]
+        stats["public_total"] = _pub["total"]
         self._send(200, index.page(stats), "text/html")
 
 def _fmt_size(n):

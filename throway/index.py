@@ -71,6 +71,59 @@ def _media_ring_lines(stats):
     return "".join(out)
 
 
+def _public_discovery(stats, prefix):
+    """1.77.0: Google-style public search bar + Latest uploads & Most accessed
+    public docs right on the homepage (strictly listed=1 objects only)."""
+    latest = stats.get("latest_public") or []
+    popular = stats.get("popular_public") or []
+
+    def _rows(items, show_views=False):
+        if not items:
+            return "<li class='pempty'>No public uploads yet — tick <b>public</b> below to list yours.</li>"
+        out = []
+        for e in items:
+            kind = _html.escape(e.get("kind") or "file")
+            fam = _html.escape(e.get("family") or kind)
+            lbl = kind if kind in ("dir", "bundle", "gallery") else fam
+            name = _html.escape(e.get("name") or e.get("id") or "")
+            url = _html.escape(e.get("url") or "#")
+            if show_views:
+                v = int(e.get("views") or 0)
+                meta = f"{v} {'view' if v == 1 else 'views'}"
+            else:
+                meta = _html.escape(e.get("detail") or "")
+            out.append(
+                f"<li><span class='pbadge pb-{kind}'>{lbl}</span>"
+                f"<a href='{url}' title='{name}'>{name}</a>"
+                f"<span class='pmeta'>{meta}</span></li>"
+            )
+        return "".join(out)
+
+    return (
+        f"<section class='discover' aria-label='Public search and highlights'>"
+        f"<form class='gsearch' id='homeSearchForm' method='get' action='{prefix}/browse' role='search'>"
+        f"<svg class='gicon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' "
+        f"stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>"
+        f"<circle cx='11' cy='11' r='8'/><path d='m21 21-4.35-4.35'/></svg>"
+        f"<input type='search' id='homeSearch' name='q' "
+        f"placeholder='Search public files, dirs, bundles &amp; galleries…' "
+        f"autocomplete='off' aria-label='Search public documents'>"
+        f"<button type='submit'>Search</button>"
+        f"</form>"
+        f"<div class='pubgrid'>"
+        f"<div class='pubcard' id='latestUploads'>"
+        f"<div class='pubhead'><b>Latest uploads</b><a href='{prefix}/browse'>all &#8594;</a></div>"
+        f"<ul class='publist'>{_rows(latest, show_views=False)}</ul>"
+        f"</div>"
+        f"<div class='pubcard' id='mostAccessed'>"
+        f"<div class='pubhead'><b>Most accessed docs</b><a href='{prefix}/browse?sort=views'>all &#8594;</a></div>"
+        f"<ul class='publist'>{_rows(popular, show_views=True)}</ul>"
+        f"</div>"
+        f"</div>"
+        f"</section>"
+    )
+
+
 def page(stats):
     """Render the homepage as one HTML string (pure — see module docstring)."""
     files_now = stats["files_now"]
@@ -130,6 +183,7 @@ def page(stats):
          "<p class='lede'>Upload a file, a folder or a photo gallery and share the link — it"
          " deletes itself afterwards. No account needed; a free one keeps links alive longer."
          " Nothing here is private or permanent.</p>"
+         + _public_discovery(stats, prefix) +
          "<ul class='feats'>"
          "<li><b>Files</b> — one link per upload<small>images and text open right in the browser; several files become one bundle link</small></li>"
          "<li><b>Bundles</b> — many files, one link<small>a mini website (index.html) just works; everyone else gets a zip</small></li>"

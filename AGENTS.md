@@ -146,11 +146,15 @@ Full table: `GET /help/errors`.
   1.47.0).
 - **Unlisted by default — nothing is findable unless asked.** An upload is
   a secret URL: no route enumerates it, web or agent. Only objects created
-  with `listed=1` enter a public index — dirs in `GET /d`, single files and
-  bundles in `GET /browse` (since 1.76.0; before, `/browse` listed every
-  file). `POST /<id>?listed=1|0` publishes/withdraws a file or bundle;
-  responses carry `listed`. Details: **`GET /help/files`**.
-- **Listing `GET /d`:** filters `?q=`, `?created_after/before=`,
+  with `listed=1` enter a public index — `GET /browse` searches **all**
+  public files, bundles, dirs and pics galleries at once (since 1.77.0:
+  multi-term `?q=`, `?type=`, `?tag=`, relevance ranking; JSON `items` +
+  backwards-compatible `files`/`dirs`/`galleries`/`counts`; Google-style
+  search page for browsers). `GET /d` stays the dirs-only index (now also
+  with `?tag=` and multi-term `?q=`). `POST /<id>?listed=1|0` publishes/
+  withdraws a file or bundle; responses carry `listed`. Details:
+  **`GET /help/files`**.
+- **Listing `GET /d`:** filters `?q=`, `?tag=`, `?created_after/before=`,
   `?updated_after/before=`, sort `?sort=created|updated|name&order=`.
 
 ## Retention — indefinite objects (token-gated, seit 1.44.0)

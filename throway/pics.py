@@ -2031,6 +2031,8 @@ def _get_gallery(kit, root, gid, query):
             "cl": {c["id"]: c.get("n", 0) for c in cl["list"] if c.get("n")},
             "comments": len(cl["list"]),
         }), "application/json")
+    if g.get("listed"):
+        kit.record_view("gallery", gid)
     sort_likes = "sort=likes" in query
     stars = _parse_stars(query)
     lm = likes_map(root, gid)

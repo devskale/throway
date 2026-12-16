@@ -74,10 +74,13 @@ Slot antwortet der Server 429 + Retry-After statt Arbeitsspeicher zu
 riskieren (seit 1.75.0, `throway/media.py`).
 
 **Gelistet (listed)** — Manifest-Flag (`listed`): das Objekt steht im
-öffentlichen Index (Dirs: `GET /d`; Einzeldateien und Bundles seit 1.76.0:
-`GET /browse`). Alles andere ist eine geheime URL — der Besitz der URL ist
-kein Recht, nur ein Geheimnis. Default unlisted; `?listed=1` bei der
-Erzeugung oder `POST /<id>?listed=1` später.
+öffentlichen Index — vereint und durchsuchbar in `GET /browse`
+(`throway/browse.py`, seit 1.77.0: Einzeldateien, Bundles, Dirs und
+Pics-Galerien gleichzeitig, Web-Suche + JSON), sowie nach Namespace
+getrennt in `GET /d` (Dirs) und `GET /pics` (Galerien). Alles andere ist
+eine geheime URL — der Besitz der URL ist kein Recht, nur ein Geheimnis.
+Default unlisted; `?listed=1` bei der Erzeugung oder `POST /<id>?listed=1`
+später.
 
 ## Architektur-Begriffe
 

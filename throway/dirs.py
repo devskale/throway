@@ -56,7 +56,7 @@ import shutil
 
 from throway import storage as _storage
 import time
-from urllib.parse import quote, unquote
+from urllib.parse import quote, quote_plus, unquote, unquote_plus
 
 from throway import guard, og, retain, slugid
 
@@ -606,10 +606,14 @@ def get(kit, key, parts, query):
                                history_url=f"{base}/history",
                                protected=bool(m.get("write_token")) and not m.get("open"),
                                etag=kit.etag_of(fpath), markdown=ctype == "text/markdown")
+        if m.get("listed"):
+            kit.record_view("dir", key)
         if kit.serve_markdown(fpath, ctype, fname, fname):
             return
         return kit.serve_file(fpath, ctype, fname, force_dl, f"{NS}/{key}/{fname}",
                               renderable=guard.renderable(m))
+    if m.get("listed"):
+        kit.record_view("dir", key)
     # root: zip on ?zip=1 / ?download=1
     if "zip=1" in query or force_dl:
         return kit.serve_zip(dirpath, key)
@@ -1292,6 +1296,46 @@ def _history_detail_html(e):
 
 # --- the /d listing (listed dirs only) ----------------------------------------
 
+def public_entries(kit, now=None):
+    """All live listed dirs as raw entry dicts (single source of truth for
+    both GET /d and the unified public search in throway/browse.py)."""
+    nd = os.path.join(ROOT, NS)
+    now = time.time() if now is None else now
+    out = []
+    if not os.path.isdir(nd):
+        return out
+    for key in os.listdir(nd):
+        p = os.path.join(nd, key)
+        if not os.path.isdir(p):
+            continue
+        m = _meta(key)
+        if not m or not m.get("listed"):
+            continue
+        if kit.meta_expired(m, now):
+            continue
+        created = m.get("created", 0)
+        updated = m.get("updated", created)
+        tags = list(m.get("tags") or [])
+        name = m.get("name") or key
+        files = sorted(f for f in os.listdir(p) if os.path.isfile(os.path.join(p, f))
+                       and not f.endswith(".meta") and not f.endswith(".history")
+                       and not f.endswith(".thumb") and not f.endswith(".thumbtmp"))
+        out.append({
+            "id": key,
+            "name": name,
+            "url": f"{kit.public_base}/{NS}/{key}",
+            "tags": tags,
+            "files": len(files),
+            "file_names": files,
+            "size": _size(p),
+            "created": created,
+            "updated": updated,
+            "expires": None if m.get("retain") else m.get("expires", 0),
+            "max_age": m.get("max_age"),
+        })
+    return out
+
+
 def listing_browse(kit):
     """GET /d — list dirs created with &listed=1 (agents JSON, browsers HTML)."""
     q = kit.query
@@ -1301,89 +1345,172 @@ def listing_browse(kit):
             continue
         k, _, v = kv.partition("=")
         qp.setdefault(k, []).append(v)
+
     def _ts(k):
         try:
             return float((qp.get(k) or [""])[0])
         except Exception:
             return None
+
     created_after = _ts("created_after"); created_before = _ts("created_before")
     updated_after = _ts("updated_after"); updated_before = _ts("updated_before")
-    qtext = (qp.get("q") or [""])[0].strip().lower()
-    sort = (qp.get("sort") or ["created"])[0]
-    order = (qp.get("order") or ["desc"])[0]
-    nd = os.path.join(ROOT, NS)
-    now = time.time()
+    want_tags = kit.parse_tags([unquote_plus(t) for t in qp.get("tag", [])])
+    q_raw = (unquote_plus((qp.get("q") or [""])[0]) or "").strip()
+    terms = [tok for tok in q_raw.lower().split() if tok]
+    sort = (unquote_plus((qp.get("sort") or ["created"])[0]) or "created").strip().lower()
+    if sort not in ("created", "updated", "name"):
+        sort = "created"
+    order = (unquote_plus((qp.get("order") or ["desc"])[0]) or "desc").strip().lower()
+    if order not in ("asc", "desc"):
+        order = "desc"
+
     entries = []
-    if os.path.isdir(nd):
-        for key in os.listdir(nd):
-            p = os.path.join(nd, key)
-            if not os.path.isdir(p):
+    for d in public_entries(kit):
+        created = d["created"]; updated = d["updated"]
+        tags = d["tags"]; name = d["name"]
+        if created_after is not None and created <= created_after:
+            continue
+        if created_before is not None and created >= created_before:
+            continue
+        if updated_after is not None and updated <= updated_after:
+            continue
+        if updated_before is not None and updated >= updated_before:
+            continue
+        if want_tags and not all(t in tags for t in want_tags):
+            continue
+        if terms:
+            name_l = name.lower(); id_l = d["id"].lower()
+            tags_l = [t.lower() for t in tags]
+            fnames_l = [fn.lower() for fn in d["file_names"]]
+            ok = True
+            for tok in terms:
+                needle = tok[1:] if tok.startswith("#") and len(tok) > 1 else tok
+                if not (needle in name_l or needle in id_l
+                        or any(needle in t for t in tags_l)
+                        or any(needle in fn for fn in fnames_l)):
+                    ok = False
+                    break
+            if not ok:
                 continue
-            m = _meta(key)
-            if not m or not m.get("listed"):
-                continue
-            if kit.meta_expired(m, now):
-                continue
-            created = m.get("created", 0); updated = m.get("updated", created)
-            tags = m.get("tags", [])
-            name = m.get("name") or key
-            if created_after is not None and created <= created_after:
-                continue
-            if created_before is not None and created >= created_before:
-                continue
-            if updated_after is not None and updated <= updated_after:
-                continue
-            if updated_before is not None and updated >= updated_before:
-                continue
-            if qtext and qtext not in name and not any(qtext in t for t in tags):
-                continue
-            files = [f for f in os.listdir(p) if os.path.isfile(os.path.join(p, f))
-                     and not f.endswith(".meta") and not f.endswith(".history")
-                     and not f.endswith(".thumb") and not f.endswith(".thumbtmp")]
-            size = _size(p)
-            entries.append({
-                "name": name,
-                "url": f"{kit.public_base}/{NS}/{key}",
-                "tags": tags,
-                "files": len(files),
-                "size": size,
-                "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(created)),
-                "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(updated)),
-                "expires_at": (None if m.get("retain")
-                               else time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(m.get("expires", 0)))),
-                "max_age": m.get("max_age"),
-                "_c": created, "_u": updated,
-            })
+        entries.append({
+            "name": name,
+            "url": d["url"],
+            "tags": tags,
+            "files": d["files"],
+            "size": d["size"],
+            "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(created)),
+            "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(updated)),
+            "expires_at": (None if d["expires"] is None
+                           else time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(d["expires"]))),
+            "max_age": d["max_age"],
+            "_c": created, "_u": updated,
+        })
+
     def _key(e):
         if sort == "name":
-            return e["name"]
+            return e["name"].lower()
         if sort == "updated":
             return e["_u"]
         return e["_c"]
+
     entries.sort(key=_key, reverse=(order != "asc"))
     for e in entries:
         e.pop("_c", None); e.pop("_u", None)
     if kit.wants_agent_repr():
         return kit.send(200, json.dumps({"dirs": entries, "total": len(entries)}), "application/json")
-    cards = "".join(
-        f'<li><a href="{kit.html_escape(e["url"])}">{kit.html_escape(e["name"])}</a> '
-        f'<span class=meta>{e["files"]} files · {kit.fmt_size(e["size"])} · updated {e["updated_at"]}</span>'
-        + (f'<span class=tags>{" ".join("#" + kit.html_escape(t) for t in e["tags"])}</span>' if e["tags"] else "")
-        + '</li>'
-        for e in entries)
+
+    esc = kit.html_escape
+
+    def _durl(q_val=q_raw, tags_val=want_tags, sort_val=sort, order_val=order):
+        parts = []
+        if q_val:
+            parts.append("q=" + quote_plus(q_val))
+        for t in tags_val:
+            parts.append("tag=" + quote(t, safe=""))
+        if sort_val and sort_val != "created":
+            parts.append("sort=" + quote(sort_val, safe=""))
+        if order_val and order_val != "desc":
+            parts.append("order=" + quote(order_val, safe=""))
+        return f"{kit.prefix}/{NS}" + ("?" + "&amp;".join(parts) if parts else "")
+
+    active_tags = ""
+    if want_tags:
+        pills = []
+        for t in want_tags:
+            rest = [x for x in want_tags if x != t]
+            pills.append(f"<a class='tagpill on' href='{_durl(tags_val=rest)}'>#{esc(t)} ×</a>")
+        active_tags = f"<div class='tagbar'><span class='lbl'>Tags:</span> {' '.join(pills)}</div>"
+
+    hidden_tags = "".join(f"<input type='hidden' name='tag' value='{esc(t)}'>" for t in want_tags)
+    sort_html = "".join(
+        f"<option value='{v}'{' selected' if sort == v else ''}>{lbl}</option>"
+        for v, lbl in (("created", "created"), ("updated", "updated"), ("name", "name"))
+    )
+    order_html = (
+        f"<option value='desc'{' selected' if order == 'desc' else ''}>desc</option>"
+        f"<option value='asc'{' selected' if order == 'asc' else ''}>asc</option>"
+    )
+    clear_link = (f"<a class='clear' href='{kit.prefix}/{NS}'>clear</a>"
+                  if (q_raw or want_tags or sort != "created" or order != "desc") else "")
+
+    card_rows = []
+    for e in entries:
+        tlinks = []
+        for t in e["tags"]:
+            nt = list(want_tags) if t in want_tags else list(want_tags) + [t]
+            tlinks.append(f"<a class='taglink' href='{_durl(tags_val=nt)}'>#{esc(t)}</a>")
+        tags_html = f"<span class=tags>{' '.join(tlinks)}</span>" if tlinks else ""
+        card_rows.append(
+            f'<li><a href="{esc(e["url"])}">{esc(e["name"])}</a> '
+            f'<span class=meta>{e["files"]} files · {kit.fmt_size(e["size"])} · updated {e["updated_at"]}</span>'
+            f'{tags_html}</li>'
+        )
+    cards = "".join(card_rows)
     ahint = kit.agent_hint(
-        f"curl -A curl {kit.public_base}/d                         # JSON: all listed dirs (?q= filter, ?sort=created|updated|name)",
+        f"curl -A curl {kit.public_base}/d                         # JSON: all listed dirs (?q=, ?tag=, ?sort=created|updated|name)",
+        f"curl -A curl {kit.public_base}/browse                    # JSON: unified search across files, bundles, dirs & galleries",
         f"curl -A curl {kit.public_base}/d/<key>                # one dir as JSON listing",
         f"curl -X POST '{kit.public_base}/?dir=1&name=<name>&listed=1'  # create a dir",
         f"curl {kit.public_base}/api                            # full machine-readable API",
     )
+    empty_msg = (
+        f"<p style='color:var(--muted);font-size:.85rem'>No matching public dirs. "
+        f"<a href='{kit.prefix}/{NS}'>Show all</a></p>"
+        if (not entries and (q_raw or want_tags))
+        else ("<p style='color:var(--muted);font-size:.85rem'>No listed dirs yet.</p>" if not entries else "")
+    )
     h = ("<!doctype html><html lang=en><head><meta charset=utf-8>"
          f"{kit.meta_mobile}"
-         f"<title>throway — dirs</title>"
+         f"<title>throway — public dirs</title>"
          f"<style>{kit.base_css}"
          "li{flex-wrap:wrap}"
+         "form.sbar{display:flex;flex-wrap:wrap;gap:.45rem;align-items:center;margin:.3rem 0 .75rem}"
+         "form.sbar input[type=search]{flex:1 1 220px;padding:.5rem .8rem;border:1px solid var(--line);"
+         "border-radius:999px;font-size:.95rem;background:var(--bg);color:var(--ink)}"
+         "form.sbar select{padding:.42rem .5rem;border:1px solid var(--line);border-radius:8px;"
+         "background:var(--bg);color:var(--ink);font-size:.85rem}"
+         "form.sbar button{padding:.48rem .95rem;border:0;border-radius:999px;background:var(--accent);"
+         "color:#fff;font-weight:600;font-size:.88rem;cursor:pointer}"
+         "form.sbar a.clear{font-size:.85rem;color:var(--muted);text-decoration:none;padding:.2rem .4rem}"
+         ".tagbar{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center;margin:0 0 .7rem;font-size:.8rem}"
+         ".tagbar .lbl{color:var(--muted)}"
+         ".tagpill{text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:.1rem .55rem;color:var(--ink);font-size:.78rem}"
+         ".tagpill.on{background:var(--accent);border-color:var(--accent);color:#fff}"
+         "li .tags{display:flex;flex-wrap:wrap;gap:.35rem;width:100%;font-size:.76rem}"
+         "li .taglink{text-decoration:none;color:var(--accent)}"
+         "h1 small{color:var(--muted);font-weight:normal}"
          "</style></head><body><main>"
-         f"<h1>Dirs</h1>{'<p style=color:var(--muted);font-size:.85rem>No listed dirs yet.</p>' if not entries else ''}"
+         f"<h1>Dirs <small>{len(entries)}</small></h1>"
+         f"<p class='sub' style='margin-top:-.35rem;margin-bottom:.7rem'>"
+         f"<a href='{kit.prefix}/browse'>Search all public (files, dirs, bundles &amp; galleries) →</a></p>"
+         f"<form class='sbar' method='get' action='{kit.prefix}/{NS}'>"
+         f"{hidden_tags}"
+         f"<input type='search' name='q' value='{esc(q_raw)}' placeholder='Search public dirs…' autocomplete='off'>"
+         f"<select name='sort' aria-label='Sort by'>{sort_html}</select>"
+         f"<select name='order' aria-label='Order'>{order_html}</select>"
+         f"<button type='submit'>Search</button>{clear_link}"
+         "</form>"
+         f"{active_tags}{empty_msg}"
          f"<ul>{cards}</ul>"
          f"{ahint}"
          f"<a class=back href='{kit.prefix}/'>← throway</a>"

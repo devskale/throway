@@ -1,11 +1,76 @@
 # throway — Releases
 
-**Current version:** `1.76.0`
+**Current version:** `1.77.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.77.0 — 2026-12-16 — Öffentliche Suche wie Google: alle Listen gleichzeitig suchen & filtern (Web + Agent)
+
+- **Anlass:** „Ich will agentisch oder Web die öffentlichen Listen sehen
+  und suchen/filtern können — gleichzeitig, wie Google-Suche.“ Nach 1.76.0
+  hatte `/browse` nur Typ-Chips ohne Suchfeld/Sortierung/Tag-Klicks, `/d`
+  hatte im Browser überhaupt keine Suche, und Dateien, Dirs und Galerien
+  lagen auf getrennten Listen.
+- **Neues Modul `throway/browse.py`:** `GET /browse` aus `store.py`
+  extrahiert und zur **einheitlichen öffentlichen Suche** über **alle**
+  lebenden `listed=1`-Objekte ausgebaut — Einzeldateien, Bundles, Dirs und
+  Pics-Galerien gleichzeitig. Unlisted-Objekte und versteckte
+  Galerie-Bilder bleiben strikt unsichtbar (Privacy-Invariante unverändert,
+  `X-Robots-Tag: noindex, nofollow` unverändert).
+- **Google-artige Suche (`?q=`):** Multi-Term-AND-Suche (`unquote_plus`,
+  Leerzeichen und `+` aus HTML-Formularen), `#tag`-Syntax im Suchfeld,
+  sucht über Name, ID, Tags, Content-Type, Typ, Dateinamen innerhalb
+  öffentlicher Dirs, Bundles und Galerien (`matched_files`) **sowie**
+  begrenzten Volltext in öffentlichen Textdateien (≤ 256 KB, inkl.
+  Google-artigem `snippet`). Bei aktiver Suche Default-Sortierung
+  `sort=relevance` (exakter Name > Präfix > Name > Tag > innere Datei >
+  ID/Typ > Volltext, Tie-Break `created` desc); sonst `created` desc.
+  Explizites `sort=relevance|created|name|size|expires&order=asc|desc`
+  immer deterministisch.
+- **Filter & Facetten:** `?type=all|file|dir|bundle|gallery|image|video|
+  audio|text|pdf|other`, wiederholbares `?tag=` (AND). JSON-Antwort
+  bleibt 1.76.0-abwärtskompatibel (`files`, `total`) und ergänzt `items`
+  (vereint + sortiert mit `kind`), `dirs`, `galleries`, `counts` (Facetten
+  vor `type=`-Filter) und `query`.
+- **Web-UI auf `/browse`:** Suchleiste (`/`-Shortcut, Auto-Submit bei
+  Sortier-Wechsel, funktioniert vollständig ohne JS via `GET`-Form),
+  Typ-Chips mit Zählern, aktive & verfügbare `#tags` klickbar,
+  Trefferkarten mit Typ-Badge, escape-first `<mark>`-Highlight, URL-Zeile,
+  Medien-/Galerie-Cover-Thumb, `matched_files`- & Volltext-Snippet und
+  Links zu `/d` und `/pics`.
+- **Homepage (`throway/index.py`, `static/index.css`):** Google-artige
+  Suchleiste direkt auf `/` (sendet `GET /browse?q=…`) plus zwei
+  öffentliche Übersichtskarten **Latest uploads** (neueste `listed=1`-
+  Objekte) und **Most accessed docs** (nach Zugriffen sortiert, strikt
+  nur `listed=1` — private Uploads erscheinen nie).
+- **Zugriffszähler (`views` + `sort=views`):** atomarer Zähler in
+  `.views.meta` (`throway/browse.py`, Lock + `storage.atomic_json`);
+  zählt echte `GET`-Zugriffe auf öffentliche (`listed=1`) Dateien,
+  Bundles, Dirs und Galerien (nie `HEAD`, nie `?thumb=1`, nie private
+  IDs). `GET /browse` liefert `views` je Eintrag und unterstützt
+  `?sort=views` für Web und Agents.
+- **`GET /d` (`throway/dirs.py`):** gemeinsame Quelle `public_entries()`
+  für `/d` und `/browse`; `?q=` mit `unquote_plus` + Multi-Term-AND +
+  innere Dateinamen; neu `?tag=` (AND); Web-Such-/Sortierformular,
+  klickbare Tags und Link zur vereinten Suche `/browse`.
+- **Beweise:** `tests/test_public_search.py` (7): alle 4 öffentlichen
+  Objektarten vereint + strikte Privacy-Invariante (inkl. versteckter
+  Galerie-Bilder und privater Dateiinhalte), Multi-Term-AND + `#tag` +
+  innere Dateinamen + Relevanz-Ranking, Facet-Counts + alle `type=`/`tag=`/
+  `sort=`-Filter (inkl. `sort=views`), Volltext-Suche + XSS-sicheres
+  escape-first `<mark>`-Highlighting + `X-Robots-Tag: noindex, nofollow` +
+  `node --check` auf eingebettetem JS, `/d`-Suche & Tag-Filter, `views`-
+  Zähler (kein Zählen bei `HEAD`/privat, private IDs nie in `.views.meta`)
+  + Homepage-Suche & Latest/Most-accessed-Karten. Browser-Flow (rodney,
+  echtes Chrome): Homepage `/` (Suchleiste + 3 Latest uploads + Most
+  accessed `docs-hub` 3 views / `RELEASES.md` 1 view, 0 private) → Suche
+  ab `/` nach `/browse?q=SafeBrowsingWatchdog` (2 Treffer, `<mark>`-
+  Highlights) → `#sortSel`-Auto-Submit (`sort=views` → `docs-hub` #1).
+  Suite 451 passed; validate-live 54/54; validate-matrix 30/30;
+  validate-gaps 37/37; ruff 0.
 
 ## 1.76.0 — Öffentlich nur auf Wunsch: `listed=1` publisht, default bleibt unauffindbar
 

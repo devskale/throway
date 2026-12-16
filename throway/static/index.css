@@ -8,3 +8,28 @@ html.js .plain{display:none}html:not(.js) #drop,html:not(.js) .controls,html:not
 #result .qr{display:flex;justify-content:center;margin-top:.9rem}#result .qr img,#result .qr canvas{border-radius:10px;background:#fff;padding:8px;width:148px;height:148px}
 
 select,input[type=password],input[type=email],input:not([type]),.createbar input{border:1px solid var(--line)}
+
+.discover{margin:0 0 1.5rem}
+.gsearch{display:flex;align-items:center;gap:.55rem;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:.32rem .36rem .32rem .95rem;box-shadow:0 2px 10px rgba(17,24,39,.07);transition:border-color .15s,box-shadow .15s;margin:0 0 1rem}
+.gsearch:hover,.gsearch:focus-within{border-color:var(--accent);box-shadow:0 4px 18px rgba(37,99,235,.14)}
+.gsearch .gicon{width:19px;height:19px;color:var(--muted);flex:none}
+.gsearch input[type=search]{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--ink);font-size:1rem;padding:.45rem .2rem}
+.gsearch button{border:0;border-radius:999px;background:var(--accent);color:#fff;font-weight:600;font-size:.9rem;padding:.52rem 1.15rem;cursor:pointer;flex:none}
+.gsearch button:hover{filter:brightness(1.08)}
+.pubgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}
+.pubcard{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.75rem .9rem}
+.pubhead{display:flex;justify-content:space-between;align-items:baseline;gap:.5rem;margin-bottom:.45rem;font-size:.88rem}
+.pubhead a{color:var(--accent);text-decoration:none;font-size:.8rem}
+.pubhead a:hover{text-decoration:underline}
+ul.publist{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:.32rem}
+ul.publist li{display:flex;align-items:center;gap:.45rem;font-size:.86rem;min-width:0}
+ul.publist li a{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink);text-decoration:none;font-weight:500}
+ul.publist li a:hover{color:var(--accent);text-decoration:underline}
+ul.publist li .pmeta{color:var(--muted);font-size:.75rem;flex:none;white-space:nowrap}
+ul.publist li.pempty{color:var(--muted);font-size:.8rem}
+.pbadge{font-size:.66rem;text-transform:uppercase;letter-spacing:.03em;padding:.08rem .4rem;border-radius:999px;border:1px solid var(--line);color:var(--muted);font-weight:600;flex:none}
+.pbadge.pb-dir{border-color:#0ea5e9;color:#0284c7}
+.pbadge.pb-bundle{border-color:#8b5cf6;color:#7c3aed}
+.pbadge.pb-gallery{border-color:#ec4899;color:#db2777}
+@media(max-width:640px){.pubgrid{grid-template-columns:1fr}.gsearch button{padding:.48rem .85rem;font-size:.85rem}}
+
