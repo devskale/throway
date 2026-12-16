@@ -179,6 +179,32 @@ def main():
           a["id"] == b2["id"] and b2.get("idempotent_replay") is True,
           (a["id"], b2["id"]))
 
+    # 9) 1.74.0: Video spielt online (inline) + Range/206 auf jedem File-Serve.
+    #    Malformed / mehrere Ranges / fremde Unit / Start jenseits der Datei /
+    #    If-Range veraltet -> der volle 200 (kein 416; RFC 7233: MAY ignore).
+    BR = {"User-Agent": "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15"}
+    clip = (b"VIDE" * 260)[:1000]
+    vid = call("/?name=gap-clip.mp4", clip)["id"]
+    resp, body = call(f"/{vid}", headers=BR, raw=True)
+    cd = resp.headers.get("Content-Disposition", "")
+    check("Video inline (nativer Player, Name bleibt)",
+          resp.status == 200 and cd.startswith("inline; filename=") and body == clip, cd)
+    check("Accept-Ranges: bytes", resp.headers.get("Accept-Ranges") == "bytes")
+    resp, _ = call(f"/{vid}?download=1", headers=BR, raw=True)
+    check("Video ?download=1 -> attachment", "attachment" in resp.headers.get("Content-Disposition", ""))
+    resp, body = call(f"/{vid}", headers={**BR, "Range": "bytes=100-199"}, raw=True)
+    check("Range -> 206 + Content-Range",
+          resp.status == 206 and body == clip[100:200]
+          and resp.headers.get("Content-Range") == "bytes 100-199/1000",
+          (resp.status, resp.headers.get("Content-Range")))
+    resp, body = call(f"/{vid}", headers={**BR, "Range": "bytes=-50"}, raw=True)
+    check("Suffix-Range -> letzte 50 Bytes", resp.status == 206 and body == clip[-50:], resp.status)
+    for bad in ("bytes=100-50", "bytes=0-1,5-6", "items=0-1", "bytes=1000-"):
+        resp, body = call(f"/{vid}", headers={**BR, "Range": bad}, raw=True)
+        check(f"Range {bad!r} ignoriert -> voller 200", resp.status == 200 and body == clip, resp.status)
+    resp, _ = call(f"/{vid}", headers={**BR, "Range": "bytes=100-199", "If-Range": '"stale"'}, raw=True)
+    check("If-Range veraltet -> voller 200", resp.status == 200, resp.status)
+
     proc.terminate()
     fails = [x for x in results if not x]
     print(f"\n{len(results) - len(fails)}/{len(results)} PASS")

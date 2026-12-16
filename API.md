@@ -19,7 +19,7 @@ are deleted. No auth required.
 | Dir history | last 50 edits per dir |
 | Max file size | 5 MB |
 | Pool size | 100 MB (oldest files evicted first) |
-| Video pool | 2 GB ring buffer for `video/*` single files — round robin: the oldest upload is evicted first when full, retained videos never; bundle parts and dir files stay in the throwaway pool (see [Videos](#videos--ring-buffer-since-1730)) |
+| Video pool | 2 GB ring buffer for `video/*` single files — round robin: the oldest upload is evicted first when full, retained videos never; bundle parts and dir files stay in the throwaway pool; links play inline in the browser (Range/206, since 1.74.0) (see [Videos](#videos--ring-buffer-since-1730)) |
 | Rate limit | 100 req/min per IP |
 | Retention | token-gated (server-side `THROWAWAY_RETAIN_TOKEN`): token uploads **never expire**, exempt from pool eviction; public read, token-gated write (see [Retention](#retention-indefinite-objects-token-gated-since-1440)) |
 | pics gallery | own 20 GB pool (full → 507 reject, never evicts), fixed 90-day lifetime, 30 MB max/image; ≤ 2048 px stored byte-identical (JPEG metadata stripped losslessly), larger downscaled to 2048 px WebP q90 (≤ 1 MB) |
@@ -165,7 +165,9 @@ Small clips are ordinary single files — same upload, same `ttl=`,
 ```bash
 curl -X POST --data-binary @clip.mp4 "$BASE/?name=clip.mp4"
 # -> 200 {"content_type":"video/mp4","editable":false,...}
-curl -A curl "$BASE/<id>"            # Content-Disposition: attachment
+curl "$BASE/<id>"                    # video/mp4, inline — a browser opens its native player
+curl -H "Range: bytes=0-1023" "$BASE/<id>"   # 206 Partial Content + Content-Range
+curl -O -J "$BASE/<id>?download=1"   # the opt-in download (attachment, original name)
 curl -X DELETE "$BASE/<id>"          # frees the slot at once
 ```
 
@@ -178,9 +180,19 @@ curl -X DELETE "$BASE/<id>"          # frees the slot at once
   `?url=` import). Bundle parts and dir files stay in the throwaway pool.
 - **Per-file cap** stays 5 MB (`413 too_large`); a clip larger than the
   whole ring is rejected before it is stored (`413`, `code: too_large`).
+- **Plays inline (since 1.74.0):** the URL answers `video/mp4` with
+  `Content-Disposition: inline` — a browser opens its native player (play,
+  pause, seek, fullscreen, picture-in-picture); messengers that preview
+  mp4 links play it too. `?download=1` is the download on demand. No
+  transcoding, no thumbnails — the bytes exactly as uploaded.
+- **Range/206 on every file serve (since 1.74.0)** — single files, bundle
+  files, dir files, one path: one `bytes=` range → `206` + `Content-Range` +
+  `Accept-Ranges: bytes` (browsers need it to seek, Safari to play at all).
+  `If-Range` with a stale ETag, a malformed or multi-range header, another
+  unit or a start beyond the file → the full `200` (there is no `416`); an
+  `If-None-Match` hit still wins with `304`.
 - **Lifetimes unchanged** (4 h default, `ttl=` per account rules) — the
-  ring bounds bytes, not time. No inline playback, no `Range` streaming,
-  no transcoding.
+  ring bounds bytes, not time.
 - Isolation works both ways: video bytes never count against the
   throwaway pool, and a throwaway eviction never touches a clip.
 

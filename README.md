@@ -144,12 +144,13 @@ curl -X DELETE "https://skale.dev/throway/<id>"
 | Rate limit | **100 req/min** per IP |
 | **Retention** | token-gated: uploads with the retain token **never expire** & are never evicted; public read, token-gated write; **show-dirs** (`&show=1`): permanent dirs everyone with the URL can edit ([details](API.md#retention-indefinite-objects-token-gated-since-1440)) |
 | **pics galleries** | shared pool **20 GB** (full = uploads rejected with 507, never evicted), images fixed **90 days** (gallery slides on upload), max **30 MB** per image, recompressed to ≤ 2048 px WebP (GIFs pass through, HEIC supported) |
-| **videos** | own **2 GB** ring buffer — round robin: the **oldest upload is evicted first** when full, retained clips never; single files with a `video/*` type, max 5 MB per clip, 4 h lifetime as usual ([details](API.md#videos--ring-buffer-since-1730)) |
+| **videos** | own **2 GB** ring buffer — round robin: the **oldest upload is evicted first** when full, retained clips never; single files with a `video/*` type, max 5 MB per clip, 4 h lifetime as usual; links **play inline** in the browser, `?download=1` downloads ([details](API.md#videos--ring-buffer-since-1730)) |
 
 ## 🖼️ Behavior
 
-- **Images and text-like types** (text, html, json, pdf, svg) render inline in
-  the browser (a viewer). Everything else downloads. Append `?download=1` to
+- **Images, text-like types (text, html, json, pdf, svg) and videos** render
+  inline in the browser — videos in the native player, with seeking
+  (Range/206, 1.74.0). Everything else downloads. Append `?download=1` to
   force a download of any file.
 - **Bundles** (2+ files) are served under one URL: browsers get `index.html`
   rendered inline (a real throwaway website), agents get a zip, and each file
@@ -157,8 +158,10 @@ curl -X DELETE "https://skale.dev/throway/<id>"
   4-hour expiry and is evicted as one unit.
 - **Videos** (1.73.0) are single files in their **own ring buffer** (2 GB):
   when it is full the **oldest upload is evicted first** — round robin, reads
-  don't refresh; bundle parts and dir files stay in the regular pool. Clips
-  download as attachments (no inline playback yet).
+  don't refresh; bundle parts and dir files stay in the regular pool.
+  **Play online, download on demand** (1.74.0): the link opens in the
+  browser's native player and seeks (Range/206 on every file serve);
+  `?download=1` or the player's download menu saves the clip.
 - **Preview cards (1.54.0)**: shared links show og/twitter preview cards on
   X, Slack, Discord & Co. — HTML pages keep their own card if they have one,
   otherwise crawlers get title/description from the page plus the throway

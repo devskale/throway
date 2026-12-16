@@ -99,7 +99,7 @@ def test_video_is_an_ordinary_file_with_a_delete_path(srv):
     st, hd, raw = srv.get(f"/{fid}")
     assert st == 200 and len(raw) == 1000
     assert hd["Content-Type"] == "video/mp4"
-    assert hd["Content-Disposition"].startswith("attachment")
+    assert hd["Content-Disposition"].startswith('inline; filename="clip.mp4"')   # 1.74.0: spielt online
     assert srv.delete(f"/{fid}")[0] == 200
     assert _status(srv, fid) == 404
 

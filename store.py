@@ -6,7 +6,8 @@
   at /<id>/<filename>; index.html renders inline for browsers (a mini
   throwaway website), whole bundle is a zip for agents
 - URL valid for TTL_HOURS (default 4) — files expire & auto-delete
-- Images + text-like types render inline in browser; others download
+- Images, text-like types and videos render inline in browser (videos in
+  the native player, Range/206 since 1.74.0); others download
   ?download=1 forces a download for any file
 - Rolling THROW_POOL_SIZE pool (oldest evicted first)
 - video/* single files have their own ring buffer (throway/video.py,
@@ -107,6 +108,39 @@ def _etag_match(client, etag):
     return False
 
 
+def _parse_range(header, size):
+    """1.74.0: die EINE bytes-Range eines Range-Headers gegen eine Ressource
+    von `size` Bytes -> (start, end) inklusive; None, wenn der Header keine
+    brauchbare Einzelrange traegt (andere Unit, malformed, mehrere Ranges,
+    Start jenseits der Ressource, Suffixlaenge 0). Der Caller liefert dann
+    den vollen 200 — RFC 7233 erlaubt das Ignorieren von Range, und der
+    volle Body ist fuer jeden seltsamen Client die sicherste Antwort."""
+    if size <= 0 or not header or not header.lower().startswith("bytes="):
+        return None
+    specs = header[6:].split(",")
+    if len(specs) != 1:
+        return None
+    first, _, last = specs[0].strip().partition("-")
+    first, last = first.strip(), last.strip()
+    if first:
+        if not first.isdigit():
+            return None
+        start = int(first)
+        if start >= size:
+            return None
+        if last:
+            if not last.isdigit() or int(last) < start:
+                return None
+            return start, min(int(last), size - 1)
+        return start, size - 1
+    if last and last.isdigit():
+        n = int(last)
+        if n == 0:
+            return None
+        return max(0, size - n), size - 1
+    return None
+
+
 def _default_hint(code):
     """1.59.0 (affordances): fail-loud — jede Fehlerart nennt ihren
     naechsten Schritt. Seiten-spezifische hints gewinnen; das hier sind
@@ -147,12 +181,13 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.73.0"
+VERSION = "1.74.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
 INLINE_TYPES = (
     "image/",
+    "video/",       # 1.74.0: nativer Player im Browser (Play/Seek braucht Range -> _serve_file)
     "text/",
     "application/pdf",
     "application/json",
@@ -839,7 +874,9 @@ STORE A URL AS A DOCUMENT (link doc):
         "body": """DOWNLOAD / VIEW a file:
    GET {PUBLIC_BASE}/<id>
    Images and text-like types (text, html, json, pdf, svg) render inline
-   in a browser; other files download. .md / .markdown files render as a
+   in a browser; videos open in the browser's native player (since 1.74.0 —
+   Range/206 is honoured, so seeking works); other files download.
+   .md / .markdown files render as a
    self-contained HTML page for browsers; agents and ?raw=1 get the raw
    markdown (see /help/markdown).
    For a bundle, GET {PUBLIC_BASE}/<id> serves index.html inline (browser)
@@ -1825,40 +1862,59 @@ class Handler(BaseHTTPRequestHandler):
                 and "raw=1" not in _q
                 and og.is_crawler(self.headers.get("User-Agent", ""))):
             return self._serve_html_card(fp, orig, fid)
+        # 1.74.0: Range -> 206. Ein Video im Browser seekt (und Safari
+        # spielt ueberhaupt) nur mit Byte-Ranges. Gilt fuer jeden File-Serve
+        # (Single, Bundle-Datei, Dir-Datei — ein Pfad). If-Range mit
+        # veraltetem ETag, malformed, mehrere Ranges, Start jenseits der
+        # Ressource: der volle 200 (siehe _parse_range).
+        rng = None
+        raw_range = (self.headers.get("Range") or "").strip()
+        if raw_range:
+            if_range = (self.headers.get("If-Range") or "").strip()
+            if not if_range or _etag_match(if_range, etag):
+                rng = _parse_range(raw_range, size)
+        status = 206 if rng else 200
+        length = size if rng is None else rng[1] - rng[0] + 1
         if force_dl or not is_inline:
-            self.send_response(200)
+            self.send_response(status)
             self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(size))
+            self.send_header("Content-Length", str(length))
             fname = _safe_name(orig) or fid
             self.send_header("Content-Disposition",
                              f'attachment; filename="{fname}"')
             self.send_header("Referrer-Policy", "no-referrer")
-            self.send_header("ETag", etag)
-            for k, v in (hint or {}).items():
-                self.send_header(k, v)
-            if cache:
-                self.send_header("Cache-Control", cache)
-            self.end_headers()
         else:
             ct = ctype
             if ctype.startswith("text/") and "charset" not in ctype:
                 ct = ctype + "; charset=utf-8"
-            self.send_response(200)
+            self.send_response(status)
             self.send_header("Content-Type", ct)
-            self.send_header("Content-Length", str(size))
-            self.send_header("Content-Disposition", "inline")
+            self.send_header("Content-Length", str(length))
+            if ctype.startswith("video/"):
+                # 1.74.0: im nativen Player oeffnen, Name fuer "sichern" behalten
+                fname = _safe_name(orig) or fid
+                self.send_header("Content-Disposition", f'inline; filename="{fname}"')
+            else:
+                self.send_header("Content-Disposition", "inline")
             for k, v in guard.security_headers(ctype, scope=self._file_scope()).items():
                 self.send_header(k, v)
-            self.send_header("ETag", etag)
-            for k, v in (hint or {}).items():
-                self.send_header(k, v)
-            if cache:
-                self.send_header("Cache-Control", cache)
-            self.end_headers()
+        self.send_header("ETag", etag)
+        for k, v in (hint or {}).items():
+            self.send_header(k, v)
+        if cache:
+            self.send_header("Cache-Control", cache)
+        self.send_header("Accept-Ranges", "bytes")
+        if rng:
+            self.send_header("Content-Range", f"bytes {rng[0]}-{rng[1]}/{size}")
+        self.end_headers()
         with open(fp, "rb") as f:
             if self.command != "HEAD":
-                while c := f.read(65536):
+                if rng:
+                    f.seek(rng[0])
+                remaining = length
+                while remaining > 0 and (c := f.read(min(65536, remaining))):
                     self.wfile.write(c)
+                    remaining -= len(c)
 
     def _serve_html_card(self, fp, orig, fid):
         """Crawler variant of an inline text/html serve (1.54.0): the file's
@@ -3351,15 +3407,15 @@ function copyDesc() {{
                     "note": "creates a bundle (ids: &slug=1): one URL, files served at /<id>/<filename>, index.html inline for browsers; bundles are immutable snapshots (editable:false)",
                     "response": {"id": "str", "url": "str", "bundle": True, "editable": False, "writable": False, "persistence": {"type": "bundle", "expires_at": "str", "extendable_by": "none", "max_age": None}, "files": [{"name": "str", "url": "str", "size": "int", "content_type": "str"}], "expires_at": "str"},
                 },
-                "download": {"method": "GET", "url": PUBLIC_BASE + "/<id>", "note": "images and text-like types render inline; bundle root serves index.html inline (browser) or zip (agent); append ?download=1 to force download; append ?thumb=1 for a small cached WebP preview (raster images only)"},
+                "download": {"method": "GET", "url": PUBLIC_BASE + "/<id>", "note": "images and text-like types render inline; videos play inline in the browser's native player (Range/206 honoured, seeking works — since 1.74.0); bundle root serves index.html inline (browser) or zip (agent); append ?download=1 to force download; append ?thumb=1 for a small cached WebP preview (raster images only)"},
                 "import_url": {"method": "POST", "url": PUBLIC_BASE + "/?url=<url>[&name=<name>][&link=1][&tag=<t>]", "note": "MAX {MAX_FILE_MB}MB. Two modes: (1) default — fetch the remote http(s) document SERVER-SIDE and store it as a normal file (name from Content-Disposition/URL path, overridable via &name=); (2) &link=1 — store the URL itself as a tiny redirect HTML document (browsers get redirected, agents can PUT/PATCH it). Private/loopback hosts are blocked. Optional &tag=<t> (repeatable, up to 5) attaches tags.", "response": "same JSON as upload"},
                 "browse_files": {"method": "GET", "url": PUBLIC_BASE + "/browse?tag=<t>[&q=<substr>][&sort=created|name|size|expires][&order=asc|desc]", "note": "JSON listing of live single files for agents (HTML page for browsers). Filter by one or more &tag= values (AND), by name/tag substring &q=; sort with &sort= (default created) and &order= (default desc). Each entry: id, url, name, content_type, size, tags, created_at, expires_at."},
                 "tag_file": {"method": "POST", "url": PUBLIC_BASE + "/<id>?tag=<t>[&tag=<t2>][&untag=<t3>]", "note": "update tags on an existing single file without touching its content or expiry. Tags: lowercase [a-z0-9-], 1-24 chars, max 5 per file."},
-                "download_bundle_file": {"method": "GET", "url": PUBLIC_BASE + "/<id>/<filename>", "note": "serve a single file from a bundle; append &thumb=1 for a small cached WebP preview (raster images only; falls back to the original bytes)"},
+                "download_bundle_file": {"method": "GET", "url": PUBLIC_BASE + "/<id>/<filename>", "note": "serve a single file from a bundle (Range/206 supported); append &thumb=1 for a small cached WebP preview (raster images only; falls back to the original bytes)"},
                 "create_dir": {"method": "POST", "url": PUBLIC_BASE + "/?dir=1[&name=<name>][&listed=1][&tag=<tag>][&ttl=<h|d>][&write=1|<token>][&slug=1]", "note": "create a dir — unnamed (ids: &slug=1) or named (create-or-get, 5-32 chars [a-z0-9-]); flags (listed, tag, ttl, write, show) apply on first creation only; multipart parts become the initial files; ttl default {DIR_DEFAULT_D}d (anonymous capped at 7d, registered up to {TTL_MAX_D} days, see /help/account). &write=1 returns write_token once (writes need X-Throway-Write); &show=1 (retain token) = public show-dir. Add later: POST /d/<key>[?create=1]; edits carry ETags (If-Match). Details: /help/dirs", "response": {"id": "str", "url": "str", "dir": True, "editable": False, "writable": "bool (permission: true = open dir, writes without token; false = write/retain token needed — NEVER read-only)", "persistence": {"type": "dir", "expires_at": "str", "extendable_by": "activity", "max_age": "int"}, "files": [{"name": "str", "url": "str", "size": "int", "content_type": "str", "editable": "bool"}], "expires_at": "str", "max_age": "int", "name": "str?", "listed": "bool?", "open?": "bool (show-dir)", "tags": ["str"]}},
                 "add_to_dir": {"method": "POST", "url": PUBLIC_BASE + "/d/<key>", "body": "multipart/form-data file parts, or a raw body (filename from ?name=, default: the dir name)", "note": "add files to a dir; slides expires_at forward by ttl; 401 without the X-Throway-Write token when the dir is write-protected; 404 + hint when the dir does not exist — ?create=1 creates a missing named dir and adds the parts in one call; raw-body content type comes from the request or is guessed from the filename (1.58.1)"},
                 "get_dir": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>", "note": "JSON listing for agents, HTML page for browsers"},
-                "get_dir_file": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>/<file>", "note": "fetch one file from a dir; append &thumb=1 for a small cached WebP preview (raster images only; falls back to the original bytes)"},
+                "get_dir_file": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>/<file>", "note": "fetch one file from a dir (Range/206 supported); append &thumb=1 for a small cached WebP preview (raster images only; falls back to the original bytes)"},
                 "dir_zip": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>?zip=1", "note": "download the whole dir as a zip"},
                 "get_dir_history": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>/history", "note": "edit history: list of {ts,file,action,bytes} entries, newest first, capped at HISTORY_LIMIT"},
                 "edit_dir_file": {"method": "PUT", "url": PUBLIC_BASE + "/d/<key>/<file>", "body": "new text (text files only)", "note": "replace a file in a dir; a MISSING file is created (201 + Location, type from Content-Type or name); ETag/If-Match; unknown flags -> 400"},

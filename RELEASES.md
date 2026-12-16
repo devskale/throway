@@ -1,11 +1,60 @@
 # throway — Releases
 
-**Current version:** `1.73.0`
+**Current version:** `1.74.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.74.0 — 2026-12-16 — Video spielt online: inline im nativen Player + Range/206
+
+- **Anlass:** User-Test mit einem echten Clip (`rechnungen-sortieren-v6-
+  loop.mp4`, 0,5 MB, 1080p) direkt nach 1.73.0: „its download / no
+  preview … i wanna typically play it online, and only download when i
+  want it“. Ursache: `INLINE_TYPES` kannte kein `video/` (also
+  `attachment`) und `_serve_file` kannte kein `Range` — kein Seeken, und
+  Safari spielt ohne 206 gar nicht an.
+- **Inline statt Download:** `video/` in `INLINE_TYPES`. Der Browser öffnet
+  die URL in seinem **nativen Player** (Play/Pause/Seek/Fullscreen/PiP) —
+  dasselbe Prinzip wie bei Bildern und PDF (native Dokument-Ansicht, keine
+  eigene Wrapper-Seite, kein eigenes JS). `Content-Disposition: inline;
+  filename=…` behält den Namen fürs Sichern; `?download=1` bleibt der
+  Download auf Wunsch (wie der Download-Menüpunkt des Players). Direkte
+  mp4-Bytes halten auch Messengers (iMessage, Telegram, Discord) zum
+  Inline-Abspielen fähig.
+- **Range/206 auf jedem File-Serve** (Single, Bundle-Datei, Dir-Datei — ein
+  Pfad): `_parse_range` (rein, eigengetestet) liest die EINE `bytes=`-Range →
+  `206` + `Content-Range` + `Accept-Ranges: bytes`; `If-Range` mit
+  veraltetem ETag, malformed, mehrere Ranges, fremde Unit, Start jenseits
+  der Datei, Suffix 0 → der volle `200` (RFC 7233: ein Server MAY ignore
+  Range — bewusst kein `416`, der 10-Code-Vertrag bleibt unangetastet).
+  `If-None-Match` → `304` gewinnt; `HEAD` liefert die Header ohne Body.
+- **Beweis der Verhaltensidentität** für alles Nicht-Video: Byte-Diff gegen
+  HEAD (1.73.0) über 72 Antworten — png/txt/json/pdf/svg/octet-stream/
+  anonymes HTML, Bundle-Datei/-Root, Dir-Datei/-Listing, Agent- und
+  Browser-UA, plain/`?download=1`/`?raw=1`/HEAD, normalisiert um `Date` und
+  zufällige Ids: **65 identisch, die 7 Abweichungen sind ausschließlich
+  das Video und dort nur `attachment → inline`** (Body-Hash und Länge
+  identisch); einzige Addition sonst die Zeile `Accept-Ranges: bytes`
+  (68/72 — die vier ohne sind Zip-/Listing-Pfade ohne `_serve_file`).
+- **Browser-Proof (rodney, echtes Chrome, lokaler Server, echter Clip):**
+  Media-Document `video/mp4`, `<video controls>`, 1920×1080, Duration
+  14,5 s, `readyState 4`, Seek auf 10 s landet (10,04), `play()` ok, der
+  Media-Request geht als `206` heraus.
+- **Vertrag + Doku:** HELP `videos` (Playback-/Download-Bullets) und `view`,
+  `/api`-Notes (`download`, `download_bundle_file`, `get_dir_file`),
+  gen:limits-Zeile + Videos-Abschnitt in API.md, README, AGENTS.md.
+- **Bewusst nicht dabei:** eine eigene Player-Seite mit Titel/QR/Download-
+  Button (eigene HTML/JS-Fläche — Folgerelease, wenn der native Player nicht
+  reicht), Audio (eine Zeile in `INLINE_TYPES`, analog), Transcoding und
+  Poster-Thumbnails; das 5-MB-Limit bleibt (siehe 1.73.0).
+- **Tests:** `tests/test_video_play.py` (21): Range-Tabelle mit 12 Fällen als
+  Daten, inline/attachment je UA, If-Range frisch/veraltet, If-None-Match
+  vor Range, HEAD, Bundle- und Dir-Datei, andere Typen unverändert,
+  Leerdatei; `tests/test_video_ring.py` auf `inline` nachgezogen;
+  `validate-gaps` +10 Range-Fälle (28/28). Suite 407 passed; validate-live
+  54/54; validate-matrix 29/29; validate-gaps 28/28; ruff 0.
 
 ## 1.73.0 — 2026-12-16 — Video-Ring: eigener GB-Puffer für Videos, Round-Robin-Eviction
 

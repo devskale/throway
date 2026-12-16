@@ -184,9 +184,16 @@ Byte-Budget** (Default 2 GB, `/api` → `video_pool_bytes`) statt des
 - **Retained** Videos werden nie evicted (Retention-Invariante).
 - **Scope:** Einzeldateien mit `video/*`-Typ (Raw, Multipart, `?url=`).
   Bundle-Parts und Dir-Dateien bleiben im Wegwerf-Pool.
-- Pro Datei weiter 5 MB; größer als der ganze Ring → `413` vor dem Speichern.
-- Lifetimes unverändert (4 h / 14 d). Download ist ein Attachment: kein
-  Inline-Playback, kein Range-Streaming, kein Transcoding.
+- Pro Datei weiter 5 MB; Lifetimes unverändert (4 h / 14 d); größer als der
+  ganze Ring → `413` vor dem Speichern.
+- **Spielt online (seit 1.74.0):** die URL ist `video/mp4` + `inline` — der
+  Browser öffnet seinen nativen Player (Play/Seek/Fullscreen);
+  `?download=1` ist der Download auf Wunsch. Kein Transcoding, keine
+  Thumbnails.
+- **Range/206** auf jedem File-Serve (Single, Bundle-Datei, Dir-Datei — ein
+  Pfad): eine `bytes=`-Range → `206` + `Content-Range` + `Accept-Ranges`.
+  Malformed, mehrere Ranges, fremde Unit, Start jenseits der Datei,
+  `If-Range` veraltet → voller `200` (kein `416`); `If-None-Match` → `304`.
 
 Details: **`GET /help/videos`**.
 

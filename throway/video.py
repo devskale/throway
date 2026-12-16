@@ -159,7 +159,7 @@ def human(n):
 HELP_TOPICS = {
     "videos": {
         "title": "Videos — ring buffer (round robin)",
-        "summary": "video/* single files have their own GB budget; when it is full the oldest upload is evicted first",
+        "summary": "video/* single files play in the browser (Range/206) and have their own GB budget — round robin: the oldest upload is evicted first when full",
         "body": """VIDEOS — RING BUFFER (since 1.73.0)
 
 A small video clip is an ordinary single file: upload, download, ttl=,
@@ -185,8 +185,14 @@ RULES
   with a free account (/help/account). The ring bounds bytes, not time.
 - A clip larger than the whole ring is rejected (413) before it is stored
   — never stored and evicted in the same breath.
-- Downloads are attachments (Content-Disposition: attachment): no inline
-  playback, no streaming (Range), no transcoding. ?download=1 as usual.
+- PLAYBACK (since 1.74.0): a browser opens the URL in its native video
+  player (play, pause, seek, fullscreen) — like an image or a PDF, with no
+  wrapper page. Byte ranges are honoured (Range -> 206 + Content-Range,
+  Accept-Ranges: bytes), so seeking works and Safari plays at all. The
+  same link plays inline in messengers that preview mp4 links.
+- Download only when you want it: ?download=1 (or the player's own
+  download menu) — Content-Disposition: attachment, the original name.
+  No transcoding, no thumbnails: the bytes exactly as uploaded.
 - /api carries the budget as "video_pool_bytes".
 - Deleting a clip (DELETE /<id>) frees its slot at once.""",
     },
