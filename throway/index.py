@@ -9,8 +9,12 @@ stats contract (all keys required):
     files_now, bytes_now     current single files in the throwaway pool
     pool_size                THROW_POOL_SIZE (bytes) — pool meter denominator
     video_files_now, video_bytes_now, video_pool_size
-                             the video ring (1.73.0) — its own meter line;
-                             optional: missing/0 = no line (tests)
+    audio_files_now, audio_bytes_now, audio_pool_size
+                             the media rings (1.73.0 video, 1.75.0 audio) —
+                             one meter line per ring; optional: a ring
+                             without budget renders no line (tests)
+    max_audio_mb             AUDIO_MAX_FILE in MB (1.75.0) — data-max-audio-mb
+                             for the JS + the limits line; optional
     since_files, since_bytes session counters (since server start)
     version, ttl_hours       live config values (badge + ttl defaults)
     prefix                   route prefix (PUBLIC_BASE-relative links)
@@ -50,17 +54,21 @@ def _fmt_size(n):
     return f"{n / (1024 * 1024 * 1024):.1f} GB"
 
 
-def _video_ring_line(stats):
-    """1.73.0: the video ring's own line under the pool meter — videos never
-    count against the throwaway pool. Empty when the stats carry no ring."""
-    vpool = stats.get("video_pool_size") or 0
-    if not vpool:
-        return ""
-    vbytes = stats.get("video_bytes_now") or 0
-    vfiles = stats.get("video_files_now") or 0
-    n = "video" if vfiles == 1 else "videos"
-    return (f"<div class='sub' title='video ring: {_fmt_size(vbytes)} of {_fmt_size(vpool)} — "
-            f"oldest upload evicted first'>{vfiles} {n} · ring {_fmt_size(vbytes)} / {_fmt_size(vpool)}</div>")
+def _media_ring_lines(stats):
+    """1.73.0/1.75.0: one line per media ring (video, audio) under the pool
+    meter — media never counts against the throwaway pool. A ring without
+    a budget in the stats renders no line (tests, older callers)."""
+    out = []
+    for key, singular, plural in (("video", "video", "videos"), ("audio", "audio", "audio")):
+        pool = stats.get(key + "_pool_size") or 0
+        if not pool:
+            continue
+        n = stats.get(key + "_files_now") or 0
+        b = stats.get(key + "_bytes_now") or 0
+        out.append(f"<div class='sub' title='{key} ring: {_fmt_size(b)} of {_fmt_size(pool)} — "
+                   f"oldest upload evicted first'>{n} {singular if n == 1 else plural} · ring "
+                   f"{_fmt_size(b)} / {_fmt_size(pool)}</div>")
+    return "".join(out)
 
 
 def page(stats):
@@ -74,6 +82,7 @@ def page(stats):
     ttl_hours = stats["ttl_hours"]
     prefix = stats["prefix"]
     pct = 100.0 * bytes_now / pool_size
+    audio_note = f" &#183; audio up to {stats['max_audio_mb']} MB" if stats.get("max_audio_mb") else ""
     h = ("<!doctype html><html lang=en><head><meta charset=utf-8>"
          f"{_META_MOBILE}"
          "<title>throway — share files, gone in 4 hours | skale.dev</title>"
@@ -91,7 +100,7 @@ def page(stats):
          "<meta name=twitter:card content=summary_large_image>"
          f"<link rel=stylesheet href='{DROPZONE_CSS}'>"
          f"<link rel=stylesheet href='{prefix}/assets/{_INDEX_CSS_URL}?v={version}'>"
-         f"</head><body><main data-max-mb={stats['max_mb']}>"
+         f"</head><body><main data-max-mb={stats['max_mb']} data-max-audio-mb={stats.get('max_audio_mb') or 0}>"
          f"<header><div class='brand'><h1>throway<span class='dot'>.</span></h1></div>"
          "<div class='hauth'>"
          "<div id='hauthAnon' class='hrow'>"
@@ -164,7 +173,7 @@ def page(stats):
          "<input id='shareSel' placeholder='optional, e.g. my-note' maxlength=32>"
          "<span class='hint'>a memorable link instead of a random one, e.g. my-note</span>"
          "</div>"
-         f"<div class='limits'>5 MB per file &#183; lives 4 h &#183; <a href='{prefix}/help/account'>free account</a>: up to 14 days</div>"
+         f"<div class='limits'>{stats['max_mb']} MB per file{audio_note} &#183; lives 4 h &#183; <a href='{prefix}/help/account'>free account</a>: up to 14 days</div>"
          "</div>"
          "<div class='panel' id='panel-text' role='tabpanel' aria-labelledby='tab-text' hidden>"
          "<textarea id='createText' placeholder='Paste or type text to share…' rows=8></textarea>"
@@ -219,7 +228,7 @@ def page(stats):
          f"<div class='stat'><b>{files_now}</b><span>{'file' if files_now == 1 else 'files'}</span>"
          f"<div class='sub'>{_fmt_size(bytes_now)}</div>"
          f"<div class='meter' title='pool: {_fmt_size(bytes_now)} of {_fmt_size(pool_size)}'><i style='width:{min(100, pct) if pct >= 2 else (2 if bytes_now > 0 else 0):.0f}%'></i></div>"
-         f"{_video_ring_line(stats)}"
+         f"{_media_ring_lines(stats)}"
          f"<div class='when'>now</div></div>"
          f"<div class='stat'><b>{since_files}</b><span>{'file' if since_files == 1 else 'files'}</span>"
          f"<div class='sub'>{_fmt_size(since_bytes)}</div>"

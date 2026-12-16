@@ -197,6 +197,28 @@ Byte-Budget** (Default 2 GB, `/api` → `video_pool_bytes`) statt des
 
 Details: **`GET /help/videos`**.
 
+## Audio — Hörbücher (seit 1.75.0)
+
+Ein Hörbuch-Kapitel ist eine `audio/*`-Einzeldatei wie ein Video-Clip —
+mit dem Unterschied, der für Vorlesebücher zählt:
+
+- **Eigene Datei-Kappe: 64 MB** (≈ 1 Stunde bei 128 kbps); alles andere
+  bleibt 5 MB. Bundle-Parts und Dir-Dateien bleiben bei 5 MB → Kapitel
+  **einzeln** hochladen (2+ Dateien in einem Upload = Bundle, 413 mit Hint).
+- **Eigener Ring** (Default 2 GB, `/api` → `audio_pool_bytes`), Round robin
+  wie Videos; die beiden Ringe evicten sich gegenseitig nie.
+- Formate: mp3, m4a/**m4b** (`audio/mp4`), aac, ogg/opus, flac, wav. Der
+  Browser-Label `application/octet-stream` wird für Medien aus dem
+  Dateinamen korrigiert.
+- Spielt online im nativen Audioplayer (Range/206 — Seeken in einer
+  Stunde ist sofort), `?download=1` lädt herunter.
+- **429 `rate_limited`** beim Upload = „Big-Upload-Slots belegt“ (Körper
+  über 5 MB liegen ganz im RAM, 2 gleichzeitig) — wiederholen, nie „zu
+  groß“. Multipart-Körper über der größten Kappe werden vor dem Lesen
+  abgewiesen (413, genau einmal).
+
+Details: **`GET /help/audio`**.
+
 ## Error codes
 
 Siehe **`GET /help/errors`** (Code-Tabelle + Retry-Strategie, seit

@@ -144,10 +144,16 @@ Non-negotiable; each guards a real hole found this session:
   path, including keep-original ones (lossless JPEG segment surgery).
 - **Pools**: persistent pools (pics) reject at capacity with 507; LRU
   eviction is exclusive to the throwaway pool; FIFO/round-robin eviction
-  is exclusive to the video ring (1.73.0, `throway/video.py`). `total_size()`
-  accounting, `_units()`, `evict()` must never see pics entries, and
-  `_units()`/`evict()` never see video singles (`evict` subtracts
-  `video.total_bytes`).
+  is exclusive to the media rings — one per kind, video and audio
+  (`throway/media.py`, 1.73.0/1.75.0). `total_size()` accounting,
+  `_units()`, `evict()` must never see pics entries, and
+  `_units()`/`evict()` never see media singles (`evict` subtracts
+  `media.total_bytes`).
+- **Bodies über der ordinary Kappe brauchen einen Slot** (1.75.0): der
+  Server liest Request-Körper ganz in den RAM. Alles, was die Kappe
+  anhebt (Audio 64 MB), hebt auch den RAM-Bedarf an — der Big-Upload-Slot
+  (`media.acquire_big()`, frei in `handle_one_request`-finally) begrenzt
+  die Gleichzeitigkeit; Multipart-Körper werden VOR dem Lesen gegated.
 - Admin URLs carry their secret as a path segment; write tokens as
   header or documented query. Assume query strings reach logs.
 
@@ -182,6 +188,16 @@ Non-negotiable; each guards a real hole found this session:
   `scripts/release-check.sh` prüft die `_*_CSS`-String-Inhalte in
   `pics.py` auf `{`/`}`-Balance (Kommentare + Strings ignoriert). Läuft bei
   jedem Release; der manuelle Balance-Check ist damit überflüssig.
+
+- **Helfer, die antworten, liefern `None`** (Retro 1.75.0): `_err()`
+  gibt `True` zurück (das `_send()`-Ergebnis). `return self._err(…)` in
+  `_read_body()` ließ den Caller „Payload vorhanden“ lesen und ein
+  zweites Mal antworten (413 + Phantom-400 „no file part“) — und ein
+  zeilenbasierter Statuszeilen-Zähler übersah es, weil die zweite
+  Statuszeile direkt nach der JSON-`}` steht. Wer `None` als „bereits
+  geantwortet“ nutzt, muss `None` liefern; jeder Fall mit ungelesenem
+  Body gehört in `validate-matrix` (Ein-Response-Invariante, Zählung per
+  `buf.count(b"HTTP/1.1 ")`).
 
 ## Beweis-Pflicht je Änderungsklasse (Retro 1.53.1)
 

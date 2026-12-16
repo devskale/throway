@@ -6,6 +6,11 @@
   /* Works under any mount point: '' at root, '/throway' behind the proxy. */
   var PREFIX = location.pathname.replace(/\/+$/, '');
   var MAX_MB = +(document.querySelector('main') && document.querySelector('main').dataset.maxMb) || 5;
+  /* 1.75.0: audiobooks (audio/*) may exceed the ordinary cap — the server's
+     audio cap comes from the page (data-max-audio-mb); every other file keeps MAX_MB. */
+  var MAX_AUDIO_MB = +(document.querySelector('main') && document.querySelector('main').dataset.maxAudioMb) || MAX_MB;
+  var AUDIO_NAME = /\.(mp3|m4a|m4b|aac|ogg|oga|opus|flac|wav)$/i;
+  function isAudioFile(file) { return /^audio\//i.test(file.type || '') || AUDIO_NAME.test(file.name || ''); }
 
   function $(id) { return document.getElementById(id); }
   var statusEl = $('status'), resultEl = $('result'), upBtn = $('up'), dirMode = $('dirMode'),
@@ -117,6 +122,12 @@
       html += row('Name', esc(d.name)) + row('Size', d.size + ' B') +
               row('Type', esc(d.content_type)) +
               row('Expires', fmtWhen(d.expires_at));
+      /* 1.75.0: Hoerbuch/Clip direkt anhoeren — der naechste Klick ist Play */
+      if (/^audio\//.test(d.content_type)) {
+        html += '<audio controls preload=none src="' + esc(d.url) + '" style="width:100%;margin:.4rem 0"></audio>';
+      } else if (/^video\//.test(d.content_type)) {
+        html += '<video controls preload=none src="' + esc(d.url) + '" style="width:100%;max-height:320px;margin:.4rem 0"></video>';
+      }
     }
     /* 1.60.0: der naechste Schritt ist ein Klick weit weg — open · edit (Text) · delete */
     var acts = '<a class=btn href="' + esc(d.url) + '" target=_blank>open</a>';
@@ -164,7 +175,15 @@
     uploadMultiple: true,      /* one POST for the whole queue -> file | bundle | dir */
     parallelUploads: 100,
     paramName: 'f',
-    maxFilesize: MAX_MB,
+    maxFilesize: MAX_AUDIO_MB,   /* 1.75.0: the largest cap; accept() keeps non-audio at MAX_MB */
+    accept: function (file, done) {
+      if (file.size > MAX_MB * 1024 * 1024 && !isAudioFile(file)) {
+        return done(this.options.dictFileTooBig
+          .replace('{{filesize}}', Math.round(file.size / 1024 / 1024))
+          .replace('{{maxFilesize}}', MAX_MB));
+      }
+      done();
+    },
     createImageThumbnails: false,
     clickable: true,
     previewTemplate: [

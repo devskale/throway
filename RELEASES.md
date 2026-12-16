@@ -1,11 +1,72 @@
 # throway — Releases
 
-**Current version:** `1.74.1`
+**Current version:** `1.75.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.75.0 — 2026-12-16 — Audio: Hörbücher spielen online (64 MB pro Datei, eigener Ring)
+
+- **Anlass:** „audio auch bitte, für Vorlesebücher“. Das Abspielen war seit
+  1.74.0 generisch (inline + Range/206) — der Knackpunkt ist die Größe:
+  5 MB sind bei 64 kbps knapp 10 Minuten, ein Vorlesebuch-Kapitel ist
+  15–60 Minuten (10–60 MB). Dazu: `.m4b` (DIE Hörbuch-Endung) war auf dem
+  Server-Python 3.14 kein Typ (→ octet-stream → Download, kein Ring-Mitglied).
+- **`throway/video.py` → `throway/media.py`**, Kinds `video` | `audio`, je Kind
+  ein eigener Ring (`THROWAWAY_VIDEO_POOL_BYTES`, `THROWAWAY_AUDIO_POOL_BYTES`,
+  Default je 2 GiB) mit Round robin wie 1.73.0 — Hörbücher evicten nie
+  Videos und umgekehrt (`/api` → `audio_pool_bytes`).
+- **Eigene Datei-Kappe für Audio: 64 MB** (`THROWAWAY_AUDIO_MAX_FILE_BYTES`,
+  `/api` → `audio_max_file_bytes`); alles andere bleibt 5 MB. Bodies werden
+  ganz in den RAM gelesen (Server ~1,2 GB frei) — deshalb braucht jeder
+  Körper über 5 MB einen **Big-Upload-Slot** (Default 2, nicht-blockierend;
+  belegt → `429 rate_limited` + `Retry-After`, frei im
+  `handle_one_request`-finally). Multipart-Körper werden **vor** dem Lesen
+  gegated (zuvor wurde jeder Körper unbegrenzt gelesen).
+- **Typen:** `.m4b` + die ogg-Familie per `mimetypes.add_type` registriert; ein
+  Browser-Label `application/octet-stream` wird für Medien aus dem
+  Dateinamen korrigiert (nur für Medien — alles andere byte-identisch).
+- **ETag-Cache** (`_etag_of`, Schlüssel `mtime_ns` + Größe): sha256 über
+  64 MiB kostete auf lubu (Celeron J1900) **621 ms pro GET/HEAD/Range-
+  Request** — jedes Seeken in einem Hörbuch wäre einer gewesen.
+- **Homepage:** Dropzone nimmt Audio bis 64 MB an (`accept`, sonst 5 MB),
+  Limit-Zeile aus Live-Werten, `<audio>`/`<video>`-Player direkt im
+  Ergebnis, Ring-Zeile je Kind unter dem Pool-Meter.
+- **nginx:** `client_max_body_size` 6m → 68m für `/throway/` + `/store/`
+  (Server-Kappe 65 MiB bleibt darunter: der Server antwortet mit JSON-413,
+  nicht nginx mit HTML).
+- **Fund auf dem Weg (behoben):** `_err()` liefert `True` (das
+  `_send()`-Ergebnis) — `return self._err(413)` im neuen Multipart-Gate ließ
+  den Caller „Payload vorhanden“ lesen und **ein zweites Mal antworten**
+  (413 + Phantom-400 „no file part“). Ein zeilenbasierter Statuszeilen-
+  Zähler übersah es (die zweite Zeile folgt direkt nach der JSON-`}`);
+  Test + validate-matrix-Fall zählen `buf.count(b"HTTP/1.1 ")`; Regel in
+  CODING_RULES („Helfer, die antworten, liefern `None`").
+- **Beweise:** Byte-Diff gegen 1.74.1 über 90 Antworten: 75 identisch, die
+  15 Abweichungen ausschließlich Audio (mp3 attachment → inline, m4b
+  octet-stream → `audio/mp4`), außerhalb von Audio keine. Browser-Proof
+  (rodney, echtes Chrome, **echt gesprochenes Hörbuch** — macOS `say`,
+  12 min, 5,76 MB mp3 + 6,3 MB m4b): Dropzone-Validierung (mp3 10 MB ✓,
+  flac 63 MB ✓, m4b 30 MB ohne Browser-Typ ✓, mp3 70 MB ✗, mp4 10 MB ✗),
+  Upload durch die UI → `<audio>` im Ergebnis, Link öffnet den nativen
+  Player, Duration 720 s, Seek auf Minute 10 in 52 ms, `play()` ok, Media-
+  Request `206` (518 KB Range statt ganzer Datei); `.m4b` → `audio/mp4`.
+- **Bewusst nicht dabei:** mehrere Kapitel in einem Upload (2+ Dateien =
+  Bundle, Parts bleiben 5 MB — 413 mit Hint „einzeln hochladen“),
+  „Buch = Ordner“ als eigenes Konzept, Lebenszeiten (4 h / 14 d mit Konto /
+  Retain-Token wie bisher), Video-Kappe (bleibt 5 MB).
+- **Tests:** `tests/test_audio.py` (21): Kappe je Typ als Tabelle (9 Fälle),
+  `.m4b` raw + multipart, Ring round robin unabhängig vom Video-Ring (beide
+  Richtungen), Retained, > Ring → 413, Big-Body-Slot 429 → 200, Multipart-
+  Gate genau eine Antwort, Bundle-Part mit Hint, `/api`/HELP/Homepage,
+  ETag-Cache; validate-matrix +1 (30/30), validate-gaps +4 (32/32);
+  `validate-live` antwortet fail-loud (`!`-Zeile mit Exception statt
+  stillem `None`). Suite 429 passed; validate-live 54/54 (Spawner; ein
+  Pane-Lauf am 16.12. 14:58 brach ohne Server-Log ab — 0/4 reproduzierbar,
+  3× direkt nach der Suite grün — als Einzelereignis notiert);
+  validate-matrix 30/30; validate-gaps 32/32; ruff 0.
 
 ## 1.74.1 — 2026-12-16 — Client-Abbruch mid-Stream ist kein Server-Fehler
 

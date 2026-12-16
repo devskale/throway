@@ -17,9 +17,10 @@ are deleted. No auth required.
 | Single-file lifetime | default 4h; `ttl=` override clamped to [4h, 14d] (max 14 days) |
 | Dir lifetime | fixed, default 7 days (**max 14 days**: `ttl=` clamp [4h, 14d]) |
 | Dir history | last 50 edits per dir |
-| Max file size | 5 MB |
+| Max file size | 5 MB — audio files (audiobooks) up to 64 MB |
 | Pool size | 100 MB (oldest files evicted first) |
 | Video pool | 2 GB ring buffer for `video/*` single files — round robin: the oldest upload is evicted first when full, retained videos never; bundle parts and dir files stay in the throwaway pool; links play inline in the browser (Range/206, since 1.74.0) (see [Videos](#videos--ring-buffer-since-1730)) |
+| Audio pool | own 2 GB ring buffer for `audio/*` single files (mp3, m4a/m4b, ogg, flac, wav …) — 64 MB per file, same round robin; links play inline in the native audio player (since 1.75.0; see [Audio](#audio--audiobooks-since-1750)) |
 | Rate limit | 100 req/min per IP |
 | Retention | token-gated (server-side `THROWAWAY_RETAIN_TOKEN`): token uploads **never expire**, exempt from pool eviction; public read, token-gated write (see [Retention](#retention-indefinite-objects-token-gated-since-1440)) |
 | pics gallery | own 20 GB pool (full → 507 reject, never evicts), fixed 90-day lifetime, 30 MB max/image; ≤ 2048 px stored byte-identical (JPEG metadata stripped losslessly), larger downscaled to 2048 px WebP q90 (≤ 1 MB) |
@@ -196,7 +197,52 @@ curl -X DELETE "$BASE/<id>"          # frees the slot at once
 - Isolation works both ways: video bytes never count against the
   throwaway pool, and a throwaway eviction never touches a clip.
 
+- Since 1.75.0 audio has a ring of its own (`audio_pool_bytes`) — the two
+  rings never evict each other; see [Audio](#audio--audiobooks-since-1750).
+  Module for both: `throway/media.py` (kinds `video` | `audio`).
+
 Help topic: `videos` — `GET $BASE/help/videos`.
+
+## Audio — audiobooks (since 1.75.0)
+
+Audiobook chapters are single `audio/*` files that work exactly like video
+clips — with **one difference that matters for Vorlesebücher**: audio files
+may be up to **64 MB** (`/api` → `audio_max_file_bytes`; about an hour at
+128 kbps) while everything else keeps 5 MB, and audio has its **own ring**
+(`audio_pool_bytes`, default 2 GB) — videos never evict it and it never
+evicts videos.
+
+```bash
+curl -X POST --data-binary @kapitel1.mp3 "$BASE/?name=kapitel1.mp3"
+# -> 200 {"content_type":"audio/mpeg", ...}
+curl -X POST --data-binary @buch.m4b "$BASE/?name=buch.m4b"
+# -> 200 {"content_type":"audio/mp4"}          .m4b is known here
+curl "$BASE/<id>"                               # audio/*, inline — the native audio player
+curl -H "Range: bytes=0-1023" "$BASE/<id>"      # 206 — seeking in an hour-long file is instant
+curl -O -J "$BASE/<id>?download=1"              # the opt-in download
+```
+
+- **Formats:** whatever the browser plays — mp3, m4a/m4b (both
+  `audio/mp4`), aac, ogg/oga/opus (`audio/ogg`), flac, wav. The type comes
+  from `?name=` or the multipart part; a browser label of
+  `application/octet-stream` is corrected from the file name for media
+  (and only for media).
+- **Plays inline:** the native audio player (play, pause, seek, speed,
+  AirPlay/Chromecast); Range/206 on every request. The homepage dropzone
+  accepts audio up to 64 MB and shows a player right after the upload.
+- **One file per upload:** 2+ files in one upload become a **bundle**, and
+  bundle parts keep the 5 MB cap (413 with a hint). Upload chapters one at
+  a time — each gets its own link. Dir files keep the 5 MB cap too.
+- **Round robin** like videos: over budget the oldest upload goes first;
+  retained audio is never evicted. Lifetimes unchanged (4 h / 14 d with an
+  account / indefinite with the retain token).
+- **`429 rate_limited` + `Retry-After`** on an upload means "large-upload
+  slots busy" (bodies above 5 MB are read whole into memory on the server;
+  two fit at a time) — retry unchanged; it never means "too large".
+- Multipart bodies above the largest cap plus envelope are rejected before
+  they are read (`413`) — exactly once.
+
+Help topic: `audio` — `GET $BASE/help/audio`.
 
 ## Retention — indefinite objects (token-gated, since 1.44.0)
 
@@ -649,7 +695,7 @@ curl -A "curl" "https://skale.dev/throway/help"
 curl -A "curl" "https://skale.dev/throway/help/markdown"
 ```
 Topics: `overview`, `files`, `bundles`, `dirs`, `markdown`, `view`,
-`edit`, `delete`, `limits`, `account`, `contract`, `retention`, `errors`, `rendering`, `safebrowsing`, `videos`.
+`edit`, `delete`, `limits`, `account`, `contract`, `retention`, `errors`, `rendering`, `safebrowsing`, `videos`, `audio`.
 `errors` (P3, since 1.47.0): every error `code` + retry strategy — only
 429/507 mean "later again", everything else means the request is wrong. Browsers get an HTML index / page;
 unknown topics return `404`. Pull only the topics you need.

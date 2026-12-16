@@ -139,12 +139,13 @@ curl -X DELETE "https://skale.dev/throway/<id>"
 | Editing contract | `PUT /d/<key>/<new>` **creates** a missing file (201) · `PATCH ?mode=prepend` · rename via `?rename=` / `?name=` · `GET /<id>/history` for single files · `POST /render` (markdown → HTML, nothing stored) (since 1.64.0) |
 | Concurrency | every file GET/HEAD carries an **`ETag`**; `If-Match` on PUT/PATCH → `412` instead of a silent overwrite; `If-None-Match` → `304` (since 1.62.0) |
 | Account API | `POST /api/auth/login` returns a `token` — send as `X-Throway-Session` or `Authorization: Bearer` to unlock `ttl=` up to 14 days without cookies; `/api?ns=pics` filters the contract by namespace (since 1.62.0) |
-| Max file size | **5 MB** |
+| Max file size | **5 MB** — audio files (audiobooks) up to **64 MB** |
 | Pool size | **100 MB** (oldest evicted first) |
 | Rate limit | **100 req/min** per IP |
 | **Retention** | token-gated: uploads with the retain token **never expire** & are never evicted; public read, token-gated write; **show-dirs** (`&show=1`): permanent dirs everyone with the URL can edit ([details](API.md#retention-indefinite-objects-token-gated-since-1440)) |
 | **pics galleries** | shared pool **20 GB** (full = uploads rejected with 507, never evicted), images fixed **90 days** (gallery slides on upload), max **30 MB** per image, recompressed to ≤ 2048 px WebP (GIFs pass through, HEIC supported) |
 | **videos** | own **2 GB** ring buffer — round robin: the **oldest upload is evicted first** when full, retained clips never; single files with a `video/*` type, max 5 MB per clip, 4 h lifetime as usual; links **play inline** in the browser, `?download=1` downloads ([details](API.md#videos--ring-buffer-since-1730)) |
+| **audio** | own **2 GB** ring buffer (same round robin, never evicts videos and vice versa), single files with a `audio/*` type — mp3, m4a/m4b, ogg, flac, wav — up to **64 MB** per file; links **play inline** in the native audio player ([details](API.md#audio--audiobooks-since-1750)) |
 
 ## 🖼️ Behavior
 
@@ -162,6 +163,11 @@ curl -X DELETE "https://skale.dev/throway/<id>"
   **Play online, download on demand** (1.74.0): the link opens in the
   browser's native player and seeks (Range/206 on every file serve);
   `?download=1` or the player's download menu saves the clip.
+- **Audio** (1.75.0) — audiobook chapters are single `audio/*` files up to
+  **64 MB** in their **own ring buffer** (2 GB), played in the browser's
+  native audio player; the homepage accepts them in the dropzone and shows
+  a player right after the upload. Upload chapters one at a time (2+ files
+  in one upload become a bundle, and bundle parts keep 5 MB).
 - **Preview cards (1.54.0)**: shared links show og/twitter preview cards on
   X, Slack, Discord & Co. — HTML pages keep their own card if they have one,
   otherwise crawlers get title/description from the page plus the throway

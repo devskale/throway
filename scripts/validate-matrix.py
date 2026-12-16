@@ -167,6 +167,16 @@ def main():
              *raw(PORT, b"POST /?name=c.txt HTTP/1.1\r\nHost: x\r\n"
                         b"Content-Type: text/plain\r\nTransfer-Encoding: chunked\r\n"
                         b"\r\n4\r\nWiki\r\n0\r\n\r\n"))),
+        # 1.75.0: Multipart-Gate (Body ueber der groessten Kappe) antwortet ohne
+        # den Body zu lesen — und genau einmal (Retro 1.75.0: _err() liefert True,
+        # der Caller nahm es als Payload und antwortete ein zweites Mal)
+        ("multipart gate 413: 1 Statuszeile",
+         (lambda d, f: (d.count(b"HTTP/1.1") == 1 and d.startswith(b"HTTP/1.1 413")
+                        and b'"code": "too_large"' in d
+                        and (f.startswith(b"HTTP/1.1 200") or f == b""),
+          f"{d[:80]!r} {f[:40]!r}"))(
+             *raw(PORT, b"POST / HTTP/1.1\r\nHost: x\r\nContent-Type: multipart/form-data; boundary=x\r\n"
+                        b"Content-Length: 99999999\r\n\r\n--x\r\n"))),
     ]
     for name, outcome in matrix:
         ok, det = outcome

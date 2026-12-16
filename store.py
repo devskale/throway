@@ -10,9 +10,11 @@
   the native player, Range/206 since 1.74.0); others download
   ?download=1 forces a download for any file
 - Rolling THROW_POOL_SIZE pool (oldest evicted first)
-- video/* single files have their own ring buffer (throway/video.py,
-  1.73.0): round robin — the oldest upload is evicted first when the
-  VIDEO_POOL budget is exceeded; never a throwaway-pool candidate
+- video/* and audio/* single files have their own ring buffers, one per
+  kind (throway/media.py; 1.73.0 videos, 1.75.0 audio/audiobooks): round
+  robin — the oldest upload is evicted first when a ring's budget is
+  exceeded; never a throwaway-pool candidate. Audio files may be up to
+  AUDIO_MAX_FILE (64 MB) instead of MAX_FILE
 - Max file MAX_FILE, no auth, RATE_LIMIT req/min per IP
 """
 import os
@@ -32,7 +34,7 @@ import html as _html
 from urllib.parse import unquote, quote, urlparse, urljoin
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from throway import authreg, comments, contract, dirs, guard, index, og, pics, retain, safebrowse, slugid, storage as _storage, video
+from throway import authreg, comments, contract, dirs, guard, index, og, pics, retain, safebrowse, slugid, storage as _storage, media
 from throway import mailer as _mailer
 
 
@@ -88,14 +90,36 @@ _ERR_CODES = {400: "bad_request", 401: "write_denied", 403: "forbidden",
               429: "rate_limited", 500: "server_error",
               507: "pool_full"}
 
+_ETAG_CACHE = {}   # path -> (st_mtime_ns, st_size, etag)
+
+
 def _etag_of(fp):
     """1.62.0: starker ETag (sha256 der Bytes, 20 hex) — If-Match auf
-    PUT/PATCH (412 statt stillem Ueberschreiben), If-None-Match -> 304."""
+    PUT/PATCH (412 statt stillem Ueberschreiben), If-None-Match -> 304.
+    1.75.0: cached by (mtime_ns, size). Ein 64-MB-Hoerbuch kostete auf
+    lubu 621 ms sha256 pro GET/HEAD/Range-Request — jedes Seeken einer;
+    Medien sind nach dem Upload unveraenderlich, jeder Rewrite (PUT,
+    PATCH) aendert mtime_ns. Stat VOR dem Lesen: aendert sich die Datei
+    waehrend des Hashens, passt der Cache-Eintrag beim naechsten Mal
+    nicht mehr und wird neu gerechnet."""
+    try:
+        st = os.stat(fp)
+    except OSError:
+        st = None
+    if st is not None:
+        hit = _ETAG_CACHE.get(fp)
+        if hit and hit[0] == st.st_mtime_ns and hit[1] == st.st_size:
+            return hit[2]
     h = hashlib.sha256()
     with open(fp, "rb") as f:
         while chunk := f.read(1 << 16):
             h.update(chunk)
-    return '"' + h.hexdigest()[:20] + '"'
+    etag = '"' + h.hexdigest()[:20] + '"'
+    if st is not None:
+        if len(_ETAG_CACHE) > 1024:
+            _ETAG_CACHE.clear()
+        _ETAG_CACHE[fp] = (st.st_mtime_ns, st.st_size, etag)
+    return etag
 
 
 def _etag_match(client, etag):
@@ -182,13 +206,14 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.74.1"
+VERSION = "1.75.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
 INLINE_TYPES = (
     "image/",
     "video/",       # 1.74.0: nativer Player im Browser (Play/Seek braucht Range -> _serve_file)
+    "audio/",       # 1.75.0: nativer Audioplayer (Hörbücher) — Range/206 wie Video
     "text/",
     "application/pdf",
     "application/json",
@@ -357,8 +382,8 @@ def _units():
             m = _load_meta(p + ".meta")
             if (m or {}).get("retain"):
                 continue    # retained units are never eviction candidates
-            if video.is_video((m or {}).get("ctype")):
-                continue    # video singles sit in their own ring (1.73.0)
+            if media.kind((m or {}).get("ctype")):
+                continue    # media singles sit in their own rings (1.73.0 / 1.75.0)
             yield p, False, os.path.getmtime(p)
         elif os.path.isdir(p):
             if f == pics.NS:
@@ -417,21 +442,22 @@ def _retain_meta_dict(m):
 
 def evict(target):
     """Delete oldest units (by mtime) until total data size <= target.
-    Video singles are never candidates (own ring, throway/video.py 1.73.0),
-    but total_size() counts their bytes — so the loop measures the pool
-    WITHOUT them. Fast path first: under budget with the videos included
-    is under budget without them, and costs no manifest reads."""
+    Media singles are never candidates (own rings per kind,
+    throway/media.py 1.73.0/1.75.0), but total_size() counts their bytes —
+    so the loop measures the pool WITHOUT them. Fast path first: under
+    budget with the media included is under budget without them, and
+    costs no manifest reads."""
     total = total_size()
     if total <= target:
         return
-    total -= video.total_bytes(ROOT)
+    total -= media.total_bytes(ROOT)
     while total > target:
         units = list(_units())
         if not units:
             return
         oldest = min(units, key=lambda u: u[2])
         _remove_unit(oldest[0], oldest[1])
-        total = total_size() - video.total_bytes(ROOT)
+        total = total_size() - media.total_bytes(ROOT)
 
 def _remove(fp):
     try:
@@ -952,6 +978,9 @@ CREATE / PREPEND / RENAME / HISTORY / RENDER (since 1.64.0):
 - Pool size:     {POOL_MB} MB (oldest files evicted first)
 - Video pool:    {VIDEO_POOL_H} ring buffer for video/* single files — round
   robin: the oldest upload is evicted first when full (/help/videos)
+- Audio:         {AUDIO_MAX_FILE_MB} MB per file (audiobooks — everything
+  else {MAX_FILE_MB} MB), own {AUDIO_POOL_H} ring buffer, same round robin
+  (/help/audio)
 - Rate limit:    {RATE_LIMIT} requests/min per IP
 - Dir history:   last {HISTORY_LIMIT} entries kept per dir
 
@@ -987,9 +1016,11 @@ HELP_ORDER.append("errors")
 
 HELP.update(pics.HELP_TOPICS)
 HELP_ORDER.append("pics")
-# 1.73.0: Video-Ring — eigener GB-Puffer, Round-Robin-Eviction (throway/video.py)
-HELP.update(video.HELP_TOPICS)
+# 1.73.0: Video-Ring — eigener GB-Puffer, Round-Robin-Eviction (throway/media.py)
+# 1.75.0: Audio (Hörbücher) — eigener Ring je Kind, 64 MB pro Datei
+HELP.update(media.HELP_TOPICS)
 HELP_ORDER.append("videos")
+HELP_ORDER.append("audio")
 HELP.update(retain.HELP_TOPICS)
 HELP_ORDER.append("retention")
 # 1.66.0: element-gebundene Kommentare pro Dir (Issue comments-modul)
@@ -1377,6 +1408,18 @@ class Handler(BaseHTTPRequestHandler):
     # X-Robots-Tag: noindex, nofollow.
     _INDEXABLE_EXACT = frozenset(("/", "/help", "/api", "/write_for_agents"))
     _INDEXABLE_PREFIXES = ("/help/", "/assets/")
+
+    def handle_one_request(self):
+        """1.75.0: ein Request-Koerper ueber der ordinary Kappe hat einen
+        Big-Upload-Slot (RAM) belegt — er wird frei, sobald der Request
+        abgearbeitet ist und seine Bytes aus dem Frame sind, im
+        Fehlerfall genauso."""
+        try:
+            super().handle_one_request()
+        finally:
+            if getattr(self, "_big_slot", False):
+                self._big_slot = False
+                media.release_big()
 
     def send_response(self, code, message=None):
         self._last_status = code
@@ -1891,8 +1934,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(status)
             self.send_header("Content-Type", ct)
             self.send_header("Content-Length", str(length))
-            if ctype.startswith("video/"):
-                # 1.74.0: im nativen Player oeffnen, Name fuer "sichern" behalten
+            if ctype.startswith(("video/", "audio/")):
+                # 1.74.0/1.75.0: im nativen Player oeffnen, Name fuer "sichern" behalten
                 fname = _safe_name(orig) or fid
                 self.send_header("Content-Disposition", f'inline; filename="{fname}"')
             else:
@@ -2547,8 +2590,17 @@ class Handler(BaseHTTPRequestHandler):
         if length is None:
             return self._err(411, "length required")
         length = int(length)
+        cap = media.cap_for(mimetypes.guess_type(name_hint)[0] if name_hint else None)
+        if length > cap:
+            return self._err(413, f"too large (max {media.human_compact(cap)})")
+        if length > MAX_FILE and not media.acquire_big():     # 1.75.0: Hoerbuch-Koerper sitzen ganz im RAM
+            return self._err(429, "large upload slots busy",
+                             retry_after=media.BIG_RETRY_AFTER,
+                             hint="bodies above the ordinary file size are read whole into memory; "
+                                  "only a few fit at once — retry unchanged after Retry-After "
+                                  f"({PUBLIC_BASE}/help/audio)")
         if length > MAX_FILE:
-            return self._err(413, f"too large (max {MAX_FILE // (1024 * 1024)}MB)")
+            self._big_slot = True
         data = self.rfile.read(length)
         if name_hint:
             ctype = mimetypes.guess_type(name_hint)[0] or "application/octet-stream"
@@ -2706,7 +2758,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._store(_link_doc(raw), base, "text/html", tags, retained=retained, slug=slug,
                               skip_guard=True, generated=True)
         try:
-            data, fname, ctype = _fetch_remote(raw)
+            data, fname, ctype = _fetch_remote(raw, max_bytes=media.max_body_bytes())   # 1.75.0
         except _FetchError as e:
             return self._err(e.code, e.msg)
         return self._store(data, override or fname, ctype, tags, retained=retained, slug=slug)
@@ -2802,21 +2854,52 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(200, h, "text/html")
 
     def _read_body(self):
+        """The whole request body (multipart paths). None when there is no
+        Content-Length — or when the request was already answered: since
+        1.75.0 the body is gated BEFORE it is read (it used to be read
+        whole at any size). Over the largest single-file cap plus
+        envelope -> 413. Above the ordinary cap without a free big-upload
+        slot -> 429 + Retry-After (the body would sit whole in memory).
+        Callers return on None."""
         length = self.headers.get("Content-Length")
         if length is None:
             return None
-        return self.rfile.read(int(length))
+        length = int(length)
+        if length > media.max_body_bytes():
+            # _err() liefert das Ergebnis von _send() (True) — hier MUSS None
+            # herauskommen, sonst liest der Caller "payload vorhanden" und
+            # antwortet ein zweites Mal (Retro 1.75.0: 413 + Phantom-400).
+            self._err(413, "too large: multipart bodies above "
+                           f"{media.human(media.max_body_bytes())} are rejected "
+                           f"(audio files up to {media.human(media.AUDIO_MAX_FILE)}, "
+                           f"everything else {media.human(MAX_FILE)})")
+            return None
+        if length > MAX_FILE and not media.acquire_big():
+            self._err(429, "large upload slots busy",
+                      retry_after=media.BIG_RETRY_AFTER,
+                      hint="bodies above the ordinary file size are read whole into memory; "
+                           "only a few fit at once — retry unchanged after Retry-After "
+                           f"({PUBLIC_BASE}/help/audio)")
+            return None
+        if length > MAX_FILE:
+            self._big_slot = True
+        return self.rfile.read(length)
 
     def _store(self, data, name_hint, ctype, tags=None, ttl_seconds=None, once=False,
                retained=False, slug=False, skip_guard=False, generated=False):
-        if len(data) > MAX_FILE:
-            return self._err(413, f"too large (max {MAX_FILE // (1024 * 1024)}MB)")
-        if video.is_video(ctype) and not video.fits(len(data)):
+        # 1.75.0: ein Browser labelt .m4b gern als application/octet-stream —
+        # der Name eines Medienfiles weiss es besser. Alles andere bleibt.
+        ctype = media.effective_ctype(ctype, name_hint) or "application/octet-stream"
+        _kind = media.kind(ctype)
+        _cap = media.cap_for(ctype)
+        if len(data) > _cap:
+            return self._err(413, f"too large (max {media.human_compact(_cap)})")
+        if _kind and not media.fits(_kind, len(data)):
             # 1.73.0: nie aufnehmen und im selben Atemzug wieder evicten
             return self._err(
-                413, f"too large for the video ring (max {video.human(video.VIDEO_POOL)})",
-                hint="a clip larger than the whole video budget is not stored; "
-                     f"see {PUBLIC_BASE}/help/videos")
+                413, f"too large for the {_kind} ring (max {media.human(media.pool(_kind))})",
+                hint=f"a file larger than the whole {_kind} budget is not stored; "
+                     f"see {PUBLIC_BASE}/help/{'videos' if _kind == 'video' else 'audio'}")
         if not skip_guard:
             reason = guard.check_html_abuse(data, ctype, authenticated=self._is_authenticated())
             if reason:
@@ -2844,8 +2927,8 @@ class Handler(BaseHTTPRequestHandler):
             meta["tags"] = tags
         _atomic_json(fp + ".meta", meta)
         evict(THROW_POOL_SIZE)
-        if video.is_video(meta["ctype"]):
-            video.evict(ROOT)        # 1.73.0: eigener Ring, round robin
+        if _kind:
+            media.evict(ROOT, _kind)     # 1.73.0/1.75.0: eigener Ring je Kind, round robin
         _bump_stats(1, len(data))
         url = f"{PUBLIC_BASE}/{fid}"
         body = json.dumps({
@@ -2879,7 +2962,14 @@ class Handler(BaseHTTPRequestHandler):
             if not safe:
                 continue
             if len(d) > MAX_FILE:
-                return self._err(413, f"too large (max {MAX_FILE // (1024 * 1024)}MB): {safe}")
+                _hint = None
+                if media.is_media(media.effective_ctype(c, safe)):
+                    # 1.75.0: die Audio-Kappe gilt fuer EINZELNE Dateien, nicht fuer Bundle-Parts
+                    _hint = (f"the {MAX_FILE // (1024 * 1024)}MB cap is per bundle part — upload audiobook "
+                             f"chapters one file at a time (single audio files may be up to "
+                             f"{media.human(media.AUDIO_MAX_FILE)}); see {PUBLIC_BASE}/help/audio")
+                return self._err(413, f"too large (max {MAX_FILE // (1024 * 1024)}MB): {safe}",
+                                 hint=_hint)
             total += len(d)
             if total > THROW_POOL_SIZE:
                 return self._err(413, f"bundle too large (pool max {THROW_POOL_SIZE // (1024 * 1024)}MB)")
@@ -3384,7 +3474,9 @@ function copyDesc() {{
             "dir_ttl_seconds": {"min": DIR_MIN_AGE, "default": DIR_DEFAULT_AGE, "max": DIR_MAX_AGE},
             "max_file_bytes": MAX_FILE,
             "pool_bytes": THROW_POOL_SIZE,
-            "video_pool_bytes": video.VIDEO_POOL,
+            "video_pool_bytes": media.VIDEO_POOL,
+            "audio_pool_bytes": media.AUDIO_POOL,
+            "audio_max_file_bytes": media.AUDIO_MAX_FILE,
             "rate_limit_per_min": RATE_LIMIT,
             "retention_token": retain.ENABLED,
             "html_render_auth": guard.render_gate(),
@@ -3489,14 +3581,15 @@ function copyDesc() {{
         sweep()
         files_now = 0
         bytes_now = 0
-        video_files = 0
-        video_bytes = 0
+        media_n = {"video": 0, "audio": 0}
+        media_b = {"video": 0, "audio": 0}
         for f in os.listdir(ROOT):
             if f.endswith(".meta") or not os.path.isfile(os.path.join(ROOT, f)):
                 continue
-            if video.is_video_file(ROOT, f):      # 1.73.0: eigener Ring, eigener Meter
-                video_files += 1
-                video_bytes += os.path.getsize(os.path.join(ROOT, f))
+            _k = media.kind_of_file(ROOT, f)      # 1.73.0/1.75.0: eigener Ring je Kind, eigener Meter
+            if _k:
+                media_n[_k] += 1
+                media_b[_k] += os.path.getsize(os.path.join(ROOT, f))
                 continue
             files_now += 1
             bytes_now += os.path.getsize(os.path.join(ROOT, f))
@@ -3504,9 +3597,13 @@ function copyDesc() {{
             "files_now": files_now,
             "bytes_now": bytes_now,
             "pool_size": THROW_POOL_SIZE,
-            "video_files_now": video_files,
-            "video_bytes_now": video_bytes,
-            "video_pool_size": video.VIDEO_POOL,
+            "video_files_now": media_n["video"],
+            "video_bytes_now": media_b["video"],
+            "video_pool_size": media.VIDEO_POOL,
+            "audio_files_now": media_n["audio"],
+            "audio_bytes_now": media_b["audio"],
+            "audio_pool_size": media.AUDIO_POOL,
+            "max_audio_mb": media.AUDIO_MAX_FILE // (1024 * 1024),
             "since_files": _since_start["files"],
             "since_bytes": _since_start["bytes"],
             "version": VERSION,

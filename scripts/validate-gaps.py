@@ -205,6 +205,42 @@ def main():
     resp, _ = call(f"/{vid}", headers={**BR, "Range": "bytes=100-199", "If-Range": '"stale"'}, raw=True)
     check("If-Range veraltet -> voller 200", resp.status == 200, resp.status)
 
+    # 10) 1.75.0: Audio (Hörbücher) — .m4b ist audio/mp4 und spielt inline; die
+    #     Audio-Kappe (64 MB) liegt ueber der ordinary (5 MB); beide Ringe sehen
+    #     sich nicht (Video bleibt 5 MB).
+    BUCH = b"M4B" * 1000
+    buch = call("/?name=gap-buch.m4b", BUCH)
+    resp, _ = call(f"/{buch['id']}", headers=BR, raw=True)
+    check(".m4b -> audio/mp4, inline mit Name",
+          buch["content_type"] == "audio/mp4"
+          and resp.headers.get("Content-Disposition", "").startswith("inline; filename="),
+          (buch["content_type"], resp.headers.get("Content-Disposition")))
+    resp, body = call(f"/{buch['id']}", headers={**BR, "Range": "bytes=1000-1999"}, raw=True)
+    check("Audio Range -> 206", resp.status == 206 and len(body) == 1000
+          and resp.headers.get("Content-Range") == f"bytes 1000-1999/{len(BUCH)}", resp.headers.get("Content-Range"))
+    big = (b"AUDI" * (6 * 1024 * 1024 // 4 + 1))[:6 * 1024 * 1024]      # 6 MB: over 5 MB, under 64 MB
+    aud = call("/?name=gap-big.mp3", big)
+    check("Audio 6 MB passt (Kappe 64 MB, Slot)", aud["size"] == len(big), aud.get("size"))
+    #    Der 413-Fruehcheck liest den Body nicht -> roh senden (wie test_413_message);
+    #    urllib wuerde beim 6-MB-Body auf eine geschlossene Verbindung einen Broken pipe werfen.
+    import socket
+    sk = socket.create_connection(("127.0.0.1", PORT), timeout=10)
+    sk.sendall(b"POST /?name=gap-big.mp4 HTTP/1.1\r\nHost: t\r\nContent-Length: "
+               + str(len(big)).encode() + b"\r\nConnection: close\r\n\r\n" + b"V" * 1024)
+    sk.settimeout(5)
+    resp = b""
+    try:
+        while True:
+            d = sk.recv(4096)
+            if not d:
+                break
+            resp += d
+    except socket.timeout:
+        pass
+    sk.close()
+    check("Video 6 MB -> 413 (bleibt 5 MB), 1 Statuszeile",
+          resp.startswith(b"HTTP/1.1 413") and resp.count(b"HTTP/1.1") == 1, resp[:80])
+
     proc.terminate()
     fails = [x for x in results if not x]
     print(f"\n{len(results) - len(fails)}/{len(results)} PASS")

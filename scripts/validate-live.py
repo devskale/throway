@@ -132,10 +132,13 @@ def req(method, path, data=None, headers=None):
             return resp.status, {k.lower(): v for k, v in resp.headers.items()}, resp.read()
     except urllib.error.HTTPError as e:
         return e.code, {k.lower(): v for k, v in e.headers.items()}, e.read()
-    except (urllib.error.URLError, BrokenPipeError, ConnectionResetError):
+    except (urllib.error.URLError, BrokenPipeError, ConnectionResetError) as e:
         # Server lehnt frueh ab (z.B. 413), OHNE den Body zu lesen —
         # der Client bricht dann beim Senden ab. Als "kein Status"
         # durchreichen; Aufrufer pruefen dann auf Ablehnung + Abwesenheit.
+        # 1.75.0: fail-loud — WHICH exception is the difference between an
+        # expected early rejection and a server that closed for another reason.
+        print(f"  ! {method} {path[:60]}: {type(e).__name__}: {str(e)[:120]}", flush=True)
         return None, {}, b""
 
 

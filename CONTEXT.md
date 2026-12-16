@@ -55,15 +55,23 @@ Erzeugung, genau einmal gezeigt). Schreibzugriffe brauchen danach
 `X-Throway-Write`-Header oder `?write=`, konstantzeitverglichen.
 
 **Pool** — Das Wegwerf-Budget (Default 100 MB, LRU-evicted). Pics hat
-einen eigenen Pool (reject-at-full, nie evicted), Videos einen eigenen
-**Video-Ring**. Die Pools sehen sich gegenseitig nicht.
+einen eigenen Pool (reject-at-full, nie evicted), Medien haben je Kind
+einen eigenen **Medien-Ring** (Video, Audio). Die Pools sehen sich
+gegenseitig nicht.
 
-**Video-Ring** — Das Byte-Budget für Video-Einzeldateien (`video/*`,
-Default 2 GB) mit Ring-Puffer-Politik (seit 1.73.0): über Budget fliegt
-der älteste Upload zuerst — nach Upload-Reihenfolge, Reads frischen
-nichts auf. Retained Videos bleiben. Querschnitts-Modul ohne Route
-(`throway/video.py`); Bundle-Parts und Dir-Dateien sind keine
-Ring-Mitglieder.
+**Medien-Ring** — Das Byte-Budget für Medien-Einzeldateien, je Kind
+eins (`video/*`, `audio/*`; Default je 2 GB) mit Ring-Puffer-Politik
+(Video seit 1.73.0, Audio seit 1.75.0): über Budget fliegt der älteste
+Upload zuerst — nach Upload-Reihenfolge, Reads frischen nichts auf.
+Retained Medien bleiben. Audio hat zusätzlich eine eigene Datei-Kappe
+(64 MB statt 5 MB) — ein Hörbuch-Kapitel ist 15–60 Minuten lang.
+Querschnitts-Modul ohne Route (`throway/media.py`); Bundle-Parts und
+Dir-Dateien sind keine Ring-Mitglieder.
+
+**Big-Upload-Slot** — Concurrency-Guthaben für Request-Körper über der
+ordinary Kappe (Default 2): Bodies werden ganz in den RAM gelesen, ohne
+Slot antwortet der Server 429 + Retry-After statt Arbeitsspeicher zu
+riskieren (seit 1.75.0, `throway/media.py`).
 
 ## Architektur-Begriffe
 
