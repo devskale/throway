@@ -37,6 +37,21 @@ A trailing slash on the package dir flattens its contents into
   (Code-Default von `THROWAWAY_ROOT`). ssh-Aufräumen am falschen Ort
   läuft *still ins Leere* (rm erfolgreich, Objekt lebt weiter) — erst
   `systemctl cat`/`find` nach dem echten ROOT, dann rm.
+- **Proxy-Kette vor lubu** (Retro 1.75.0, gefunden am 6,3-MB-Hörbuch):
+  `skale.dev` ist **nicht** lubu. Die Kette ist Client → **amd2**
+  (`skale.dev`, ssh `amd2`) → **amd** (`lubo.skale.dev`, ssh `amd`) → lubu
+  (`127.0.0.1:8111`). Jeder Hop hat eine eigene nginx-Config mit eigener
+  `client_max_body_size` in `location /throway/`. Alles, was die
+  Upload-Kappe anhebt, muss die Grenze auf **allen drei** Hops anheben
+  (seit 1.75.0: 68m überall; die Server-Kappe 65 MiB antwortet mit
+  JSON-413, bevor nginx mit HTML ablehnt). Erkennung: eine 413-**HTML**-
+  Seite mit `server: nginx/…` statt JSON kommt von einem Hop — lubu läuft
+  nginx 1.28.3, der Edge 1.28.0; `curl -sI …/api | grep -i server` nennt
+  den äußeren. Backups der Edits vom 16.12.: auf amd2
+  `/etc/nginx/skale.dev.bak-20261216-1750`, auf amd und lubu
+  `/etc/nginx/lubu.skale.dev.bak-20261216-1750`. Ritual je Hop: Backup →
+  Edit mit Eindeutigkeits-Assert → `nginx -t` → `systemctl reload nginx`
+  (Restore bei fehlendem Test).
 - **Retain-Token-Verlust** (Retro hard-validate): das Token steht
   shuttle-frei im Drop-in — `ssh lubu 'sudo cat
   /etc/systemd/system/throway-store.service.d/retain.conf'`. Die /tmp-Kopie

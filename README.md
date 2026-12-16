@@ -213,7 +213,7 @@ See **[`AGENTS.md`](AGENTS.md)** for the complete agent guide.
 |-------|-----|
 | Server | Python stdlib: [`store.py`](store.py) (entry) + [`throway/`](throway/) package — only external dep: Pillow (+ `pillow-heif` for HEIC) |
 | Service | systemd `throway-store.service` (port `8111`, auto-start/restart) |
-| Proxy | nginx `/throway/` location |
+| Proxy | nginx chain: amd2 (`skale.dev`) → amd (`lubo.skale.dev`) → lubu — a `/throway/` location on every hop; body limits must match on all of them (68 MB since 1.75.0) |
 | Storage | `/srv/storage2/throway/` (USB HDD) — `pics/` subdir = gallery pool |
 | Tests | `pytest tests/` (34 behavior tests, subprocess-based) |
 

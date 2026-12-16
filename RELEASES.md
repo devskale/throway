@@ -1,11 +1,33 @@
 # throway — Releases
 
-**Current version:** `1.75.0`
+**Current version:** `1.75.1`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.75.1 — 2026-12-16 — Deploy-Ritual: nginx-Grenzen auf allen Proxy-Hops
+
+- **Anlass:** Der Live-Proof zu 1.75.0 — das 6,3-MB-`.m4b` bekam von
+  `skale.dev` eine nginx-**HTML**-413, obwohl lubu schon auf 68m stand. Der
+  `Server:`-Header nennt nginx/1.28.0, lubu läuft 1.28.3: `skale.dev` ist
+  **nicht** lubu. Die Kette ist Client → **amd2** (`skale.dev`) → **amd**
+  (`lubo.skale.dev`) → lubu, und `location /throway/` begrenzte auf amd2
+  UND amd noch auf 6m — das Deploy-Ritual (CODING_RULES) kannte nur lubu.
+- **Fix (Infrastruktur, kein Code-Verhalten):** `client_max_body_size`
+  6m → 68m in `/etc/nginx/sites-enabled/skale.dev` (amd2) und
+  `/etc/nginx/sites-enabled/lubu.skale.dev` (amd), je mit Backup,
+  Eindeutigkeits-Assert, `nginx -t`, Reload. Danach durch die ganze Kette:
+  `.m4b` 6,3 MB → `audio/mp4`; ein 30-Minuten-Kapitel (28,8 MB) → 200,
+  byte-exakt, `206 bytes 20000000-20000999/28801610`; nginx auf allen
+  drei Hops aktiv ohne neue Fehler; Live-Validator `--base` 52/52.
+- **Doku:** CODING_RULES Deploy-Abschnitt nennt die Proxy-Kette, die
+  Erkennung (HTML-413 + `Server:`-Header = ein Hop, nicht der Store) und
+  die Regel „Kappe auf allen Hops“ inkl. Backup-Pfade; README Deploy-
+  Tabelle. Kein Server-Verhalten ändert sich.
+- **Tests:** unverändert zu 1.75.0 (Suite 429; validate-live 54/54;
+  matrix 30/30; gaps 32/32; live `--base` 52/52); ruff 0.
 
 ## 1.75.0 — 2026-12-16 — Audio: Hörbücher spielen online (64 MB pro Datei, eigener Ring)
 
