@@ -31,7 +31,7 @@ def limits():
     the config this reads (and imports this module first) — calling this
     at store-import time works because config precedes HELP there."""
     import store
-    from throway import comments, dirs, pics
+    from throway import comments, dirs, pics, video
     return {
         "PUBLIC_BASE": store.PUBLIC_BASE,
         "TTL_HOURS": store.TTL_HOURS,
@@ -47,6 +47,9 @@ def limits():
         "PICS_RETRY_AFTER": pics.PICS_RETRY_AFTER,
         "PICS_EDGE": pics.PICS_EDGE,
         "PICS_QUALITY": pics.PICS_QUALITY,
+        # 1.73.0: Video-Ring (throway/video.py) — Budget als Bytes + menschenlesbar
+        "VIDEO_POOL_BYTES": video.VIDEO_POOL,
+        "VIDEO_POOL_H": video.human(video.VIDEO_POOL),
         # 1.66.0: Kommentare (throway.comments)
         "CMT_MAX_TEXT": comments.MAX_TEXT,
         "CMT_MAX_AUTHOR": comments.MAX_AUTHOR,

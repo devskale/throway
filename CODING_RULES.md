@@ -143,8 +143,11 @@ Non-negotiable; each guards a real hole found this session:
 - **Public storage leaks no metadata**: EXIF/GPS stripped on every
   path, including keep-original ones (lossless JPEG segment surgery).
 - **Pools**: persistent pools (pics) reject at capacity with 507; LRU
-  eviction is exclusive to the throwaway pool. `total_size()`,
-  `_units()`, `evict()` must never see pics entries.
+  eviction is exclusive to the throwaway pool; FIFO/round-robin eviction
+  is exclusive to the video ring (1.73.0, `throway/video.py`). `total_size()`
+  accounting, `_units()`, `evict()` must never see pics entries, and
+  `_units()`/`evict()` never see video singles (`evict` subtracts
+  `video.total_bytes`).
 - Admin URLs carry their secret as a path segment; write tokens as
   header or documented query. Assume query strings reach logs.
 

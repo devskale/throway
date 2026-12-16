@@ -19,6 +19,7 @@ are deleted. No auth required.
 | Dir history | last 50 edits per dir |
 | Max file size | 5 MB |
 | Pool size | 100 MB (oldest files evicted first) |
+| Video pool | 2 GB ring buffer for `video/*` single files — round robin: the oldest upload is evicted first when full, retained videos never; bundle parts and dir files stay in the throwaway pool (see [Videos](#videos--ring-buffer-since-1730)) |
 | Rate limit | 100 req/min per IP |
 | Retention | token-gated (server-side `THROWAWAY_RETAIN_TOKEN`): token uploads **never expire**, exempt from pool eviction; public read, token-gated write (see [Retention](#retention-indefinite-objects-token-gated-since-1440)) |
 | pics gallery | own 20 GB pool (full → 507 reject, never evicts), fixed 90-day lifetime, 30 MB max/image; ≤ 2048 px stored byte-identical (JPEG metadata stripped losslessly), larger downscaled to 2048 px WebP q90 (≤ 1 MB) |
@@ -153,6 +154,37 @@ curl -A "Mozilla" -d "id=<id>&action=hide&p=1" "$BASE/pics/g/<gid>/<secret>"
 
 Re-creating an existing named gallery returns it WITHOUT the token
 (`existed:true`) — guessing a name never grants admin.
+
+## Videos — ring buffer (since 1.73.0)
+
+Small clips are ordinary single files — same upload, same `ttl=`,
+`?once=1`, retention and `DELETE` — but they do **not** share the
+100 MB throwaway pool. `video/*` single files have their **own budget**
+(`/api` → `video_pool_bytes`, default 2 GB) with **round robin** eviction:
+
+```bash
+curl -X POST --data-binary @clip.mp4 "$BASE/?name=clip.mp4"
+# -> 200 {"content_type":"video/mp4","editable":false,...}
+curl -A curl "$BASE/<id>"            # Content-Disposition: attachment
+curl -X DELETE "$BASE/<id>"          # frees the slot at once
+```
+
+- **Round robin:** when the video bytes exceed the budget, the **oldest
+  upload** is evicted first — by upload time; reads and downloads never
+  refresh a slot. The ring rotates; popularity protects nothing.
+- **Retained** videos (retain token) are never evicted; a ring over
+  budget only through retained videos stays over.
+- **Scope:** single files with a `video/*` content type (raw, multipart,
+  `?url=` import). Bundle parts and dir files stay in the throwaway pool.
+- **Per-file cap** stays 5 MB (`413 too_large`); a clip larger than the
+  whole ring is rejected before it is stored (`413`, `code: too_large`).
+- **Lifetimes unchanged** (4 h default, `ttl=` per account rules) — the
+  ring bounds bytes, not time. No inline playback, no `Range` streaming,
+  no transcoding.
+- Isolation works both ways: video bytes never count against the
+  throwaway pool, and a throwaway eviction never touches a clip.
+
+Help topic: `videos` — `GET $BASE/help/videos`.
 
 ## Retention — indefinite objects (token-gated, since 1.44.0)
 
@@ -605,7 +637,7 @@ curl -A "curl" "https://skale.dev/throway/help"
 curl -A "curl" "https://skale.dev/throway/help/markdown"
 ```
 Topics: `overview`, `files`, `bundles`, `dirs`, `markdown`, `view`,
-`edit`, `delete`, `limits`, `account`, `contract`, `retention`, `errors`, `rendering`, `safebrowsing`.
+`edit`, `delete`, `limits`, `account`, `contract`, `retention`, `errors`, `rendering`, `safebrowsing`, `videos`.
 `errors` (P3, since 1.47.0): every error `code` + retry strategy — only
 429/507 mean "later again", everything else means the request is wrong. Browsers get an HTML index / page;
 unknown topics return `404`. Pull only the topics you need.

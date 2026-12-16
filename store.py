@@ -9,6 +9,9 @@
 - Images + text-like types render inline in browser; others download
   ?download=1 forces a download for any file
 - Rolling THROW_POOL_SIZE pool (oldest evicted first)
+- video/* single files have their own ring buffer (throway/video.py,
+  1.73.0): round robin — the oldest upload is evicted first when the
+  VIDEO_POOL budget is exceeded; never a throwaway-pool candidate
 - Max file MAX_FILE, no auth, RATE_LIMIT req/min per IP
 """
 import os
@@ -27,7 +30,7 @@ import html as _html
 from urllib.parse import unquote, quote, urlparse, urljoin
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from throway import authreg, comments, contract, dirs, guard, index, og, pics, retain, safebrowse, slugid, storage as _storage
+from throway import authreg, comments, contract, dirs, guard, index, og, pics, retain, safebrowse, slugid, storage as _storage, video
 from throway import mailer as _mailer
 
 
@@ -144,7 +147,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.72.1"
+VERSION = "1.73.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -315,8 +318,11 @@ def _units():
             continue
         p = os.path.join(ROOT, f)
         if os.path.isfile(p):
-            if _meta_retained(p + ".meta"):
+            m = _load_meta(p + ".meta")
+            if (m or {}).get("retain"):
                 continue    # retained units are never eviction candidates
+            if video.is_video((m or {}).get("ctype")):
+                continue    # video singles sit in their own ring (1.73.0)
             yield p, False, os.path.getmtime(p)
         elif os.path.isdir(p):
             if f == pics.NS:
@@ -328,15 +334,22 @@ def _units():
                     continue
                 yield p, True, os.path.getmtime(p)
 
-def _meta_retained(mp):
-    """True when the meta file at mp marks its unit as retained."""
+def _load_meta(mp):
+    """The manifest at mp as a dict; None when missing, unreadable or not
+    an object (a corrupt manifest is no manifest)."""
     if os.path.isfile(mp):
         try:
             with open(mp, "r", encoding="utf-8") as _f:
-                return bool(json.load(_f).get("retain"))
+                m = json.load(_f)
+            return m if isinstance(m, dict) else None
         except Exception:
             pass
-    return False
+    return None
+
+
+def _meta_retained(mp):
+    """True when the meta file at mp marks its unit as retained."""
+    return bool((_load_meta(mp) or {}).get("retain"))
 
 
 def _meta_expired(m, now):
@@ -367,13 +380,22 @@ def _retain_meta_dict(m):
 
 
 def evict(target):
-    """Delete oldest units (by mtime) until total data size <= target."""
-    while total_size() > target:
+    """Delete oldest units (by mtime) until total data size <= target.
+    Video singles are never candidates (own ring, throway/video.py 1.73.0),
+    but total_size() counts their bytes — so the loop measures the pool
+    WITHOUT them. Fast path first: under budget with the videos included
+    is under budget without them, and costs no manifest reads."""
+    total = total_size()
+    if total <= target:
+        return
+    total -= video.total_bytes(ROOT)
+    while total > target:
         units = list(_units())
         if not units:
             return
         oldest = min(units, key=lambda u: u[2])
         _remove_unit(oldest[0], oldest[1])
+        total = total_size() - video.total_bytes(ROOT)
 
 def _remove(fp):
     try:
@@ -890,6 +912,8 @@ CREATE / PREPEND / RENAME / HISTORY / RENDER (since 1.64.0):
   each add/edit/delete slides expires_at forward, capped at 30 days total
 - Max file size: {MAX_FILE_MB} MB
 - Pool size:     {POOL_MB} MB (oldest files evicted first)
+- Video pool:    {VIDEO_POOL_H} ring buffer for video/* single files — round
+  robin: the oldest upload is evicted first when full (/help/videos)
 - Rate limit:    {RATE_LIMIT} requests/min per IP
 - Dir history:   last {HISTORY_LIMIT} entries kept per dir
 
@@ -925,6 +949,9 @@ HELP_ORDER.append("errors")
 
 HELP.update(pics.HELP_TOPICS)
 HELP_ORDER.append("pics")
+# 1.73.0: Video-Ring — eigener GB-Puffer, Round-Robin-Eviction (throway/video.py)
+HELP.update(video.HELP_TOPICS)
+HELP_ORDER.append("videos")
 HELP.update(retain.HELP_TOPICS)
 HELP_ORDER.append("retention")
 # 1.66.0: element-gebundene Kommentare pro Dir (Issue comments-modul)
@@ -2727,6 +2754,12 @@ class Handler(BaseHTTPRequestHandler):
                retained=False, slug=False, skip_guard=False, generated=False):
         if len(data) > MAX_FILE:
             return self._err(413, f"too large (max {MAX_FILE // (1024 * 1024)}MB)")
+        if video.is_video(ctype) and not video.fits(len(data)):
+            # 1.73.0: nie aufnehmen und im selben Atemzug wieder evicten
+            return self._err(
+                413, f"too large for the video ring (max {video.human(video.VIDEO_POOL)})",
+                hint="a clip larger than the whole video budget is not stored; "
+                     f"see {PUBLIC_BASE}/help/videos")
         if not skip_guard:
             reason = guard.check_html_abuse(data, ctype, authenticated=self._is_authenticated())
             if reason:
@@ -2754,6 +2787,8 @@ class Handler(BaseHTTPRequestHandler):
             meta["tags"] = tags
         _atomic_json(fp + ".meta", meta)
         evict(THROW_POOL_SIZE)
+        if video.is_video(meta["ctype"]):
+            video.evict(ROOT)        # 1.73.0: eigener Ring, round robin
         _bump_stats(1, len(data))
         url = f"{PUBLIC_BASE}/{fid}"
         body = json.dumps({
@@ -3292,6 +3327,7 @@ function copyDesc() {{
             "dir_ttl_seconds": {"min": DIR_MIN_AGE, "default": DIR_DEFAULT_AGE, "max": DIR_MAX_AGE},
             "max_file_bytes": MAX_FILE,
             "pool_bytes": THROW_POOL_SIZE,
+            "video_pool_bytes": video.VIDEO_POOL,
             "rate_limit_per_min": RATE_LIMIT,
             "retention_token": retain.ENABLED,
             "html_render_auth": guard.render_gate(),
@@ -3396,8 +3432,14 @@ function copyDesc() {{
         sweep()
         files_now = 0
         bytes_now = 0
+        video_files = 0
+        video_bytes = 0
         for f in os.listdir(ROOT):
             if f.endswith(".meta") or not os.path.isfile(os.path.join(ROOT, f)):
+                continue
+            if video.is_video_file(ROOT, f):      # 1.73.0: eigener Ring, eigener Meter
+                video_files += 1
+                video_bytes += os.path.getsize(os.path.join(ROOT, f))
                 continue
             files_now += 1
             bytes_now += os.path.getsize(os.path.join(ROOT, f))
@@ -3405,6 +3447,9 @@ function copyDesc() {{
             "files_now": files_now,
             "bytes_now": bytes_now,
             "pool_size": THROW_POOL_SIZE,
+            "video_files_now": video_files,
+            "video_bytes_now": video_bytes,
+            "video_pool_size": video.VIDEO_POOL,
             "since_files": _since_start["files"],
             "since_bytes": _since_start["bytes"],
             "version": VERSION,

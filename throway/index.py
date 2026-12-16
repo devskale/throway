@@ -8,6 +8,9 @@ counters, agent description, config) and sends the result.
 stats contract (all keys required):
     files_now, bytes_now     current single files in the throwaway pool
     pool_size                THROW_POOL_SIZE (bytes) — pool meter denominator
+    video_files_now, video_bytes_now, video_pool_size
+                             the video ring (1.73.0) — its own meter line;
+                             optional: missing/0 = no line (tests)
     since_files, since_bytes session counters (since server start)
     version, ttl_hours       live config values (badge + ttl defaults)
     prefix                   route prefix (PUBLIC_BASE-relative links)
@@ -45,6 +48,19 @@ def _fmt_size(n):
     if n < 1024 * 1024 * 1024:
         return f"{n / (1024 * 1024):.1f} MB"
     return f"{n / (1024 * 1024 * 1024):.1f} GB"
+
+
+def _video_ring_line(stats):
+    """1.73.0: the video ring's own line under the pool meter — videos never
+    count against the throwaway pool. Empty when the stats carry no ring."""
+    vpool = stats.get("video_pool_size") or 0
+    if not vpool:
+        return ""
+    vbytes = stats.get("video_bytes_now") or 0
+    vfiles = stats.get("video_files_now") or 0
+    n = "video" if vfiles == 1 else "videos"
+    return (f"<div class='sub' title='video ring: {_fmt_size(vbytes)} of {_fmt_size(vpool)} — "
+            f"oldest upload evicted first'>{vfiles} {n} · ring {_fmt_size(vbytes)} / {_fmt_size(vpool)}</div>")
 
 
 def page(stats):
@@ -203,6 +219,7 @@ def page(stats):
          f"<div class='stat'><b>{files_now}</b><span>{'file' if files_now == 1 else 'files'}</span>"
          f"<div class='sub'>{_fmt_size(bytes_now)}</div>"
          f"<div class='meter' title='pool: {_fmt_size(bytes_now)} of {_fmt_size(pool_size)}'><i style='width:{min(100, pct) if pct >= 2 else (2 if bytes_now > 0 else 0):.0f}%'></i></div>"
+         f"{_video_ring_line(stats)}"
          f"<div class='when'>now</div></div>"
          f"<div class='stat'><b>{since_files}</b><span>{'file' if since_files == 1 else 'files'}</span>"
          f"<div class='sub'>{_fmt_size(since_bytes)}</div>"

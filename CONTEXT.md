@@ -55,8 +55,15 @@ Erzeugung, genau einmal gezeigt). Schreibzugriffe brauchen danach
 `X-Throway-Write`-Header oder `?write=`, konstantzeitverglichen.
 
 **Pool** — Das Wegwerf-Budget (Default 100 MB, LRU-evicted). Pics hat
-einen eigenen Pool (reject-at-full, nie evicted). Die Pools sehen sich
-gegenseitig nicht.
+einen eigenen Pool (reject-at-full, nie evicted), Videos einen eigenen
+**Video-Ring**. Die Pools sehen sich gegenseitig nicht.
+
+**Video-Ring** — Das Byte-Budget für Video-Einzeldateien (`video/*`,
+Default 2 GB) mit Ring-Puffer-Politik (seit 1.73.0): über Budget fliegt
+der älteste Upload zuerst — nach Upload-Reihenfolge, Reads frischen
+nichts auf. Retained Videos bleiben. Querschnitts-Modul ohne Route
+(`throway/video.py`); Bundle-Parts und Dir-Dateien sind keine
+Ring-Mitglieder.
 
 ## Architektur-Begriffe
 

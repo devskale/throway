@@ -1,11 +1,53 @@
 # throway — Releases
 
-**Current version:** `1.72.1`
+**Current version:** `1.73.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.73.0 — 2026-12-16 — Video-Ring: eigener GB-Puffer für Videos, Round-Robin-Eviction
+
+- **Anlass:** „does throway support (small) videos?“ — ja, als opaque
+  Datei, aber `video/*` Einzeldateien liefen durch den 100-MB-Wegwerf-
+  Pool: ein 5-MB-Clip frisst 5 % des Pools und drückt Textdateien heraus.
+  Gewünscht: ein eigener GB-Puffer mit Round Robin.
+- **Neues Querschnitts-Modul `throway/video.py`** (keine Route, wie retain
+  und guard): `video/*` Einzeldateien haben ein eigenes Byte-Budget
+  (`THROWAWAY_VIDEO_POOL_BYTES`, Default 2 GiB; `/api` → `video_pool_bytes`).
+- **Round robin = Ring:** über Budget fliegt der **älteste Upload** zuerst
+  (Manifest `created`, Ties nach Id) — Reads und Downloads frischen
+  nichts auf, Beliebtheit schützt nichts. Der Wegwerf-Pool behält seine
+  mtime-Ordnung.
+- **Retained Videos werden nie evicted** (Retention-Invariante); sie zählen
+  zum Budget — ein Ring, der nur durch retained Videos über Budget ist,
+  bleibt darüber (wie der Wegwerf-Pool heute). Lifetimes unverändert
+  (Sweep/TTL) — der Ring begrenzt Bytes, nicht Zeit.
+- **Gegenpfad live geprüft:** DELETE gibt den Slot sofort frei; ein Clip,
+  der größer ist als der ganze Ring, wird **vor** dem Speichern abgewiesen
+  (413 `too_large`) — nie aufnehmen und im selben Atemzug evicten.
+- **Isolation in beide Richtungen:** `total_size()` zählt Video-Bytes
+  weiter mit, `evict()` zieht `video.total_bytes()` ab (Fast Path ohne
+  Manifest-Reads, wenn der Pool inkl. Videos passt) und `_units()` nimmt
+  Video-Singles nie als Kandidaten. Bundle-Parts und Dir-Dateien bleiben
+  im Wegwerf-Pool (ein Bundle ist eine Einheit, ein Dir ein Namespace).
+- **Bewusst unverändert:** das 5-MB-File-Limit. Uploads liegen komplett im
+  RAM (`rfile.read`), der Server hat ~1,2 GB frei, nginx steht auf
+  `client_max_body_size 6m` — ein höheres Video-Limit ist ein eigener
+  Release (Streaming auf Platte + Proxy-Grenze), kein Beifang.
+- **Homepage:** Videos zählen in die eigene Zeile „video ring X / Y“ unter
+  dem Pool-Meter statt in den 100-MB-Meter (`throway/index.py`).
+- **Vertrag + Doku:** HELP-Topic `videos`, `limits`-Zeile, `/api`,
+  `contract.limits` (`VIDEO_POOL_BYTES`, `VIDEO_POOL_H`), gen:limits-Zeile
+  in API.md, API.md-Abschnitt, README, AGENTS.md (Semantik), CONTEXT.md
+  (Begriff **Video-Ring**), CODING_RULES (Pools-Invariante).
+- **Tests:** `tests/test_video_ring.py` (10): Isolation beide Richtungen,
+  Round Robin (Reads frischen nichts auf), DELETE gibt Slot frei, großer
+  Clip nimmt mehrere kleine, Retained überlebt jede Eviction, > Ring → 413
+  ohne Speichern, Bundle-Video-Part im Wegwerf-Pool, Homepage-Zähler.
+  Suite 386 passed; validate-live 54/54; validate-matrix 29/29;
+  validate-gaps 18/18; ruff 0.
 
 ## 1.72.1 — 2026-12-11 — CI wieder grün: Lint, validate-matrix, validate-gaps
 

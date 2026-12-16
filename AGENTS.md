@@ -173,6 +173,23 @@ pro Bild, eigene Limits (30 MB/Bild). Bilder ≤ 2048px byte-identisch
 Import via `?url=`. Pool voll → 507, nie Eviction. Details:
 **`GET /help/pics`**.
 
+## Videos — ring buffer (seit 1.73.0)
+
+Kleine Videoclips sind normale Einzeldateien — aber mit **eigenem
+Byte-Budget** (Default 2 GB, `/api` → `video_pool_bytes`) statt des
+100-MB-Wegwerf-Pools.
+
+- **Round robin:** ist der Ring voll, fliegt der **älteste Upload** zuerst
+  (nach Upload-Zeit — Reads/Downloads frischen nichts auf).
+- **Retained** Videos werden nie evicted (Retention-Invariante).
+- **Scope:** Einzeldateien mit `video/*`-Typ (Raw, Multipart, `?url=`).
+  Bundle-Parts und Dir-Dateien bleiben im Wegwerf-Pool.
+- Pro Datei weiter 5 MB; größer als der ganze Ring → `413` vor dem Speichern.
+- Lifetimes unverändert (4 h / 14 d). Download ist ein Attachment: kein
+  Inline-Playback, kein Range-Streaming, kein Transcoding.
+
+Details: **`GET /help/videos`**.
+
 ## Error codes
 
 Siehe **`GET /help/errors`** (Code-Tabelle + Retry-Strategie, seit

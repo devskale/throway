@@ -35,6 +35,7 @@ def limits_table(lim):
         f"| Dir history | last {lim['HISTORY_LIMIT']} edits per dir |",
         f"| Max file size | {lim['MAX_FILE_MB']} MB |",
         f"| Pool size | {lim['POOL_MB']} MB (oldest files evicted first) |",
+        f"| Video pool | {lim['VIDEO_POOL_H']} ring buffer for `video/*` single files — round robin: the oldest upload is evicted first when full, retained videos never; bundle parts and dir files stay in the throwaway pool (see [Videos](#videos--ring-buffer-since-1730)) |",
         f"| Rate limit | {lim['RATE_LIMIT']} req/min per IP |",
         "| Retention | token-gated (server-side `THROWAWAY_RETAIN_TOKEN`): token uploads **never expire**, exempt from pool eviction; public read, token-gated write (see [Retention](#retention-indefinite-objects-token-gated-since-1440)) |",
         f"| pics gallery | own {lim['PICS_GB']} GB pool (full → 507 reject, never evicts), fixed {lim['PICS_DAYS']}-day lifetime, {lim['PICS_MAX_FILE_MB']} MB max/image; ≤ {lim['PICS_EDGE']} px stored byte-identical (JPEG metadata stripped losslessly), larger downscaled to {lim['PICS_EDGE']} px WebP q{lim['PICS_QUALITY']} (≤ 1 MB) |",
