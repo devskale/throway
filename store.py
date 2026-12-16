@@ -21,6 +21,7 @@ import json
 import time
 import shutil
 import socket
+import sys
 import zipfile
 import ipaddress
 import mimetypes
@@ -181,7 +182,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.74.0"
+VERSION = "1.74.1"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -3532,6 +3533,18 @@ class StoreServer(ThreadingHTTPServer):
     # ~1 s SYN-Retransmit pro betroffenem Request (sichtbar als ~1,2-s-Stalls
     # im Galerie-Burst). 128 schluckt Bursts, ohne den Accept-Loop zu ändern.
     request_queue_size = 128
+
+    def handle_error(self, request, client_address):
+        """1.74.1: Ein Client, der mitten im Stream aufgibt (Browser-Seek,
+        Tab zu, Download abgebrochen), ist kein Server-Fehler — kein
+        Traceback ins Journal (Retro 1.74.0: drei Sekunden nach dem Deploy
+        fuellte ein Video-Abort 20 Zeilen; Inline-Video macht Abbrueche
+        zur Routine, und das Journal ist das Health-Signal). ConnectionError
+        = genau ConnectionResetError / BrokenPipeError /
+        ConnectionAbortedError. Alles andere bleibt laut."""
+        if isinstance(sys.exc_info()[1], ConnectionError):
+            return
+        super().handle_error(request, client_address)
 
 
 if __name__ == "__main__":

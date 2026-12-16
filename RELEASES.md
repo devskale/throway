@@ -1,11 +1,31 @@
 # throway — Releases
 
-**Current version:** `1.74.0`
+**Current version:** `1.74.1`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.74.1 — 2026-12-16 — Client-Abbruch mid-Stream ist kein Server-Fehler
+
+- **Anlass:** Retro zum 1.74.0-Deploy — drei Sekunden nach dem Restart
+  setzte ein Client (Browser/nginx) einen Video-Transfer mitten im Body
+  zurück; der Handler-Thread druckte einen ~20-zeiligen Traceback
+  (`ConnectionResetError` in `_serve_file`) ins Journal. Dasselbe Journal
+  ist das Health-Signal („0 Fehlerzeilen seit dem Restart“). Vor 1.74.0
+  derselbe Fund 1× in der 1.73.0-Ära, 13 Tage davor 0× — Inline-Video
+  macht Abbrüche zur Routine (Seek, Tab zu, Download abgebrochen).
+- **Fix:** `StoreServer.handle_error` bleibt bei `ConnectionError` (genau
+  `ConnectionResetError`, `BrokenPipeError`, `ConnectionAbortedError`)
+  still; alles andere bleibt laut. Zentral statt pro Stream-Loop — deckt
+  Files, Zip, Pics und HTML-Card mit einem Griff. Kein für Clients
+  sichtbares Verhalten ändert sich, nur das Log.
+- **Beweis (Test zuerst, rot auf 1.74.0):** `tests/test_client_abort.py` —
+  echter Server, RST mitten im Body (SO_LINGER 0, 5-MB-Clip, kleiner
+  Receive-Buffer), Server-Log-Delta als Orakel, danach GET 200.
+- **Tests:** Suite 408 passed; validate-live 54/54; validate-matrix 29/29;
+  validate-gaps 28/28; ruff 0.
 
 ## 1.74.0 — 2026-12-16 — Video spielt online: inline im nativen Player + Range/206
 
