@@ -112,7 +112,10 @@ _HEX = re.compile(r"^[0-9a-f]{4,32}$")
 # Traversal. Gallery keys: dir-style memorable names (create-or-get,
 # 5-32 chars [a-z0-9-], >=1 letter, not reserved — store._valid_name).
 _ID = re.compile(r"^(?:[0-9a-f]{4,32}|[a-z]{3,11}(?:-[a-z]{3,11}){2})$")
-_GID = re.compile(r"^[a-z0-9][a-z0-9-]{3,31}$")
+# 1.75.2: bis 35 Zeichen — vor dem Fix (slugid.MAX_LEN) erzeugte Galerien
+# hatten bis zu 35 Zeichen lang Ids und waren unerreichbar; laenger als 35
+# konnte kein Slug je sein. Neue Ids bleiben <= 32.
+_GID = re.compile(r"^[a-z0-9][a-z0-9-]{3,34}$")
 
 
 def _valid_gid(gid):

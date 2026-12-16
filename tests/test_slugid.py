@@ -243,3 +243,50 @@ def test_legacy_patterns_in_pics_id_gate():
         assert _ID.match(ok), ok
     for bad in ("../../etc/passwd", "totally-unformatted", "Word-river-otter", "a-b"):
         assert not _ID.match(bad), bad
+
+
+# --- 1.75.2: generated ids must satisfy every consumer's regex ----------------
+
+def test_longest_triple_exceeds_the_consumer_limit_and_is_filtered(monkeypatch):
+    """CI-Flake 16.12. (test_url_import_into_gallery -> "gallery not found"):
+    the word lists produce slugs of up to 35 chars, pics._GID accepted 32 —
+    a gallery created with such an id existed and was unreachable. The
+    longest possible triple documents the case; with EVERY candidate too
+    long, new_id falls back to hex — it never returns a long slug."""
+    from throway import slugid
+    longest = max(len(a) + len(s) + len(n) + 2
+                  for a in slugid.ADJECTIVES for s in slugid.SCENES for n in slugid.ANIMALS)
+    assert 32 < longest <= 35                           # the case is real …
+    monkeypatch.setattr(slugid, "ADJECTIVES", ["w" * 11])
+    monkeypatch.setattr(slugid, "SCENES", ["m" * 11])
+    monkeypatch.setattr(slugid, "ANIMALS", ["h" * 11])  # 35 chars, every draw
+    sid = slugid.new_id(slug=True)
+    assert len(sid) <= slugid.MAX_LEN and slugid.LEGACY_HEX_RE.fullmatch(sid)   # … and never served
+
+
+def test_triple_at_the_limit_is_kept(monkeypatch):
+    from throway import slugid
+    words = ["carefully", "harmonious", "woodpecker"]          # 9 + 10 + 10 + 2 = 31
+    triple = "-".join(words)
+    assert len(triple) == 31
+    monkeypatch.setattr(slugid, "ADJECTIVES", [words[0]])
+    monkeypatch.setattr(slugid, "SCENES", [words[1]])
+    monkeypatch.setattr(slugid, "ANIMALS", [words[2]])
+    assert slugid.new_id(slug=True) == triple
+
+
+def test_every_generated_id_passes_every_consumer_regex():
+    from throway import dirs, pics, slugid
+    for _ in range(5000):
+        sid = slugid.new_id(slug=True)
+        assert len(sid) <= slugid.MAX_LEN
+        assert pics._valid_gid(sid) and pics._ID.match(sid)
+        assert dirs.valid_name(sid)[0], sid
+
+
+def test_gallery_regex_repairs_legacy_long_ids():
+    """Galleries created before the fix may carry up to 35 chars — reachable again."""
+    from throway import pics
+    legacy = "-".join(["w" * 11, "m" * 11, "h" * 11])
+    assert len(legacy) == 35 and pics._valid_gid(legacy) is True
+    assert pics._valid_gid(legacy + "x") is False                # 36: never a slug

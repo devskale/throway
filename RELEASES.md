@@ -1,11 +1,39 @@
 # throway — Releases
 
-**Current version:** `1.75.1`
+**Current version:** `1.75.2`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.75.2 — 2026-12-16 — Generierte Ids halten jedes Verbraucher-Regex (CI-Flake aufgeklärt)
+
+- **Anlass:** CI-Run zu 1.75.1 (`ae50b39`, nur VERSION + Doks geändert):
+  `test_pics.py::test_url_import_into_gallery` → „gallery not found“, bei
+  identischem Code wie der grüne 1.75.0-Run. Lokal 0/18 reproduzierbar —
+  also kein Timing, sondern Zufall.
+- **Ursache:** `slugid.new_id()` setzt Slugs aus drei Wortlisten (3–11
+  Zeichen je Wort) zusammen, **ohne Längengrenze** — Triples werden bis zu
+  **35** Zeichen lang. `pics._valid_gid` prüft `_GID` mit **max 32**. 3.477
+  von 54.176.640 Triples (0,0064 %) sind zu lang; empirisch 1 von 20.000
+  Ziehungen. Trifft es bei `create_gallery`, existiert die Galerie auf
+  Platte und ist unerreichbar (404 auf jede Route inkl. Admin) — ein totes
+  Objekt bis zum Auslaufen. Dirs nicht betroffen (generierte Keys sind
+  pfadbasiert), Bild-Ids nie (`_ID` ≤ 11 je Wort). Live geprüft: 21
+  Galerien, längste Id 25 Zeichen — keine toten Objekte.
+- **Fix:** `slugid.MAX_LEN = 32` — `new_id` verwirft zu lange Kandidaten
+  (neu würfeln, nach MAX_TRIES Hex-Fallback wie bisher; Entropie-Verlust
+  0,0064 %). `pics._GID` auf 35 Zeichen erweitert: vor dem Fix erzeugte
+  lange Galerien werden erreichbar (länger als 35 konnte kein Slug je sein).
+- **Tests** (`tests/test_slugid.py`, +4, deterministisch über erzwungene
+  Wortwahl): längstes Triple > 32 belegt den Fall; erzwungen 35-Zeichen-
+  Triple → Hex-Fallback, nie ein langer Slug; Triple mit 31 → wird
+  zurückgegeben; 5.000 Ziehungen erfüllen `pics._valid_gid`, `pics._ID`,
+  `dirs.valid_name`; `_GID` nimmt eine 35-Zeichen-Legacy-Id, keine 36.
+  Rot auf dem alten Baum (3 von 3 zielspezifischen), grün danach.
+  Suite 433 passed; validate-live 54/54; validate-matrix 30/30;
+  validate-gaps 32/32; ruff 0.
 
 ## 1.75.1 — 2026-12-16 — Deploy-Ritual: nginx-Grenzen auf allen Proxy-Hops
 

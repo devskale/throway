@@ -308,6 +308,13 @@ hospital hospitals brothels whorehouse
 
 WORD_RE = re.compile(r"[a-z]{3,11}")
 SLUG_RE = re.compile(r"[a-z]{3,11}(?:-[a-z]{3,11}){2}")
+
+# 1.75.2: Slugs aus den Listen werden bis zu 35 Zeichen lang — pic-Galerien
+# (pics._GID) und Dir-Namen erlauben aber hoechstens 32. Eine Galerie mit
+# einer 33-Zeichen-Id existierte auf Platte und war unerreichbar (CI-Flake
+# 16.12.: "gallery not found"). new_id verwirft laengere Kandidaten; das
+# sind 0,0064 % aller Triples — kein messbarer Entropie-Verlust.
+MAX_LEN = 32
 LEGACY_HEX_RE = re.compile(r"[0-9a-f]{16}")
 MAX_TRIES = 64
 LISTS = (("adjectives", ADJECTIVES), ("scenes", SCENES), ("animals", ANIMALS))
@@ -343,12 +350,16 @@ def bits():
 def new_id(exists=None, slug=True):
     """Neue Objekt-ID. slug=True: adjektiv-ort-tier (Default); slug=False:
     hex-16 (Agents ohne Opt-in). exists(sid) -> True heißt belegt, dann
-    wird neu gewürfelt; nach MAX_TRIES Fallback hex — scheitert nie hart."""
+    wird neu gewürfelt; nach MAX_TRIES Fallback hex — scheitert nie hart.
+    1.75.2: ein Slug länger als MAX_LEN (32) wird nie zurückgegeben — jedes
+    Verbraucher-Regex (pics-Galerie-Id, Dir-Name) hält das aus."""
     rng = secrets.SystemRandom()
     for _ in range(MAX_TRIES):
         if slug:
             sid = "-".join((rng.choice(ADJECTIVES), rng.choice(SCENES),
                             rng.choice(ANIMALS)))
+            if len(sid) > MAX_LEN:
+                continue            # zu lang für Galerie-Ids/Dir-Namen: neu würfeln
         else:
             sid = secrets.token_hex(8)
         if exists is None or not exists(sid):
