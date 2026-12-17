@@ -1,11 +1,32 @@
 # throway — Releases
 
-**Current version:** `1.79.3`
+**Current version:** `1.79.4`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.79.4 — 2026-12-17 — GitHub-README überarbeitet + 7 kuratierte Screenshots (`docs/screens/`)
+
+- **Überarbeitung (`README.md`):**
+  - Adaptiver Light-/Dark-Mode-Hero (`<picture>` mit `prefers-color-scheme`)
+    aus `docs/screens/home.png` + `docs/screens/home-dark.png`.
+  - Feature-Showcase mit kuratierten Screenshots aus einer sauberen
+    Demo-Instanz: gerendertes Markdown inkl. Quick-Edit-Bar & angepinntem
+    Comments-Dock (`markdown-comments.png`), Split-Markdown-Editor mit
+    Live-Preview (`editor.png`), einheitliche Google-Style-Suche
+    (`/browse`, `browse.png`), Workspace-Dir (`dir.png`) und Pics-Galerie
+    mit 4×2-Grid, Likes & Kommentaren (`pics.png`).
+  - Altlasten & Widersprüche bereinigt: „Zero deps / single file“-Widerspruch
+    korrigiert (stdlib HTTP + Pillow), defekten `#-live-instance`-Anker
+    repariert, Testzahl aktualisiert (`462` statt `34`), anonymes
+    `ttl=24h`-Beispiel auf gültige Account-Auth-Syntax korrigiert,
+    verwaisten deutschen `SOTA-Agent-Schnitt (1.47.0)`-Anhang entfernt,
+    Endpunkt-Referenz in übersichtlichen `<details>`-Block gegliedert und
+    Self-Hosting-Env-Tabelle ergänzt.
+- **Beweise:** Alle 7 PNGs visuell geprüft, Link-Check grün, `ruff` 0,
+  `release-check.sh` grün.
 
 ## 1.79.3 — 2026-12-17 — Fix: `/api`-Notes für `upload`/`create_dir` innerhalb der Längen-Kappe (CI grün)
 
