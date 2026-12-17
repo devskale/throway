@@ -1,11 +1,24 @@
 # throway — Releases
 
-**Current version:** `1.79.2`
+**Current version:** `1.79.3`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.79.3 — 2026-12-17 — Fix: `/api`-Notes für `upload`/`create_dir` innerhalb der Längen-Kappe (CI grün)
+
+- **Anlass:** GitHub-Actions-CI auf `1.79.2` meldete
+  `tests/test_api_ns.py::test_long_notes_are_trimmed_with_topic_pointers`
+  (`upload`-Note 493 > 360 Zeichen, `create_dir`-Note > 480 Zeichen).
+- **Fix (`store.py`):** Beide `/api`-Notes kompakt formuliert (≤ 360 /
+  ≤ 480 Zeichen), behalten den kompletten Agent-Vertrag (`comments=0` zum
+  Abschalten der Default-ON-Privatkommentare, `listed=1` default OFF,
+  `/help/account`, `Details: /help/files` / `Details: /help/dirs`,
+  `/help/comments`).
+- **Beweise:** `tests/test_api_ns.py` + `tests/test_default_comments_md_edit.py`
+  + `ruff` 0 + `release-check.sh` grün.
 
 ## 1.79.2 — 2026-12-17 — Agent-Vertrag: Default-ON-Kommentare + `&comments=0` auf allen Upload-/Create-Pfaden
 
