@@ -18,14 +18,36 @@ throway.og) so shared doc links preview on X/Slack/Discord.
 """
 
 import html as _html
+import json as _json
+import os as _os
 import re
+
+
+def _env_bool(name, default):
+    raw = _os.environ.get(name)
+    if raw is None or raw == "":
+        return default
+    return raw.strip().lower() not in ("0", "false", "no", "off")
+
+
+MD_EDIT_BAR = _env_bool("THROWAWAY_MD_EDIT_BAR", True)
 
 _CSS = (
     ":root{--bg:#fff;--card:#fafafa;--ink:#111827;--muted:#6b7280;--line:#e5e7eb;--accent:#2563eb}"
+    "@media(prefers-color-scheme:dark){:root{--bg:#0b1220;--card:#111a2b;--ink:#e5e7eb;--muted:#9ca3af;--line:#273449;--accent:#60a5fa}html{color-scheme:dark}}"
     "*{box-sizing:border-box}"
     "body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;"
     "background:var(--bg);color:var(--ink);line-height:1.6;-webkit-text-size-adjust:100%}"
-    "main{max-width:760px;margin:0 auto;padding:2.5rem 1.5rem 4rem}"
+    "main{max-width:760px;margin:0 auto;padding:2rem 1.5rem 4rem}"
+    "nav.mdbar{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;justify-content:flex-end;"
+    "margin:0 0 1.25rem;padding-bottom:.65rem;border-bottom:1px solid var(--line);font-size:.84rem}"
+    "nav.mdbar .mdbtn{display:inline-flex;align-items:center;gap:.3rem;padding:.28rem .72rem;"
+    "border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);"
+    "text-decoration:none;cursor:pointer;font:500 .83rem system-ui,sans-serif}"
+    "nav.mdbar .mdbtn:hover{border-color:var(--accent);color:var(--accent)}"
+    "nav.mdbar .mdbtn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}"
+    "nav.mdbar .mdbtn.primary:hover{filter:brightness(1.08);color:#fff}"
+    "@media print{nav.mdbar,p.raw{display:none}}"
     "h1,h2,h3,h4,h5,h6{line-height:1.25;margin:1.5em 0 .5em}"
     "h1{font-size:1.7rem;margin-top:0}"
     "h2{font-size:1.35rem}h3{font-size:1.15rem}"
@@ -225,13 +247,15 @@ def fragment(text):
     return _blocks(lines)[0]
 
 
-def render(text, title=None, raw_url=None, og=None):
+def render(text, title=None, raw_url=None, og=None, edit_url=None,
+           history_url=None, comments_html=""):
     """Render markdown text as a full, self-contained HTML page.
     title: filename (page <title> fallback if no `# ` heading exists).
-    raw_url: if given, a small footer links to the raw source.
-    og: dict (url=canonical URL, optional title/image override) — when
-    set, social-card meta is embedded in <head> (throway.og builds it;
-    description = md_brief of the text)."""
+    raw_url: if given, links to the raw markdown source.
+    edit_url: if given, shows a prominent Edit button (+ 'e' shortcut) in the top bar.
+    history_url: if given, links to the edit history in the top bar.
+    comments_html: optional <meta>/<script> snippet to enable pin comments.
+    og: dict (url=canonical URL, optional title/image overrides)."""
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     body, first_h1 = _blocks(lines)
     page_title = _html.escape(first_h1 or title or "markdown")
@@ -243,6 +267,40 @@ def render(text, title=None, raw_url=None, og=None):
                         description=_og.md_brief(text),
                         url=og.get("url"),
                         image=og.get("image"))
+    bar = ""
+    bar_js = ""
+    if MD_EDIT_BAR and (edit_url or history_url or raw_url):
+        btns = []
+        if edit_url:
+            btns.append('<a class="mdbtn primary" id="mdEditBtn" href="%s" title="Edit markdown (press e)">&#9998; Edit</a>'
+                        % _html.escape(edit_url, quote=True))
+        if history_url:
+            btns.append('<a class="mdbtn" href="%s">History</a>'
+                        % _html.escape(history_url, quote=True))
+        if raw_url:
+            btns.append('<a class="mdbtn" href="%s">Raw</a>'
+                        % _html.escape(raw_url, quote=True))
+            btns.append('<button type="button" class="mdbtn" id="mdCopyBtn">Copy MD</button>')
+        bar = '<nav class="mdbar" aria-label="Document actions">%s</nav>' % "".join(btns)
+        cfg = _json.dumps({"edit": edit_url or "", "raw": raw_url or ""})
+        bar_js = (
+            "<script>(function(){"
+            f"var C={cfg};"
+            "if(C.edit){document.addEventListener('keydown',function(ev){"
+            "if(ev.key==='e'&&!ev.metaKey&&!ev.ctrlKey&&!ev.altKey){"
+            "var a=document.activeElement,t=a&&a.tagName;"
+            "if(t==='INPUT'||t==='TEXTAREA'||t==='SELECT'||(a&&a.isContentEditable))return;"
+            "ev.preventDefault();location.href=C.edit;"
+            "}});}"
+            "var cb=document.getElementById('mdCopyBtn');"
+            "if(cb&&C.raw){cb.addEventListener('click',function(){"
+            "fetch(C.raw,{headers:{'Accept':'text/plain'}}).then(function(r){return r.text();})"
+            ".then(function(txt){return navigator.clipboard.writeText(txt);})"
+            ".then(function(){cb.textContent='Copied \\u2713';setTimeout(function(){cb.textContent='Copy MD';},1500);})"
+            ".catch(function(){cb.textContent='Copy failed';});"
+            "});}"
+            "})();</script>"
+        )
     raw = ""
     if raw_url:
         raw = ('<p class=raw>raw: <a href="%s">markdown</a></p>'
@@ -250,4 +308,5 @@ def render(text, title=None, raw_url=None, og=None):
     return ("<!doctype html><html lang=en><head><meta charset=utf-8>"
             "<meta name=viewport content='width=device-width,initial-scale=1'>"
             "%s<title>%s</title><style>%s</style></head><body><main>"
-            "%s%s</main></body></html>" % (card, page_title, _CSS, body, raw))
+            "%s%s%s</main>%s%s</body></html>"
+            % (card, page_title, _CSS, bar, body, raw, bar_js, comments_html or ""))

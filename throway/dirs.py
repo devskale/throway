@@ -407,6 +407,10 @@ def create(kit, key, qp, initial_files=None, retained=False, generated=False):
     qs = kit.query
     listed = "listed=1" in qs
     show = "show=1" in qs
+    from throway import comments as _comments
+    ok_cmt, cmt_flag = _comments.parse_flag(qp)
+    if not ok_cmt:
+        return kit.err(400, cmt_flag)
     tags = kit.parse_tags(qp.get("tag", []))
     write_flag = (qp.get("write") or [""])[0].strip()
     write_token = None
@@ -440,6 +444,8 @@ def create(kit, key, qp, initial_files=None, retained=False, generated=False):
         meta["name"] = key
     if write_token:
         meta["write_token"] = write_token
+    if cmt_flag is not None:
+        meta["comments_enabled"] = cmt_flag
     guard.mark_renderable(meta, kit.is_authenticated())   # 1.71.0
     kit.atomic_json(_meta_path(key), meta)
     # write initial files (+ history: P5 verlangt 3 adds bei 3 Parts)
@@ -609,10 +615,14 @@ def get(kit, key, parts, query):
                                etag=kit.etag_of(fpath), markdown=ctype == "text/markdown")
         if m.get("listed"):
             kit.record_view("dir", key)
-        if kit.serve_markdown(fpath, ctype, fname, fname):
+        file_url = f"{kit.prefix}/{NS}/{key}/{quote(fname)}"
+        if kit.serve_markdown(fpath, ctype, fname, fname, meta=m,
+                              edit_url=f"{file_url}?edit=1",
+                              history_url=f"{kit.prefix}/{NS}/{key}/history",
+                              scope="dir", key=key):
             return
         return kit.serve_file(fpath, ctype, fname, force_dl, f"{NS}/{key}/{fname}",
-                              renderable=guard.renderable(m))
+                              renderable=guard.renderable(m), meta=m, scope="dir", key=key)
     if m.get("listed"):
         kit.record_view("dir", key)
     # root: zip on ?zip=1 / ?download=1
@@ -626,14 +636,14 @@ def get(kit, key, parts, query):
     index_f = os.path.join(dirpath, "index.html")
     # 1.71.0: index.html nur als Seite, wenn der Dir renderable ist — sonst Listing
     if os.path.isfile(index_f) and "listing=1" not in query and guard.renderable(m):
-        return _serve_index(kit, index_f, dirpath, key)
+        return _serve_index(kit, index_f, dirpath, key, meta=m)
     return listing(kit, key, dirpath, m)
 
 
-def _serve_index(kit, index_path, dirpath, key):
+def _serve_index(kit, index_path, dirpath, key, meta=None):
     """Serve a dir's index.html to a browser like a bundle root: inject a
     <base> tag so relative links resolve against /d/<key>/, plus a small
-    footer link back to the file listing."""
+    footer link back to the file listing and comments.js when enabled."""
     with open(index_path, "rb") as f:
         html = f.read()
     base = f'<base href="{kit.prefix}/{NS}/{key}/">'
@@ -650,9 +660,15 @@ def _serve_index(kit, index_path, dirpath, key):
         html = html.replace(b"</body>", footer.encode() + b"</body>", 1)
     else:
         html += footer.encode()
-    kit.send(200, html, "text/html; charset=utf-8",
-             {"Content-Disposition": "inline",
-              **guard.security_headers("text/html", scope="dir")})
+    extra_hdrs = {"Content-Disposition": "inline",
+                  **guard.security_headers("text/html", scope="dir")}
+    from throway import comments as _comments
+    if ("comments=0" not in kit.query and "raw=1" not in kit.query
+            and _comments.enabled_for(meta)):
+        html = _comments.inject_client(html, kit.prefix,
+                                       api_path=f"{kit.prefix}/{NS}/{key}/comments")
+        extra_hdrs["Vary"] = "User-Agent"
+    kit.send(200, html, "text/html; charset=utf-8", extra_hdrs)
 
 
 def response(kit, key, dirpath, meta, write_token=None, etag=None, status=200, location=None):
@@ -707,6 +723,8 @@ def response(kit, key, dirpath, meta, write_token=None, etag=None, status=200, l
                               "X-Throway-Write header or ?write=")
     if meta.get("tags"):
         resp["tags"] = meta["tags"]
+    from throway import comments as _comments
+    resp["comments_enabled"] = _comments.enabled_for(meta)
     # 1.66.0: Kommentare leben im Manifest — hier nur die Zaeler, die Liste
     # steht unter /d/<key>/comments (throway.comments)
     from throway import comments as _comments
@@ -894,9 +912,12 @@ def editor_page(kit, *, title, content, put_url, patch_url, back_url, raw_url,
     text = content.decode("utf-8", errors="replace") if isinstance(content, (bytes, bytearray)) else content
     is_md = markdown or title.lower().endswith((".md", ".markdown"))
     render_url = kit.prefix + "/render"
-    links = f"<a class='btn ghost' href='{esc(raw_url)}?download=1'>view</a>"
+    view_href = esc(raw_url) if is_md else f"{esc(raw_url)}?download=1"
+    links = f"<a class='btn ghost' href='{view_href}'>view</a>"
     if history_url:
         links += f"<a class='btn ghost' href='{esc(history_url)}'>history</a>"
+    sv_btn = ("<button class='btn ghost' id=saveview type=button title='save and open rendered markdown'>Save &amp; view</button>"
+              if is_md else "")
     pv_btn = "<button class='btn ghost' id=pv type=button title='rendered markdown (same renderer as the .md page)'>preview</button>" if is_md else ""
     wt = ("<input id=wt type=password placeholder='write token' autocomplete=off>"
           if protected else "")
@@ -937,6 +958,7 @@ def editor_page(kit, *, title, content, put_url, patch_url, back_url, raw_url,
          f"<span class=edsub>{kit.fmt_size(nbytes)}</span></h1></div>"
          "<div class=edtools>"
          "<button class=btn id=save type=button title='replaces the whole content (Ctrl/⌘+S)'>Save</button>"
+         f"{sv_btn}"
          "<button class='btn ghost' id=append type=button title='adds the textarea content at the end'>Append</button>"
          "<span class=sep></span>"
          "<span class=fmtdesk>"
@@ -1007,15 +1029,16 @@ def editor_page(kit, *, title, content, put_url, patch_url, back_url, raw_url,
          "function hdrs(){var h={'Content-Type':'text/plain; charset=utf-8','Accept':'application/json'};"
          "if(U.etag){h['If-Match']=U.etag};"
          "var w=document.getElementById('wt');if(w&&w.value.trim()){h['X-Throway-Write']=w.value.trim()}return h};"
-         "function send(m,u){s.className='';state('saving\\u2026');"
+         "function send(m,u,nextUrl){s.className='';state('saving\\u2026');"
          "fetch(u,{method:m,body:t.value,headers:hdrs()})"
          ".then(function(r){return r.json().catch(function(){return {}}).then(function(j){return [r.ok,j,r]})})"
          ".then(function(x){var ok=x[0],j=x[1],r=x[2];"
          "if(r.status===412){U.etag=j.current_etag||U.etag;showConflict();return};"
-         "if(ok){var e=r.headers.get('ETag');if(e){U.etag=e}orig=t.value;conf.hidden=true;draft();state('saved \\u2713 '+(r.status===201?'(created) ':'')+new Date().toLocaleTimeString(),'ok');return};"
+         "if(ok){var e=r.headers.get('ETag');if(e){U.etag=e}orig=t.value;conf.hidden=true;draft();if(nextUrl){location.href=nextUrl;return}state('saved \\u2713 '+(r.status===201?'(created) ':'')+new Date().toLocaleTimeString(),'ok');return};"
          "state((j.error||'failed')+(j.hint?' \\u2014 '+j.hint:''),'err')})"
          ".catch(function(e){state(''+e,'err')})};"
          "document.getElementById('save').onclick=function(){send('PUT',U.put)};"
+         "var sv=document.getElementById('saveview');if(sv){sv.onclick=function(){send('PUT',U.put,U.raw)}};"
          "document.getElementById('append').onclick=function(){send('PATCH',U.patch)};"
          # Fullscreen + Schriftgroesse
          "document.getElementById('fs').onclick=function(){if(document.fullscreenElement){document.exitFullscreen()}else{document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen()}};"

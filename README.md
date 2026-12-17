@@ -99,9 +99,10 @@ curl -X DELETE "https://skale.dev/throway/<id>"
 | `PUT`/`PATCH` | `/throway/d/<key>/<file>` | edit/append text in a dir |
 | `DELETE` | `/throway/d/<key>` | delete a dir |
 | `DELETE` | `/throway/d/<key>/<file>` | remove one file from a dir |
-| `GET`/`POST` | `/throway/d/<key>/comments` | **element-bound comments** — list / add (JSON: `target`, `text`, `author?`); the agent reads them back and rebuilds the page (since 1.66.0) |
-| `PATCH`/`DELETE` | `/throway/d/<key>/comments/<id>` | mark a comment `open`/`done` / remove it |
-| `GET` | `/throway/assets/comments.js` | the **comment client** — `<script src="/throway/assets/comments.js" defer></script>` makes a page in a dir commentable (since 1.69.0) |
+| `GET`/`POST` | `/throway/d/<key>/comments` · `/throway/<id>/comments` | **element-bound comments** — list / add (JSON: `target`, `text`, `author?`); **default ON** on private links, opt-in (`?comments=1`) & strictly limited on public links (since 1.66.0 / 1.79.0) |
+| `PATCH`/`DELETE` | `/throway/d/<key>/comments/<id>` · `/throway/<fid>/comments/<id>` | mark a comment `open`/`done` / remove it |
+| `POST` | `/throway/d/<key>?comments=1\|0` · `/throway/<id>?comments=1\|0` | enable or disable comments on a dir, file or bundle (required for public objects) |
+| `GET` | `/throway/assets/comments.js` | the **comment client** — auto-injected on private dir HTML & rendered Markdown pages (opt out: `?comments=0`) |
 | `GET` | `/throway/<id>` | download / view a file, bundle root, or dir listing |
 | `GET` | `/throway/browse` | **unified public search & index**: all `listed=1` files, bundles, dirs & galleries at once (JSON for agents, Google-style search page for browsers); `?q=<terms>&tag=&type=file\|dir\|bundle\|gallery\|image\|video\|audio\|text\|pdf&sort=relevance\|created\|views\|name\|size\|expires` |
 | `POST` | `/throway/<id>?listed=1` | publish (`1`) or withdraw (`0`) a file or bundle in the public index — default uploads stay unlisted |

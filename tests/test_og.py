@@ -223,7 +223,11 @@ def test_dir_html_file_crawler_card(srv):
     assert st == 200
     assert b'property="og:title" content="What is Codemode' in page
     assert b'property="og:url" content="https://skale.dev/throway/d/' in page
-    # browser twin: byte-identical
+    # browser twin: no OG card (1.79.0: private dir HTML auto-injects comments.js;
+    # ?raw=1, ?comments=0 and agents stay byte-identical)
     st, h, page = srv.get(f"/d/{key}/doc.html", headers=BROWSER)
-    assert page == HTML
+    assert b"og:" not in page and b"assets/comments.js" in page
+    assert srv.get(f"/d/{key}/doc.html?raw=1", headers=BROWSER)[2] == HTML
+    assert srv.get(f"/d/{key}/doc.html?comments=0", headers=BROWSER)[2] == HTML
+    assert srv.get(f"/d/{key}/doc.html", headers=AGENT)[2] == HTML
     srv.delete(f"/d/{key}", headers=AGENT)

@@ -1,11 +1,70 @@
 # throway — Releases
 
-**Current version:** `1.78.0`
+**Current version:** `1.79.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.79.0 — 2026-12-17 — Kommentare privat default ON, öffentlich opt-in & limitiert + leichtes `.md`-Editieren
+
+- **Anlass:** „Kommentieren eigentlich immer default on bei privaten Links
+  (z. B. `/d/firmenabc-sniff/firmenabc-sniff.html`), öffentliche Links
+  kommentieren nur auf Erlaubnis und limitiert — und `.md` editieren
+  sehr leicht erreichbar; alles parametrisierbar.“
+- **Kommentare privat default ON (`throway/comments.py`, `static/comments.js`, `store.py`, `dirs.py`):**
+  - Auf **privaten** (`listed: false`) Dir-HTML-Seiten (`/d/<key>/*.html`,
+    `/d/<key>` `index.html`) sowie auf allen gerenderten **Markdown-Seiten**
+    (Dirs **und** Einzeldateien) hängt der Server für Browser automatisch
+    `assets/comments.js` an (`Vary: User-Agent`, keine Doppel-Injektion).
+    Opt-out per `?comments=0` (URL/Create/Flip) oder `<meta name="throway:comments"
+    content="off">`. `?raw=1`, `?download=1`, Agents (`curl`) und Crawler
+    bleiben 100 % byte-identisch; Single-File-HTML-Sandbox bleibt unberührt.
+  - **Einzeldateien (`/<id>/comments`):** voller Kommentar-Vertrag
+    (`GET`/`POST`/`PATCH`/`DELETE`, `ETag`/`If-Match`, `PUT` → `405`) auch
+    für Einzeldateien & Bundles, gespeichert in `<id>.meta["comments"]`.
+    `comments.js` liest `<meta name="throway:comments-api">` und arbeitet
+    damit nahtlos auf `/d/<key>/…` wie auf `/<id>`.
+- **Öffentliche Links nur auf Erlaubnis & strenger limitiert:**
+  - Bei `listed=1` sind Kommentare per Default **AUS** (`POST …/comments`
+    → `403`, kein `comments.js`-Inject). Erlaubnis per `?comments=1` beim
+    Anlegen oder Flip `POST /d/<key>?comments=1` / `POST /<id>?comments=1`
+    (neuer Endpoint `comments_toggle`).
+  - Strengere Public-Limits, alle per `THROWAWAY_*` build-/env-parametrisierbar
+    und live in `GET /api` → `comments` sichtbar:
+    - Privat (`THROWAWAY_PRIVATE_COMMENTS_DEFAULT=1`): `THROWAWAY_COMMENT_MAX_TEXT` (2000), `_MAX_PER_DIR` (200), `_COOLDOWN` (20 s), `_MAX_AUTHOR` (40).
+    - Öffentlich (`THROWAWAY_PUBLIC_COMMENTS_DEFAULT=0`): `THROWAWAY_PUBLIC_COMMENT_MAX_TEXT` (500), `_MAX_PER_OBJ` (30), `_COOLDOWN` (60 s).
+  - `/admin` zeigt Kommentaranzahl je öffentlichem Objekt und erlaubt
+    `action=clear_comments`.
+- **Leichtes `.md`-Editieren (`throway/mdrender.py`, `throway/dirs.py`, `store.py`):**
+  - Gerenderte `.md`-Seiten (Einzeldatei + Dir) tragen eine kompakte
+    Top-Action-Bar (`✎ Edit` + Shortcut **`e`**, `History`, `Raw`,
+    `Copy MD`, ausgeblendet bei `@media print`, abschaltbar via
+    `THROWAWAY_MD_EDIT_BAR=0`) und Dark-Mode-Support.
+  - Im `?edit=1`-Editor: `view`- und `back`-Link für `.md` zeigen wieder
+    auf die gerenderte `.md`-Ansicht (nicht `?download=1`), plus neuer
+    **`Save & view`**-Button (speichert via `PUT` mit `If-Match` und
+    springt direkt zurück zur gerenderten Ansicht).
+- **Bewusste Vertrags-Anpassung:** `test_og.py::test_dir_html_file_crawler_card`
+  prüft jetzt die neue Regel: privates Dir-HTML bekommt für Browser
+  `comments.js` (ohne OG-Card), während `?raw=1`, `?comments=0` und Agents
+  byte-identisch bleiben.
+- **Beweise:** `tests/test_default_comments_md_edit.py` (5): privates
+  Dir-HTML injiziert `comments.js` + `throway:comments-api` + `Vary:
+  User-Agent` (ohne Doppel-Inject, Opt-outs `?comments=0`/Meta/`?raw=1`/
+  Agents byte-identisch), Einzeldatei-Kommentare `/<id>/comments` CRUD +
+  `PUT` 405 + Auto-Inject auf gerendertem `.md`, öffentliche (`listed=1`)
+  Objekte standardmäßig ohne Kommentare (`403`, kein JS) → Opt-in
+  `?comments=1` (Create & Flip) mit strengeren Public-Limits + Admin
+  `clear_comments`, env-Konfigurierbarkeit (`THROWAWAY_*`) + `/api` →
+  `comments`, `.md`-Edit-Bar (`mdEditBtn`, `History`, `Raw`, `mdCopyBtn`,
+  Dark Mode, `Save & view` + `view`/`back` auf gerenderter `.md`-Ansicht,
+  `node --check` auf JS). Browser-Flow (rodney, echtes Chrome): privates
+  Dir-HTML ohne `<script>` → `#cmt-toggle` + `#cmt-css` automatisch aktiv;
+  Einzeldatei-`.md` → Klick `✎ Edit` → ändern → Klick `Save & view` →
+  zurück auf frisch gerenderter `.md`-Ansicht. Suite 461 passed;
+  validate-live 54/54; validate-matrix 30/30; validate-gaps 37/37; ruff 0.
 
 ## 1.78.0 — 2026-12-16 — Öffentliche Moderation: Spam-Flagging & Admin-Takedown
 

@@ -161,9 +161,18 @@ Full table: `GET /help/errors`.
   (`kind=file|bundle|dir|gallery`, `id`, `reason?`; unlisted/missing → 404;
   deduplicated per reporter; auto-hides at `THROWAWAY_SPAM_HIDE_THRESHOLD`,
   default 3, retained exempt). Operators review and take down via
-  `GET /admin` and `POST /admin/action` (`action=delete|unlist|dismiss`;
+  `GET /admin` and `POST /admin/action` (`action=delete|unlist|dismiss|clear_comments`;
   auth via `THROWAWAY_ADMIN_TOKEN` or `THROWAWAY_RETAIN_TOKEN`). Details:
   **`GET /help/moderation`**.
+- **Comments default ON on private links, opt-in & limited on public links (since 1.79.0):**
+  private (`listed: false`) dir HTML pages and rendered Markdown pages (dirs
+  & single files `/<id>/comments`) have `comments.js` active by default
+  (opt out: `?comments=0`; `?raw=1` & agents stay byte-identical). Public
+  (`listed=1`) objects have comments OFF (`403`) unless explicitly allowed
+  with `?comments=1` (create or `POST …?comments=1`), with stricter
+  env-tunable limits (`THROWAWAY_PUBLIC_COMMENT_*`, live in `/api` →
+  `comments`). Rendered `.md` pages also carry a top `Edit` action bar
+  (`e` shortcut) + `Save & view` in `?edit=1`. Details: **`GET /help/comments`**.
 
 ## Retention — indefinite objects (token-gated, seit 1.44.0)
 

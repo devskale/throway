@@ -517,44 +517,53 @@ Without `If-Match` the old last-write-wins behaviour applies (compatible);
 `If-Match: *` means "exists". `If-None-Match` on `GET` answers `304` for an
 unchanged file. The browser editor sends `If-Match` and says so on `412`.
 
-## Comments — element-bound, per dir (since 1.66.0)
+## Comments — element-bound, private default ON, public opt-in (1.66.0; 1.79.0)
 
-A shared page (review doc, spec, visualize page) is commented in the
-browser — pinned to a block — and an agent reads the comments back as
+A shared page (HTML report, visualize page, Markdown doc) is commented in
+the browser — pinned to a block — and an agent reads the comments back as
 data and rebuilds in place. Every comment carries a `target` (CSS
 selector or free anchor) the client resolves to a pin.
 
 ```
-GET    /d/<key>/comments           list — always 200 on a live dir (comments: [] when none)
-POST   /d/<key>/comments           JSON: target, text, author?   → 201 + Location + ETag
-PATCH  /d/<key>/comments/<id>      JSON: status = open | done    (ack / reopen)
-DELETE /d/<key>/comments/<id>      remove
+GET    /d/<key>/comments           (or /<id>/comments) — list + ETag + limits
+POST   /d/<key>/comments           (or /<id>/comments) — JSON: target, text, author? -> 201
+PATCH  /d/<key>/comments/<id>      (or /<fid>/comments/<id>) — JSON: status = open | done
+DELETE /d/<key>/comments/<id>      (or /<fid>/comments/<id>) — remove
+POST   /d/<key>?comments=1|0       (or /<id>?comments=1|0) — enable / disable comments
 ```
 
-- **Storage:** comments live in the dir manifest, not as a file — never in
-  the listing, travel with the dir (expiry, retention, delete), counted in
-  `GET /d/<key>` as `comments_total` / `comments_open`. A comment slides
-  the dir lifetime like an edit and is logged in the dir history
-  (`action: comment`).
-- **Who may write:** `POST` is open to everyone with the URL — on
-  write-token dirs too (commenting is the point of a shared review doc;
-  the token protects the files). `PATCH`/`DELETE` follow the dir
-  write-token rules. Retained dirs without `open` need the retain token.
+- **Private vs. Public policy (since 1.79.0, all env-tunable via `THROWAWAY_*`):**
+  - **Private (`listed: false`, default):** comments are **ON by default**
+    (`THROWAWAY_PRIVATE_COMMENTS_DEFAULT=1`). Browsers automatically get
+    `assets/comments.js` injected on dir HTML pages (`/d/<key>/*.html`,
+    `/d/<key>` `index.html`) and all rendered Markdown pages (single files
+    `/<id>` and dir `.md` files). Opt out via `?comments=0` or
+    `<meta name="throway:comments" content="off">`. Agents, `?raw=1` and
+    `?download=1` always stay byte-identical.
+  - **Public (`listed: true`):** comments are **OFF by default**
+    (`THROWAWAY_PUBLIC_COMMENTS_DEFAULT=0`; `POST …/comments` → `403`, no
+    JS injected) until explicitly enabled (`?comments=1` at create or via
+    `POST …?comments=1`), with stricter public limits.
+- **Storage:** comments live in the object manifest (`meta["comments"]` in
+  dirs or `<id>.meta` on single files/bundles) — never in the file listing,
+  travel with expiry/retention/delete. On dirs, a comment slides the dir
+  lifetime and logs `action: comment` in history.
+- **Who may write:** `POST` is open to everyone with the URL when comments
+  are enabled (on write-token dirs too). Retained objects without `open`
+  need the retain token unless `?comments=1` was explicitly enabled.
+  `PATCH`/`DELETE`/`comments=1|0` follow write-/retain-/admin-token rules.
+  Admins can also clear comments via `POST /admin/action` (`action=clear_comments`).
 - **Concurrency:** strong `ETag` over the list; `If-None-Match` → `304`.
-  `POST` with `If-Match` → `412` + `current_etag` when someone commented
-  in between. `PUT /d/<key>/comments` → `405` (comments are created with
-  `POST`).
-- **Limits** (`THROWAWAY_COMMENT_*`): text ≤ 2000 chars, author ≤ 40,
-  ≤ 200 per dir, 20 s cooldown per IP and dir (`429` + `Retry-After`).
-- Text is immutable — to change a comment, delete and re-comment.
-- **The client (since 1.69.0):** one tag makes any HTML file of a dir
-  commentable — `<script src="/throway/assets/comments.js" defer></script>`.
-  It derives its endpoint from the page's own address, loads
-  `/throway/assets/comments.css` itself and stays inert outside `/d/<key>/`.
-  Cursor = marker, click = pin + a small composer at the pin (Enter sends,
-  Esc discards), drag = area; the list sits behind the *Comments* button.
-  Targets it writes: `<block> [<css path>] xywh=x%,y%[,w%,h%]` (`<block>` =
-  nearest `data-cmt` id — set stable ones on the page's blocks).
+  `POST` with `If-Match` → `412` + `current_etag`. `PUT …/comments` → `405`.
+- **Limits (all env-tunable, live values in `GET /api` → `comments`):**
+  - Private (`THROWAWAY_COMMENT_*`): text ≤ 2000 chars, author ≤ 40,
+    ≤ 200 per object, 20 s cooldown per IP (`429` + `Retry-After`).
+  - Public (`THROWAWAY_PUBLIC_COMMENT_*`): text ≤ 500 chars, author ≤ 40,
+    ≤ 30 per object, 60 s cooldown per IP.
+- **Easy Markdown editing (since 1.79.0):** rendered `.md` pages carry a
+  top action bar (`Edit` + shortcut `e`, `History`, `Raw`, `Copy MD`;
+  configurable via `THROWAWAY_MD_EDIT_BAR=1`), dark mode, and `Save & view`
+  in the `?edit=1` editor.
 
 ## Editing contract (since 1.64.0)
 
@@ -734,10 +743,11 @@ schlägt beim Push an.)
 | auth_whoami | [Account](#account--free-email-registration-since-1550) |
 | render_flip | [HTML rendering](#html-rendering--identity-gated-since-1710) |
 | render | [Markdown](#browser-rendering-since-1270--1280) (`POST /render`) |
-| comments_list | [Comments](#comments--element-bound-per-dir-since-1660) |
-| comments_add | [Comments](#comments--element-bound-per-dir-since-1660) |
-| comments_status | [Comments](#comments--element-bound-per-dir-since-1660) |
-| comments_delete | [Comments](#comments--element-bound-per-dir-since-1660) |
+| comments_list | [Comments](#comments--element-bound-private-default-on-public-opt-in-1660-1790) |
+| comments_add | [Comments](#comments--element-bound-private-default-on-public-opt-in-1660-1790) |
+| comments_status | [Comments](#comments--element-bound-private-default-on-public-opt-in-1660-1790) |
+| comments_delete | [Comments](#comments--element-bound-private-default-on-public-opt-in-1660-1790) |
+| comments_toggle | [Comments](#comments--element-bound-private-default-on-public-opt-in-1660-1790) (`?comments=1\|0`) |
 | rename_file | [Editing contract](#editing-contract-since-1640) |
 | rename_dir_file | [Editing contract](#editing-contract-since-1640) |
 | pics_create | [Pics](#pics--event-galleries-pics-since-1200) |

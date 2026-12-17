@@ -132,4 +132,13 @@ fehlgeschlagener Lookup ist `unknown`, nie `clear`.
 `listed=1`-Objekte aller vier Arten (pseudonymer Reporter-Hash, Auto-Hide
 ab Schwelle 3 außer Retained); `/admin` + `POST /admin/action` bieten dem
 Operator (Admin-/Retain-Token oder `HttpOnly`-Cookie) Queue-Sicht sowie
-`delete`, `unlist` und `dismiss`.
+`delete`, `unlist`, `dismiss` und `clear_comments`.
+
+**Kommentare (Default-Policy)** — Element-gebundene Kommentare auf Dirs
+(`/d/<key>/comments`) und Einzeldateien (`/<id>/comments`, seit 1.79.0):
+auf **privaten** Links (`listed: false`) standardmäßig **AN** inkl.
+automatischem `comments.js`-Inject auf Dir-HTML und gerendertem Markdown
+(Opt-out `?comments=0`, `?raw=1`/Agents byte-identisch); auf
+**öffentlichen** Links (`listed: true`) standardmäßig **AUS** (`403`) —
+nur auf Erlaubnis (`?comments=1`) und mit strengeren, env-parametrisierbaren
+Limits (`THROWAWAY_PUBLIC_COMMENT_*`).

@@ -206,7 +206,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.78.0"
+VERSION = "1.79.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -1314,9 +1314,10 @@ class _RequestKit:
     def is_authenticated(self):
         return self._h._is_authenticated()
 
-    def serve_file(self, fp, ctype, orig, force_dl, fid, cache=None, renderable=True):
+    def serve_file(self, fp, ctype, orig, force_dl, fid, cache=None, renderable=True,
+                   meta=None, scope=None, key=None):
         return self._h._serve_file(fp, ctype, orig, force_dl, fid, cache=cache,
-                                   renderable=renderable)
+                                   renderable=renderable, meta=meta, scope=scope, key=key)
 
     def serve_thumb(self, fpath, ctype, px=None):
         return self._h._serve_thumb(fpath, ctype, px=px)
@@ -1324,9 +1325,12 @@ class _RequestKit:
     def serve_zip(self, dirpath, fid):
         return self._h._serve_bundle_zip(dirpath, fid)
 
-    def serve_markdown(self, fp, ctype, orig, fid):
+    def serve_markdown(self, fp, ctype, orig, fid, meta=None, edit_url=None,
+                       history_url=None, scope="file", key=None):
         """True when the request was handled (markdown rendered)."""
-        return self._h._maybe_serve_markdown(fp, ctype, orig, fid)
+        return self._h._maybe_serve_markdown(fp, ctype, orig, fid, meta=meta,
+                                             edit_url=edit_url, history_url=history_url,
+                                             scope=scope, key=key)
 
     # --- shared helpers + config (cross-cutting, owned by store.py) ---
     def atomic_json(self, path, obj):
@@ -1888,9 +1892,10 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return "text/html" in (self.headers.get("Accept") or "")
 
-    def _maybe_serve_markdown(self, fp, ctype, orig, fid):
-        """Issue throway-md-render-browser: .md files render as self-contained
-        HTML for browsers; agents and ?raw=1 keep getting the raw bytes.
+    def _maybe_serve_markdown(self, fp, ctype, orig, fid, meta=None, edit_url=None,
+                              history_url=None, scope="file", key=None):
+        """Issue throway-md-render-browser (+ 1.79.0 easy edit + default comments):
+        .md files render as HTML for browsers; agents and ?raw=1 keep getting raw bytes.
         Returns True when the request was handled here."""
         if not self._wants_md_render():
             return False
@@ -1903,15 +1908,27 @@ class Handler(BaseHTTPRequestHandler):
             return False
         from throway import mdrender
         fname = (orig or fid or "markdown").rsplit("/", 1)[-1]
-        raw_url = self.path.split("?", 1)[0] + "?raw=1"
-        og_ctx = {"url": og.canonical(PUBLIC_BASE, PREFIX,
-                                      self.path.split("?", 1)[0])}
+        base_path = self.path.split("?", 1)[0]
+        raw_url = base_path + "?raw=1"
+        og_ctx = {"url": og.canonical(PUBLIC_BASE, PREFIX, base_path)}
+        _q = self.path.split("?", 1)[1] if "?" in self.path else ""
+        cmt_html = ""
+        if (meta is not None and "comments=0" not in _q
+                and not og.is_crawler(self.headers.get("User-Agent", ""))
+                and comments.enabled_for(meta)):
+            obj_key = key or fid
+            api_path = (f"{PREFIX}/{DIR_NS}/{obj_key}/comments"
+                        if scope == "dir" else f"{PREFIX}/{obj_key}/comments")
+            cmt_html = comments.client_snippet(PREFIX, api_path=api_path)
         self._send(200, mdrender.render(text, title=fname, raw_url=raw_url,
-                                        og=og_ctx),
-                   "text/html; charset=utf-8")
+                                        og=og_ctx, edit_url=edit_url,
+                                        history_url=history_url,
+                                        comments_html=cmt_html),
+                   "text/html; charset=utf-8", {"Vary": "User-Agent"})
         return True
 
-    def _serve_file(self, fp, ctype, orig, force_dl, fid, cache=None, renderable=True):
+    def _serve_file(self, fp, ctype, orig, force_dl, fid, cache=None, renderable=True,
+                    meta=None, scope=None, key=None):
         """Serve a single stored file (inline or attachment). Agents also get
         a Link hint pointing at the machine-readable contract."""
         size = os.path.getsize(fp)
@@ -1940,6 +1957,18 @@ class Handler(BaseHTTPRequestHandler):
                 and "raw=1" not in _q
                 and og.is_crawler(self.headers.get("User-Agent", ""))):
             return self._serve_html_card(fp, orig, fid)
+        # 1.79.0: Dir HTML pages served inline to browsers get comments.js
+        # automatically when enabled (private dirs = default ON, public = opt-in).
+        # Agents, ?raw=1, ?download=1, ?comments=0 and crawlers stay byte-identical.
+        _eff_scope = scope or self._file_scope()
+        if (not force_dl and is_inline and ctype == "text/html"
+                and _eff_scope == "dir"
+                and not self._is_agent()
+                and not og.is_crawler(self.headers.get("User-Agent", ""))
+                and "raw=1" not in _q and "comments=0" not in _q
+                and not (self.headers.get("Range") or "").strip()
+                and meta is not None and comments.enabled_for(meta)):
+            return self._serve_html_comments(fp, etag, cache, key=key)
         # 1.74.0: Range -> 206. Ein Video im Browser seekt (und Safari
         # spielt ueberhaupt) nur mit Byte-Ranges. Gilt fuer jeden File-Serve
         # (Single, Bundle-Datei, Dir-Datei — ein Pfad). If-Range mit
@@ -1993,6 +2022,27 @@ class Handler(BaseHTTPRequestHandler):
                 while remaining > 0 and (c := f.read(min(65536, remaining))):
                     self.wfile.write(c)
                     remaining -= len(c)
+
+    def _serve_html_comments(self, fp, etag, cache, key=None):
+        """Browser variant of an inline dir text/html serve (1.79.0): appends
+        comments.js before </body> when comments are enabled on the dir."""
+        with open(fp, "rb") as f:
+            html = f.read()
+        api_path = f"{PREFIX}/{DIR_NS}/{key}/comments" if key else None
+        html = comments.inject_client(html, PREFIX, api_path=api_path)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(html)))
+        self.send_header("Content-Disposition", "inline")
+        for k, v in guard.security_headers("text/html", scope="dir").items():
+            self.send_header(k, v)
+        self.send_header("ETag", etag)
+        self.send_header("Vary", "User-Agent")
+        if cache:
+            self.send_header("Cache-Control", cache)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(html)
 
     def _serve_html_card(self, fp, orig, fid):
         """Crawler variant of an inline text/html serve (1.54.0): the file's
@@ -2294,6 +2344,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._serve_bundle_index(index, dirpath, fid)
             return self._bundle_listing(dirpath, fid)
 
+        # 1.79.0: GET /<id>/comments — element-bound comments on single files & bundles
+        if len(parts) == 2 and parts[1] == "comments" and parts[0] not in (DIR_NS, pics.NS):
+            return comments.get(self._kit(), parts[0], query, scope="file", ttl_hours=TTL_HOURS)
+
         # 1.64.0: GET /<id>/history — History einer Einzeldatei (vorher fiel
         # der Pfad in den Datei-Serve und lieferte die Datei selbst)
         if len(parts) == 2 and parts[1] == "history" and os.path.isfile(_id_path(parts[0])):
@@ -2320,15 +2374,16 @@ class Handler(BaseHTTPRequestHandler):
         ctype = "application/octet-stream"
         orig = None
         f_listed = False
+        f_meta = {}
         if os.path.isfile(mp):
             try:
                 with open(mp, "r", encoding="utf-8") as _f:
-                    m = json.load(_f)
-                ctype = m.get("ctype") or ctype
-                orig = m.get("name")
-                f_listed = bool(m.get("listed"))
+                    f_meta = json.load(_f) or {}
+                ctype = f_meta.get("ctype") or ctype
+                orig = f_meta.get("name")
+                f_listed = bool(f_meta.get("listed"))
             except Exception:
-                pass
+                f_meta = {}
         # once=1 files: auto-delete after the first successful read, so the
         # link works exactly once (burn-after-reading). The file is removed
         # before the body is written; a concurrent second GET gets 404.
@@ -2359,18 +2414,25 @@ class Handler(BaseHTTPRequestHandler):
             if _is_editable(ctype):
                 with open(fp, "rb") as _f:
                     content = _f.read()
+                is_md = (ctype == "text/markdown"
+                         or (orig or fid or "").lower().endswith((".md", ".markdown")))
                 return dirs.editor_page(self._kit(), title=orig or fid, content=content,
-                                        put_url=url, patch_url=url, back_url=url + "?download=1",
+                                        put_url=url, patch_url=url,
+                                        back_url=url if is_md else url + "?download=1",
                                         raw_url=url, etag=_etag_of(fp),
                                         history_url=f"{PREFIX}/{fid}/history",
-                                        markdown=ctype == "text/markdown")
+                                        markdown=is_md)
             return self._not_text_page(orig or fid, f"{PREFIX}/")
         if self.command == "GET" and f_listed:
             browse.record_view(ROOT, "file", fid)
-        if self._maybe_serve_markdown(fp, ctype, orig, fid):
+        _edit_url = (f"{PREFIX}/{fid}?edit=1" if not f_meta.get("retain") else None)
+        if self._maybe_serve_markdown(fp, ctype, orig, fid, meta=f_meta,
+                                      edit_url=_edit_url,
+                                      history_url=f"{PREFIX}/{fid}/history",
+                                      scope="file", key=fid):
             return
         self._serve_file(fp, ctype, orig, force_dl, fid,
-                         renderable=guard.renderable(self._meta_of(fid)))
+                         renderable=guard.renderable(f_meta or self._meta_of(fid)))
 
     def do_POST(self):
         if not self._rate(): return
@@ -2422,6 +2484,9 @@ class Handler(BaseHTTPRequestHandler):
         ok, listed = self._want_listed(qp)
         if not ok:
             return self._err(400, listed)
+        ok_cmt, cmt_flag = comments.parse_flag(qp)
+        if not ok_cmt:
+            return self._err(400, cmt_flag)
         if "name" in qp:
             name_hint = _safe_name(unquote(qp["name"][0]))[:128]
 
@@ -2482,6 +2547,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._render_flip(parts[0])
             return self._err(404, "not found")
 
+        # 1.79.0: POST /d/<key>?comments=1|0 or POST /<id>?comments=1|0 — toggle comments
+        if "comments" in qp and not want_dir and "url" not in qp and not share:
+            if parts and parts[0] == DIR_NS and len(parts) == 2 and parts[1]:
+                return comments.flip(self._kit(), parts[1], qp, scope="dir")
+            if len(parts) == 1 and parts[0] and parts[0] not in (DIR_NS, pics.NS):
+                return comments.flip(self._kit(), parts[0], qp, scope="file", ttl_hours=TTL_HOURS)
+
         # 1.76.0: POST /<id>?listed=1|0 — publish / withdraw a single file or
         # bundle in the public index (unlisted by default; see /help/files)
         if len(parts) == 1 and parts[0] and parts[0] not in (DIR_NS, pics.NS) \
@@ -2495,10 +2567,11 @@ class Handler(BaseHTTPRequestHandler):
                 and ("tag" in qp or "untag" in qp or "name" in qp):
             return self._file_tags(parts[0], qp)
 
-        # 1.66.0: POST /d/<key>/comments — Kommentar an ein Dir haengen
-        # (vor dem Add-Files-Zweig; der akzeptiert nur /d/<key>)
+        # 1.66.0 / 1.79.0: POST /d/<key>/comments or POST /<id>/comments
         if parts and parts[0] == DIR_NS and len(parts) == 3 and parts[2] == "comments":
-            return comments.post(self._kit(), parts[1])
+            return comments.post(self._kit(), parts[1], scope="dir")
+        if len(parts) == 2 and parts[1] == "comments" and parts[0] not in (DIR_NS, pics.NS):
+            return comments.post(self._kit(), parts[0], scope="file", ttl_hours=TTL_HOURS)
 
         # POST /d/<key> -> add files to an existing dir (multipart).
         # ?create=1 (1.57.0): create-or-get — ein fehlender benannter Dir
@@ -2597,7 +2670,7 @@ class Handler(BaseHTTPRequestHandler):
 
         # POST /?url=<url>[&name=<name>][&link=1] -> server-side import / link doc
         if "url" in qp:
-            return self._url_import(qp, tags, retained=retained, listed=listed)
+            return self._url_import(qp, tags, retained=retained, listed=listed, comments_enabled=cmt_flag)
 
         # POST /?dir=1[&name=<name>][&listed=1][&tag=..][&ttl=..] -> create a dir
         if want_dir:
@@ -2645,7 +2718,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._err(400, "no file part in multipart body")
             # multiple files -> bundle
             if len(named) > 1:
-                return self._store_bundle(named, retained=retained, slug=slug, listed=listed)
+                return self._store_bundle(named, retained=retained, slug=slug, listed=listed,
+                                          comments_enabled=cmt_flag)
             n, d, c = named[0]
             ttl = _ttl_or_400(self, qp, kind="dir")
             if ttl is False:
@@ -2654,7 +2728,7 @@ class Handler(BaseHTTPRequestHandler):
                 return dirs.share_store(self._kit(), d, _safe_name(n)[:128] or None, c, share, ttl,
                                          retained=retained)
             return self._store(d, _safe_name(n)[:128] or None, c, tags, ttl_seconds=ttl, once=once,
-                               retained=retained, slug=slug, listed=listed)
+                               retained=retained, slug=slug, listed=listed, comments_enabled=cmt_flag)
 
         # raw-body upload: body is the file content
         length = self.headers.get("Content-Length")
@@ -2685,7 +2759,7 @@ class Handler(BaseHTTPRequestHandler):
             return dirs.share_store(self._kit(), data, name_hint or None, ctype, share, ttl,
                                       retained=retained)
         return self._store(data, name_hint or None, ctype, tags, ttl_seconds=ttl, once=once,
-                           retained=retained, slug=slug, listed=listed)
+                           retained=retained, slug=slug, listed=listed, comments_enabled=cmt_flag)
 
     @_storage.locked("files")
     def _retain_flip(self, fid):
@@ -2845,7 +2919,7 @@ class Handler(BaseHTTPRequestHandler):
         })
         return self._send(200, body, "application/json")
 
-    def _url_import(self, qp, tags=None, retained=False, listed=False):
+    def _url_import(self, qp, tags=None, retained=False, listed=False, comments_enabled=None):
         """POST /?url=<u>[&name=<name>][&link=1]
         Default: fetch the remote document server-side and store it.
         link=1:  store the URL itself as a tiny redirect HTML document."""
@@ -2871,7 +2945,7 @@ class Handler(BaseHTTPRequestHandler):
         except _FetchError as e:
             return self._err(e.code, e.msg)
         return self._store(data, override or fname, ctype, tags, retained=retained, slug=slug,
-                           listed=listed)
+                           listed=listed, comments_enabled=comments_enabled)
 
     # 1.77.0: GET /browse moved to throway/browse.py (unified public search)
 
@@ -2908,7 +2982,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.rfile.read(length)
 
     def _store(self, data, name_hint, ctype, tags=None, ttl_seconds=None, once=False,
-               retained=False, slug=False, skip_guard=False, generated=False, listed=False):
+               retained=False, slug=False, skip_guard=False, generated=False, listed=False,
+               comments_enabled=None):
         # 1.75.0: ein Browser labelt .m4b gern als application/octet-stream —
         # der Name eines Medienfiles weiss es besser. Alles andere bleibt.
         ctype = media.effective_ctype(ctype, name_hint) or "application/octet-stream"
@@ -2945,6 +3020,8 @@ class Handler(BaseHTTPRequestHandler):
             meta["once"] = True
         if listed:
             meta["listed"] = True        # 1.76.0: public index /browse — default bleibt unlisted
+        if comments_enabled is not None:
+            meta["comments_enabled"] = bool(comments_enabled)
         # 1.71.0: identity implies renderable (generated: server doc, always)
         guard.mark_renderable(meta, self._is_authenticated(), force=generated)
         if tags:
@@ -2965,6 +3042,7 @@ class Handler(BaseHTTPRequestHandler):
             "writable": not meta.get("retain"),
             "renderable": guard.renderable(meta),
             "listed": bool(meta.get("listed")),
+            "comments_enabled": comments.enabled_for(meta),
             **({"render_hint": guard.RENDER_HINT}
                if not guard.renderable(meta) and guard.is_document_html(meta["ctype"]) else {}),
             **({"tags": meta["tags"]} if meta.get("tags") else {}),
@@ -2978,7 +3056,7 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._send(200, body, "application/json", {"X-Expires": str(lifetime), **_link})
 
-    def _store_bundle(self, files, retained=False, slug=False, listed=False):
+    def _store_bundle(self, files, retained=False, slug=False, listed=False, comments_enabled=None):
         """Store multiple files as a bundle directory; return JSON response."""
         clean = []
         total = 0
@@ -3024,6 +3102,8 @@ class Handler(BaseHTTPRequestHandler):
         }
         if listed:
             meta["listed"] = True        # 1.76.0: public index /browse
+        if comments_enabled is not None:
+            meta["comments_enabled"] = bool(comments_enabled)
         if retained:
             meta["retain"] = True          # token-gated: never expires
         else:
@@ -3070,8 +3150,10 @@ class Handler(BaseHTTPRequestHandler):
         # DELETE /d/<key>[/<file>] (or one of its comments)
         if parts and parts[0] == DIR_NS and len(parts) >= 2 and parts[1]:
             if len(parts) == 4 and parts[2] == "comments":
-                return comments.delete(self._kit(), parts[1], parts[3])
+                return comments.delete(self._kit(), parts[1], parts[3], scope="dir")
             return dirs.delete(self._kit(), parts[1], parts[1:])
+        if len(parts) == 3 and parts[1] == "comments" and parts[0] not in (DIR_NS, pics.NS):
+            return comments.delete(self._kit(), parts[0], parts[2], scope="file", ttl_hours=TTL_HOURS)
         fid = parts[0]
         fp = _id_path(fid)
         if os.path.isfile(fp):
@@ -3119,6 +3201,7 @@ class Handler(BaseHTTPRequestHandler):
             "writable": not meta.get("retain"),
             "renderable": guard.renderable(meta),
             "listed": bool(meta.get("listed")),
+            "comments_enabled": comments.enabled_for(meta),
             "persistence": _persistence_block("single", meta.get("expires")),
             "expires_at": _fmt_exp(meta.get("expires")),
         })
@@ -3128,10 +3211,13 @@ class Handler(BaseHTTPRequestHandler):
         if not self._rate(): return
         p = self.path.split("?", 1)[0].lstrip("/")
         parts = p.split("/")
-        # PUT /d/<key>/<file> -> edit a file inside a dir
+        # PUT /d/<key>/comments or PUT /<id>/comments -> 405
         if parts and parts[0] == DIR_NS and len(parts) == 3 and parts[2] == "comments":
             return self._err(405, "comments are created with POST, not PUT",
                              hint=f"POST {PUBLIC_BASE}/d/<key>/comments — see {PUBLIC_BASE}/help/comments")
+        if len(parts) == 2 and parts[1] == "comments" and parts[0] not in (DIR_NS, pics.NS):
+            return self._err(405, "comments are created with POST, not PUT",
+                             hint=f"POST {PUBLIC_BASE}/<id>/comments — see {PUBLIC_BASE}/help/comments")
         if parts and parts[0] == DIR_NS and len(parts) >= 3:
             return dirs.edit(self._kit(), parts[1], parts[1:], append=False)
         if parts and parts[0] == DIR_NS and len(parts) == 2 and parts[1]:
@@ -3228,9 +3314,11 @@ class Handler(BaseHTTPRequestHandler):
         if not self._rate(): return
         p = self.path.split("?", 1)[0].lstrip("/")
         parts = p.split("/")
-        # PATCH /d/<key>/<file> -> append to a file inside a dir
+        # PATCH /d/<key>/comments/<cid> or PATCH /<id>/comments/<cid>
         if parts and parts[0] == DIR_NS and len(parts) == 4 and parts[2] == "comments":
-            return comments.patch(self._kit(), parts[1], parts[3])
+            return comments.patch(self._kit(), parts[1], parts[3], scope="dir")
+        if len(parts) == 3 and parts[1] == "comments" and parts[0] not in (DIR_NS, pics.NS):
+            return comments.patch(self._kit(), parts[0], parts[2], scope="file", ttl_hours=TTL_HOURS)
         if parts and parts[0] == DIR_NS and len(parts) >= 3:
             return dirs.edit(self._kit(), parts[1], parts[1:], append=True)
         if parts and parts[0] == DIR_NS and len(parts) == 2 and parts[1]:
@@ -3509,6 +3597,7 @@ function copyDesc() {{
             "rate_limit_per_min": RATE_LIMIT,
             "retention_token": retain.ENABLED,
             "html_render_auth": guard.render_gate(),
+            "comments": comments.config_dict(),
             "safe_browsing": safebrowse.api_block(PUBLIC_BASE),
             "retention": {"available": retain.ENABLED,
                           "auth": "server-side token: Authorization: Bearer <token> or ?token=",

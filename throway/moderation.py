@@ -48,7 +48,7 @@ ADMIN_COOKIE = "ta_admin"
 _FLAGS_FILE = ".flags.meta"
 _LOCK = _storage.lock_for("moderation")
 _VALID_KINDS = ("file", "bundle", "dir", "gallery")
-_VALID_ACTIONS = ("delete", "unlist", "dismiss")
+_VALID_ACTIONS = ("delete", "unlist", "dismiss", "clear_comments")
 
 
 def _all_admin_tokens():
@@ -459,7 +459,7 @@ def post_admin_action(kit):
     obj_id = (params.get("id") or "").strip()
 
     if action not in _VALID_ACTIONS or kind not in _VALID_KINDS or not _safe_id(obj_id):
-        return kit.err(400, "invalid action (delete|unlist|dismiss), kind (file|bundle|dir|gallery), or id")
+        return kit.err(400, "invalid action (delete|unlist|dismiss|clear_comments), kind (file|bundle|dir|gallery), or id")
 
     root = kit.root
     if action == "delete":
@@ -471,6 +471,11 @@ def post_admin_action(kit):
         found = _apply_unlist(root, kind, obj_id)
         cleared = _clear_flag(root, kind, obj_id)
         if not found and not cleared:
+            return kit.err(404, "object not found")
+    elif action == "clear_comments":
+        from throway import comments as _comments
+        removed = _comments.clear_all(root, kind, obj_id)
+        if removed is None:
             return kit.err(404, "object not found")
     else:  # dismiss
         _clear_flag(root, kind, obj_id)
@@ -553,15 +558,19 @@ def _admin_page(kit, flagged, public_items, msg=""):
     pub_rows = []
     for e in public_items:
         fnote = f" · <b>{e['flags']} flags</b>" if e.get("flags") else ""
+        cnote = f" · {e['comments']} comments" if e.get("comments") else ""
         hbadge = " <span class='hbadge'>AUTO-HIDDEN</span>" if e.get("hidden") else ""
+        clr_btn = (_btn("clear_comments", e["kind"], e["id"], "Clear comments")
+                   if e.get("comments") else "")
         pub_rows.append(
             f"<li data-kind='{esc(e['kind'])}' data-id='{esc(e['id'])}'>"
             f"<div class='info'>"
             f"<div class='title'><span class='badge'>{esc(e['kind'])}</span>"
             f"<a href='{esc(e['url'])}' target='_blank' rel='noopener'>{esc(e['name'])}</a>{hbadge}</div>"
-            f"<div class='meta'>{kit.fmt_size(e['size'])} · {e.get('views', 0)} views · exp {esc(e['expires_at'] or '∞ retained')}{fnote}</div>"
+            f"<div class='meta'>{kit.fmt_size(e['size'])} · {e.get('views', 0)} views · exp {esc(e['expires_at'] or '∞ retained')}{cnote}{fnote}</div>"
             f"</div>"
             f"<div class='acts'>"
+            f"{clr_btn}"
             f"{_btn('unlist', e['kind'], e['id'], 'Unlist', 'warn')}"
             f"{_btn('delete', e['kind'], e['id'], 'Delete', 'danger')}"
             f"</div></li>"
@@ -657,6 +666,20 @@ def get_admin(kit, ttl_hours=4):
         item = {k: v for k, v in e.items() if not k.startswith("_")}
         item["flags"] = len(rec.get("reporters") or []) if rec else 0
         item["hidden"] = bool(rec and rec.get("hidden"))
+        # Count live comments on files/bundles/dirs for admin visibility
+        n_cmt = 0
+        if e["kind"] == "dir":
+            dm = dirs._meta(e["id"]) or {}
+            n_cmt = len(dm.get("comments") or [])
+        elif e["kind"] in ("file", "bundle"):
+            mp = (os.path.join(kit.root, e["id"], e["id"] + ".meta")
+                  if e["kind"] == "bundle" else os.path.join(kit.root, e["id"] + ".meta"))
+            try:
+                with open(mp, "r", encoding="utf-8") as _f:
+                    n_cmt = len((json.load(_f) or {}).get("comments") or [])
+            except Exception:
+                n_cmt = 0
+        item["comments"] = n_cmt
         public_clean.append(item)
 
     if kit.wants_agent_repr():

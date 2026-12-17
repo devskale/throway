@@ -54,11 +54,14 @@ def limits():
         "AUDIO_POOL_H": media.human(media.AUDIO_POOL),
         "AUDIO_MAX_FILE_BYTES": media.AUDIO_MAX_FILE,
         "AUDIO_MAX_FILE_MB": media.AUDIO_MAX_FILE // (1024 * 1024),
-        # 1.66.0: Kommentare (throway.comments)
+        # 1.66.0 / 1.79.0: Kommentare (throway.comments — privat + public Limits)
         "CMT_MAX_TEXT": comments.MAX_TEXT,
         "CMT_MAX_AUTHOR": comments.MAX_AUTHOR,
         "CMT_MAX_PER_DIR": comments.MAX_PER_DIR,
         "CMT_COOLDOWN": comments.COOLDOWN,
+        "CMT_PUB_MAX_TEXT": comments.PUBLIC_MAX_TEXT,
+        "CMT_PUB_MAX_PER_OBJ": comments.PUBLIC_MAX_PER_OBJ,
+        "CMT_PUB_COOLDOWN": comments.PUBLIC_COOLDOWN,
     }
 
 

@@ -41,13 +41,28 @@
   var OVERLAY = '#cmt-dock, #cmt-toggle, #cmt-pop, #cmt-armed, .cmt-pin, .cmt-area, .cmt-draw';
 
   // ── where am I? ────────────────────────────────────────────────────────
-  // The endpoint is derived from the page's own location: same-origin on every
-  // deployment (host and prefix vary) and a <base> tag cannot deflect it.
-  // Not a shared page (file://, no /d/<key>/) → the layer stays invisible.
-  var loc = /\/d\/([^/?#]+)\/[^/?#]*$/.exec(location.pathname);
-  if (!/^https?:$/.test(location.protocol) || !loc || document.getElementById('cmt-toggle')) return;
-  var BASE = location.pathname.slice(0, loc.index);
-  var API = BASE + '/d/' + loc[1] + '/comments';
+  // 1.79.0: prefer explicit <meta name="throway:comments-api"> (works for
+  // single files /<id>/comments as well as dirs /d/<key>/comments); fall back
+  // to deriving /d/<key>/comments from location.pathname for manual embeds.
+  if (!/^https?:$/.test(location.protocol) || document.getElementById('cmt-toggle')) return;
+  var optOut = document.querySelector('meta[name="throway:comments"]');
+  if (optOut && String(optOut.getAttribute('content') || '').toLowerCase() === 'off') return;
+  var metaApi = document.querySelector('meta[name="throway:comments-api"]');
+  var API = metaApi ? String(metaApi.getAttribute('content') || '').trim() : '';
+  var BASE = '';
+  if (API) {
+    var sc = document.querySelector('script[src*="assets/comments.js"]');
+    if (sc) {
+      var src = sc.getAttribute('src') || '';
+      var ai = src.indexOf('/assets/comments.js');
+      if (ai >= 0) BASE = src.slice(0, ai);
+    }
+  } else {
+    var loc = /\/d\/([^/?#]+)(?:\/[^/?#]*)?$/.exec(location.pathname);
+    if (!loc) return;
+    BASE = location.pathname.slice(0, loc.index);
+    API = BASE + '/d/' + loc[1] + '/comments';
+  }
   // The stylesheet lives next to this script; the UI is built once it is there
   // (or failed — an unstyled layer still works) so nothing flashes unstyled.
   if (document.getElementById('cmt-css')) return;   // a second tag
