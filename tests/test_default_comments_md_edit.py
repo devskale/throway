@@ -64,7 +64,21 @@ def test_private_dir_html_auto_injects_comments_and_respects_opt_outs(srv):
     # Opt-outs & raw/agent stay 100% byte-identical
     assert srv.get("/d/priv-sniff/report.html?comments=0", headers=BROWSER)[2] == HTML_DOC
     assert srv.get("/d/priv-sniff/report.html?raw=1", headers=BROWSER)[2] == HTML_DOC
-    assert srv.get("/d/priv-sniff/report.html", headers=AGENT)[2] == HTML_DOC
+    st_ag, hdrs_ag, raw_ag = srv.get("/d/priv-sniff/report.html", headers=AGENT)
+    assert st_ag == 200 and raw_ag == HTML_DOC
+
+    # 1.79.1: Variant ETag — a browser sending the RAW ETag in If-None-Match
+    # must NOT get 304 (otherwise browsers that cached the page before 1.79.0
+    # stay stuck without comments.js); sending the -cmt ETag gets 304.
+    raw_etag = {k.lower(): v for k, v in hdrs_ag.items()}["etag"]
+    cmt_etag = {k.lower(): v for k, v in hdrs.items()}["etag"]
+    assert cmt_etag != raw_etag and cmt_etag.endswith('-cmt"')
+    st_stale, _, page_fresh = srv.get("/d/priv-sniff/report.html",
+                                      headers={**BROWSER, "If-None-Match": raw_etag})
+    assert st_stale == 200 and b"assets/comments.js" in page_fresh
+    st_304, _, _ = srv.get("/d/priv-sniff/report.html",
+                           headers={**BROWSER, "If-None-Match": cmt_etag})
+    assert st_304 == 304
 
     # Meta opt-out & no double-inject
     optout = HTML_DOC.replace(b"</head>", b'<meta name="throway:comments" content="off"></head>')

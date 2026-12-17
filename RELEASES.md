@@ -1,11 +1,31 @@
 # throway — Releases
 
-**Current version:** `1.79.0`
+**Current version:** `1.79.1`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.79.1 — 2026-12-17 — Fix: eigener Varianten-ETag für `comments.js`-injiziertes Dir-HTML (kein veraltetes `304`)
+
+- **Anlass:** Wer eine private Dir-HTML-Seite (wie
+  `/d/firmenabc-sniff/firmenabc-sniff.html`) bereits *vor* `1.79.0` im
+  Browser offen hatte, schickte beim Reload `If-None-Match` mit dem rohen
+  Datei-ETag — `_serve_file` prüfte gegen den rohen ETag, antwortete
+  `304 Not Modified`, und der Browser zeigte weiter die gecachte Version
+  *ohne* `Comments`-Button.
+- **Fix (`store.py:_serve_file`):** `_inject_cmt` wird vor dem
+  `If-None-Match`-Check bestimmt; die browser-injizierte Variante trägt
+  einen eigenen Varianten-ETag (`"<raw>-cmt"`, plus `Vary: User-Agent`).
+  Alte Caches (und `?comments=0` → `?comments=1`-Flips) erhalten sofort
+  `200 OK` mit `comments.js`; Folge-Reloads mit `"-cmt"` liefern weiter
+  `304`. Agents, `?raw=1` und `If-Match` auf `PUT`/`PATCH` behalten den
+  exakten rohen Datei-ETag.
+- **Beweise:** Regressionstest in `tests/test_default_comments_md_edit.py`
+  (rohes `If-None-Match` als Browser → `200` + `comments.js`, `-cmt` →
+  `304`), `test_og.py`, `test_comments.py`, `test_edit_contract.py` grün;
+  `ruff` 0; live gegen `firmenabc-sniff.html` mit altem Raw-ETag → `200`.
 
 ## 1.79.0 — 2026-12-17 — Kommentare privat default ON, öffentlich opt-in & limitiert + leichtes `.md`-Editieren
 

@@ -206,7 +206,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.79.0"
+VERSION = "1.79.1"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -1937,12 +1937,33 @@ class Handler(BaseHTTPRequestHandler):
         if not renderable and guard.is_document_html(ctype):
             force_dl = True
         hint = {'Link': f'<{PUBLIC_BASE}/api>; rel="help"'} if self._is_agent() else None
+        # 1.79.1: Compute whether the response is the comments-injected browser
+        # variant BEFORE If-None-Match, and give that variant its own ETag
+        # ("<raw>-cmt"). Otherwise browsers that cached the raw HTML before
+        # 1.79.0 (or before ?comments=1) match If-None-Match -> 304 and stay
+        # stuck on the uninjected page without the Comments button.
+        _q = self.path.split("?", 1)[1] if "?" in self.path else ""
+        _ua = self.headers.get("User-Agent", "")
+        _is_crawler = og.is_crawler(_ua)
+        _eff_scope = scope or self._file_scope()
+        _inject_cmt = (
+            not force_dl and is_inline and ctype == "text/html"
+            and _eff_scope == "dir"
+            and not self._is_agent()
+            and not _is_crawler
+            and "raw=1" not in _q and "comments=0" not in _q
+            and not (self.headers.get("Range") or "").strip()
+            and meta is not None and comments.enabled_for(meta)
+        )
         # 1.62.0: starker ETag + If-None-Match -> 304 (Bedingungale GETs)
-        etag = _etag_of(fp)
+        raw_etag = _etag_of(fp)
+        etag = f'"{raw_etag.strip(chr(34))}-cmt"' if _inject_cmt else raw_etag
         inm = (self.headers.get("If-None-Match") or "").strip()
         if inm and _etag_match(inm, etag):
             self.send_response(304)
             self.send_header("ETag", etag)
+            if _inject_cmt:
+                self.send_header("Vary", "User-Agent")
             for k, v in (hint or {}).items():
                 self.send_header(k, v)
             if cache:
@@ -1952,22 +1973,11 @@ class Handler(BaseHTTPRequestHandler):
         # Social-card crawlers (Twitterbot & co.) get the page bytes PLUS
         # og:/twitter: meta injected — real browsers/agents stay untouched.
         # ?raw=1 is the byte-exact escape: no injection either.
-        _q = self.path.split("?", 1)[1] if "?" in self.path else ""
         if (not force_dl and is_inline and ctype == "text/html"
                 and "raw=1" not in _q
-                and og.is_crawler(self.headers.get("User-Agent", ""))):
+                and _is_crawler):
             return self._serve_html_card(fp, orig, fid)
-        # 1.79.0: Dir HTML pages served inline to browsers get comments.js
-        # automatically when enabled (private dirs = default ON, public = opt-in).
-        # Agents, ?raw=1, ?download=1, ?comments=0 and crawlers stay byte-identical.
-        _eff_scope = scope or self._file_scope()
-        if (not force_dl and is_inline and ctype == "text/html"
-                and _eff_scope == "dir"
-                and not self._is_agent()
-                and not og.is_crawler(self.headers.get("User-Agent", ""))
-                and "raw=1" not in _q and "comments=0" not in _q
-                and not (self.headers.get("Range") or "").strip()
-                and meta is not None and comments.enabled_for(meta)):
+        if _inject_cmt:
             return self._serve_html_comments(fp, etag, cache, key=key)
         # 1.74.0: Range -> 206. Ein Video im Browser seekt (und Safari
         # spielt ueberhaupt) nur mit Byte-Ranges. Gilt fuer jeden File-Serve
