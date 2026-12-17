@@ -511,7 +511,7 @@ def post_add(kit, key):
 
 @_locked
 def share_store(kit, data, name_hint, ctype, share, ttl_seconds=None,
-                retained=False):
+                retained=False, comments_enabled=None):
     """POST /?share=<name> — store a single file under a chosen, memorable
     name (create-or-get, like a named dir) at /d/<name>. Reuses the dir
     machinery: sliding lifetime (default 7d, ttl= clamped [4h,14d])."""
@@ -554,6 +554,8 @@ def share_store(kit, data, name_hint, ctype, share, ttl_seconds=None,
         else:
             meta["expires"] = now + ttl
             meta["max_age"] = ttl
+        if comments_enabled is not None:
+            meta["comments_enabled"] = bool(comments_enabled)
         kit.atomic_json(_meta_path(key), meta)
     fname = name_hint or "file"
     r = _write_files(kit, key, dirpath, meta, [(fname, data, ctype)], create=True)
@@ -1623,10 +1625,15 @@ HELP_TOPICS = {
    POST {PUBLIC_BASE}/?dir=1            -> unnamed dir, opaque id: browsers get
                                         adjective-scene-animal (swift-river-otter),
                                         agents hex-16 — &slug=1 opts in (1.68.0)
-   POST {PUBLIC_BASE}/?dir=1&name=<name>[&listed=1][&tag=<tag>][&ttl=<h|d>]
+   POST {PUBLIC_BASE}/?dir=1&name=<name>[&listed=1][&comments=0|1][&tag=<tag>][&ttl=<h|d>]
         -> named dir (create-or-get); flags apply only on first creation
    Naming: 5-32 chars, [a-z0-9-], must contain a letter, not a reserved word.
    - &listed=1 -> appears in the public listing GET {PUBLIC_BASE}/d
+   - &comments=0|1 -> COMMENTS ARE ON BY DEFAULT on private (unlisted) dirs
+     (HTML and rendered .md pages auto-load comments.js in browsers). Pass
+     &comments=0 at create (also on ?create=1 or ?share=) when you deliberately
+     want comments OFF. Public (&listed=1) dirs default OFF — pass &comments=1
+     to allow comments under stricter public limits (/help/comments).
    - &tag=<t>  -> up to 5 discoverability tags (lowercase [a-z0-9-])
    - &ttl=<h|d> -> SLIDING lifetime; default 7 days; anonymous capped at
      7d, registered sessions up to 14d (see /help/account).

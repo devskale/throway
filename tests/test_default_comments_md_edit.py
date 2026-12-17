@@ -241,3 +241,40 @@ def test_md_easy_edit_bar_editor_save_and_view_and_js_syntax(srv):
                 r = subprocess.run(["node", "--check"], input=js.encode("utf-8"),
                                    capture_output=True, timeout=10)
                 assert r.returncode == 0, r.stderr.decode("utf-8", "replace")
+
+
+def test_agent_can_disable_comments_at_upload_on_all_paths_and_discovers_it(srv):
+    """1.79.2: Agents discover comments are default ON for private links and can
+    deliberately disable them at upload/create via &comments=0 on every path."""
+    # 1. Single file upload with &comments=0
+    f = srv.jpost("/?name=quiet.md&comments=0", data=b"# Quiet\n",
+                  headers={"Content-Type": "text/markdown", **AGENT})[1]
+    assert f["comments_enabled"] is False
+    assert b"assets/comments.js" not in srv.get(f"/{f['id']}", headers=BROWSER)[2]
+    assert srv.post(f"/{f['id']}/comments", data=b'{"target":"h1","text":"x"}', headers=JSON_H)[0] == 403
+
+    # 2. Dir create-or-get: POST /d/<name>?create=1&comments=0 (was 404 before 1.79.2!)
+    body, ct = multipart([("page.html", HTML_DOC, "text/html")])
+    st, d = srv.jpost("/d/quiet-create-dir?create=1&comments=0", data=body,
+                      headers={"Content-Type": ct, **AGENT})
+    assert st == 200 and d["comments_enabled"] is False
+    assert b"assets/comments.js" not in srv.get("/d/quiet-create-dir/page.html", headers=BROWSER)[2]
+    assert srv.post("/d/quiet-create-dir/comments", data=b'{"target":"h1","text":"x"}', headers=JSON_H)[0] == 403
+
+    # 3. Share upload: POST /?share=<name>&comments=0
+    st, sh = srv.jpost("/?name=quiet.html&share=quiet-share-dir&comments=0", data=HTML_DOC,
+                       headers={"Content-Type": "text/html", **AGENT})
+    assert st == 200 and sh["comments_enabled"] is False
+    assert b"assets/comments.js" not in srv.get("/d/quiet-share-dir/quiet.html", headers=BROWSER)[2]
+
+    # 4. Agent discovery surfaces (/api, /help/*, /write_for_agents) all advertise default-ON + &comments=0
+    api = json.loads(srv.get("/api", headers=AGENT)[2])
+    assert "comments=0" in api["endpoints"]["upload"]["url"]
+    assert "comments=0" in api["endpoints"]["upload"]["note"]
+    assert "comments=0" in api["endpoints"]["create_dir"]["url"]
+    assert "comments=0" in api["endpoints"]["create_dir"]["note"]
+    assert "comments=0" in api["endpoints"]["add_to_dir"]["note"]
+    for path in ("/help/overview", "/help/files", "/help/dirs", "/write_for_agents"):
+        txt = srv.get(path, headers=AGENT)[2].decode("utf-8")
+        assert "comments=0" in txt, f"{path} missing &comments=0 guidance"
+

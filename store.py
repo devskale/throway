@@ -206,7 +206,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.79.1"
+VERSION = "1.79.2"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -795,6 +795,12 @@ HELP = {
 - Publishing markdown that renders for humans: any .md file renders as a
   self-contained HTML page in a browser; agents get the raw markdown
   (see /help/markdown).
+- Element-bound comments are ON BY DEFAULT on private (unlisted) uploads
+  and dirs (dir HTML + rendered .md pages auto-load comments.js in browsers).
+  If you intentionally want comments OFF on a private upload/dir, pass
+  &comments=0 on the upload/create call. Public (&listed=1) objects default
+  comments OFF — pass &comments=1 to allow them under stricter limits
+  (see /help/comments).
 
 WHAT IT IS NOT
 - Not permanent storage. Files are automatically deleted after their TTL.
@@ -811,9 +817,13 @@ Base URL: {PUBLIC_BASE}""",
         "body": """UPLOAD a file (raw body or multipart):
    POST {PUBLIC_BASE}/?name=filename.ext
    with the file bytes as the body.
-   -> Returns JSON: id, url, size, name, content_type, expires_in, expires_at.
+   -> Returns JSON: id, url, size, name, content_type, comments_enabled, expires_in, expires_at.
    IDs: browsers get adjective-scene-animal slugs (swift-river-otter),
    agents get hex-16 — add &slug=1 to opt in (&slug=0 to opt out).
+   COMMENTS: ON by default for private (unlisted) uploads — pass &comments=0
+   at upload/create to deliberately disable comments (or POST /<id>?comments=0
+   later). Public (&listed=1) uploads default OFF — pass &comments=1 to allow
+   comments under stricter public limits (/help/comments).
 
 LIFETIME (optional):
    POST {PUBLIC_BASE}/?name=x.txt&ttl=24h
@@ -2557,8 +2567,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._render_flip(parts[0])
             return self._err(404, "not found")
 
-        # 1.79.0: POST /d/<key>?comments=1|0 or POST /<id>?comments=1|0 — toggle comments
-        if "comments" in qp and not want_dir and "url" not in qp and not share:
+        # 1.79.0 / 1.79.2: POST /d/<key>?comments=1|0 or POST /<id>?comments=1|0 — toggle comments
+        # (never intercept ?create=1: POST /d/<name>?create=1&comments=0 creates with comments OFF)
+        if "comments" in qp and not want_dir and "url" not in qp and not share and "create=1" not in query:
             if parts and parts[0] == DIR_NS and len(parts) == 2 and parts[1]:
                 return comments.flip(self._kit(), parts[1], qp, scope="dir")
             if len(parts) == 1 and parts[0] and parts[0] not in (DIR_NS, pics.NS):
@@ -2736,7 +2747,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if share:
                 return dirs.share_store(self._kit(), d, _safe_name(n)[:128] or None, c, share, ttl,
-                                         retained=retained)
+                                         retained=retained, comments_enabled=cmt_flag)
             return self._store(d, _safe_name(n)[:128] or None, c, tags, ttl_seconds=ttl, once=once,
                                retained=retained, slug=slug, listed=listed, comments_enabled=cmt_flag)
 
@@ -2767,7 +2778,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if share:
             return dirs.share_store(self._kit(), data, name_hint or None, ctype, share, ttl,
-                                      retained=retained)
+                                      retained=retained, comments_enabled=cmt_flag)
         return self._store(data, name_hint or None, ctype, tags, ttl_seconds=ttl, once=once,
                            retained=retained, slug=slug, listed=listed, comments_enabled=cmt_flag)
 
@@ -3616,10 +3627,10 @@ function copyDesc() {{
             "endpoints": {
                 "upload": {
                     "method": "POST",
-                    "url": PUBLIC_BASE + "/?name=<filename>[&ttl=<h|d>][&share=<name>][&once=1][&listed=1][&slug=1]",
+                    "url": PUBLIC_BASE + "/?name=<filename>[&ttl=<h|d>][&share=<name>][&once=1][&listed=1][&comments=0|1][&slug=1]",
                     "body": "raw file bytes (or multipart/form-data with a file part)",
-                    "note": "POST a file (raw body or multipart), get a URL (ids: &slug=1). &ttl= extends — anonymous capped at {TTL_HOURS}h (403 beyond; a free registered session unlocks {TTL_MAX_D} days: POST /api/auth/register, /help/account). &share=<name> = memorable URL; &once=1 = burn-after-reading; retain token = never expires. Edits: ETag + If-Match (/help/edit). Details: /help/files", 
-                    "response": {"id": "str", "url": "str", "size": "int", "name": "str", "content_type": "str", "editable": "bool (content: text payload, PUT/PATCH work)", "writable": "bool (permission: writes accepted without token)", "listed": "bool (listed in the public index /browse)", "tags?": ["str"], "persistence": {"type": "single|dir|bundle", "expires_at": "str|null", "extendable_by": "none|activity", "max_age": "int|null", "retention?": "indefinite"}, "expires_in": "int|null", "expires_at": "str|null"},
+                    "note": "POST a file (raw body or multipart), get a URL (ids: &slug=1). Comments are ON BY DEFAULT for private uploads — pass &comments=0 to deliberately disable them at upload (public &listed=1 uploads default OFF; pass &comments=1 to allow). &ttl= extends — anonymous capped at {TTL_HOURS}h (403 beyond; free account unlocks {TTL_MAX_D}d: /help/account). &share=<name> = memorable URL; &once=1 = burn-after-reading; retain token = never expires. Edits: ETag + If-Match (/help/edit). Details: /help/files, /help/comments",
+                    "response": {"id": "str", "url": "str", "size": "int", "name": "str", "content_type": "str", "editable": "bool (content: text payload, PUT/PATCH work)", "writable": "bool (permission: writes accepted without token)", "listed": "bool (listed in the public index /browse)", "comments_enabled": "bool (default true on private uploads, false on listed=1; override with &comments=0|1)", "tags?": ["str"], "persistence": {"type": "single|dir|bundle", "expires_at": "str|null", "extendable_by": "none|activity", "max_age": "int|null", "retention?": "indefinite"}, "expires_in": "int|null", "expires_at": "str|null"},
                 },
                 "upload_bundle": {
                     "method": "POST",
@@ -3634,8 +3645,8 @@ function copyDesc() {{
                 "tag_file": {"method": "POST", "url": PUBLIC_BASE + "/<id>?tag=<t>[&tag=<t2>][&untag=<t3>]", "note": "update tags on an existing single file without touching its content or expiry. Tags: lowercase [a-z0-9-], 1-24 chars, max 5 per file."},
                 "list_file": {"method": "POST", "url": PUBLIC_BASE + "/<id>?listed=1", "note": "publish (listed=1) or withdraw (listed=0) an EXISTING single file or bundle in the public index GET /browse. Idempotent; ordinary uploads are unlisted by default; retained objects need the retain token. Responses carry listed: true|false. See /help/files.", "response": {"id": "str", "url": "str", "listed": "bool", "bundle?": True}},
                 "download_bundle_file": {"method": "GET", "url": PUBLIC_BASE + "/<id>/<filename>", "note": "serve a single file from a bundle (Range/206 supported); append &thumb=1 for a small cached WebP preview (raster images only; falls back to the original bytes)"},
-                "create_dir": {"method": "POST", "url": PUBLIC_BASE + "/?dir=1[&name=<name>][&listed=1][&tag=<tag>][&ttl=<h|d>][&write=1|<token>][&slug=1]", "note": "create a dir — unnamed (ids: &slug=1) or named (create-or-get, 5-32 chars [a-z0-9-]); flags (listed, tag, ttl, write, show) apply on first creation only; multipart parts become the initial files; ttl default {DIR_DEFAULT_D}d (anonymous capped at 7d, registered up to {TTL_MAX_D} days, see /help/account). &write=1 returns write_token once (writes need X-Throway-Write); &show=1 (retain token) = public show-dir. Add later: POST /d/<key>[?create=1]; edits carry ETags (If-Match). Details: /help/dirs", "response": {"id": "str", "url": "str", "dir": True, "editable": False, "writable": "bool (permission: true = open dir, writes without token; false = write/retain token needed — NEVER read-only)", "persistence": {"type": "dir", "expires_at": "str", "extendable_by": "activity", "max_age": "int"}, "files": [{"name": "str", "url": "str", "size": "int", "content_type": "str", "editable": "bool"}], "expires_at": "str", "max_age": "int", "name": "str?", "listed": "bool?", "open?": "bool (show-dir)", "tags": ["str"]}},
-                "add_to_dir": {"method": "POST", "url": PUBLIC_BASE + "/d/<key>", "body": "multipart/form-data file parts, or a raw body (filename from ?name=, default: the dir name)", "note": "add files to a dir; slides expires_at forward by ttl; 401 without the X-Throway-Write token when the dir is write-protected; 404 + hint when the dir does not exist — ?create=1 creates a missing named dir and adds the parts in one call; raw-body content type comes from the request or is guessed from the filename (1.58.1)"},
+                "create_dir": {"method": "POST", "url": PUBLIC_BASE + "/?dir=1[&name=<name>][&listed=1][&comments=0|1][&tag=<tag>][&ttl=<h|d>][&write=1|<token>][&slug=1]", "note": "create a dir — unnamed (ids: &slug=1) or named (create-or-get, 5-32 chars [a-z0-9-]); flags (listed, comments, tag, ttl, write, show) apply on first creation only; multipart parts become the initial files. Comments are ON BY DEFAULT on private dirs (HTML & .md auto-load comments.js) — pass &comments=0 to deliberately disable at creation (public &listed=1 dirs default OFF, pass &comments=1 to allow). ttl default {DIR_DEFAULT_D}d (anonymous capped at 7d, registered up to {TTL_MAX_D}d: /help/account). &write=1 returns write_token once; &show=1 (retain token) = public show-dir. Add later: POST /d/<key>[?create=1&comments=0|1]; edits carry ETags (If-Match). Details: /help/dirs, /help/comments", "response": {"id": "str", "url": "str", "dir": True, "editable": False, "writable": "bool (permission: true = open dir, writes without token; false = write/retain token needed — NEVER read-only)", "comments_enabled": "bool (default true on private dirs, false on listed=1; override with &comments=0|1)", "persistence": {"type": "dir", "expires_at": "str", "extendable_by": "activity", "max_age": "int"}, "files": [{"name": "str", "url": "str", "size": "int", "content_type": "str", "editable": "bool"}], "expires_at": "str", "max_age": "int", "name": "str?", "listed": "bool?", "open?": "bool (show-dir)", "tags": ["str"]}},
+                "add_to_dir": {"method": "POST", "url": PUBLIC_BASE + "/d/<key>", "body": "multipart/form-data file parts, or a raw body (filename from ?name=, default: the dir name)", "note": "add files to a dir; slides expires_at forward by ttl; 401 without the X-Throway-Write token when the dir is write-protected; 404 + hint when the dir does not exist — ?create=1 creates a missing named dir and adds the parts in one call (pass &comments=0 to disable default-on private comments on creation); raw-body content type comes from the request or is guessed from the filename (1.58.1)"},
                 "get_dir": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>", "note": "JSON listing for agents, HTML page for browsers"},
                 "get_dir_file": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>/<file>", "note": "fetch one file from a dir (Range/206 supported); append &thumb=1 for a small cached WebP preview (raster images only; falls back to the original bytes)"},
                 "dir_zip": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>?zip=1", "note": "download the whole dir as a zip"},

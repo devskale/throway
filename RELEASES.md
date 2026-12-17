@@ -1,11 +1,35 @@
 # throway — Releases
 
-**Current version:** `1.79.1`
+**Current version:** `1.79.2`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.79.2 — 2026-12-17 — Agent-Vertrag: Default-ON-Kommentare + `&comments=0` auf allen Upload-/Create-Pfaden
+
+- **Anlass:** „Der Agent sollte wissen, dass Kommentare default an sind —
+  manchmal will der Agent es gewollt aus haben, dann muss er es beim
+  Uploaden abschalten (`&comments=0`).“
+- **Fixes (zwei echte Lücken gefunden):**
+  - `POST /d/<name>?create=1&comments=0` wurde zuvor vom `comments`-Flip-
+    Branch abgefangen (`404 not found` statt Dir-Create mit `comments_enabled:
+    false`). Jetzt sauber getrennt (`and "create=1" not in query`).
+  - `POST /?share=<name>&comments=0` (raw + multipart) reicht
+    `comments_enabled` jetzt an `dirs.share_store` durch.
+- **Agent-Discovery auf allen Primärflächen (`store.py`, `dirs.py`, `AGENTS.md`, `API.md`):**
+  - `/api`: `upload`, `create_dir` und `add_to_dir` nennen jetzt explizit
+    `[&comments=0|1]`, `comments_enabled` im Response-Schema und die Regel
+    „ON by default on private uploads/dirs — pass `&comments=0` at
+    upload/create to disable“.
+  - `HELP` (`overview`, `files`, `dirs` — und damit automatisch `GET /`
+    für Agents und `GET /write_for_agents`) dokumentieren die Default-ON-
+    Regel und `&comments=0` zum Abschalten beim Upload.
+- **Beweise:** `tests/test_default_comments_md_edit.py` (+1: `create=1&comments=0`,
+  `share=&comments=0`, raw `?comments=0` sowie Agent-Discovery in `/api`,
+  `/help/overview`, `/help/files`, `/help/dirs`, `/write_for_agents`);
+  Tests + `validate-live` + `ruff` 0 + `release-check.sh` grün.
 
 ## 1.79.1 — 2026-12-17 — Fix: eigener Varianten-ETag für `comments.js`-injiziertes Dir-HTML (kein veraltetes `304`)
 

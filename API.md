@@ -537,9 +537,13 @@ POST   /d/<key>?comments=1|0       (or /<id>?comments=1|0) — enable / disable 
     (`THROWAWAY_PRIVATE_COMMENTS_DEFAULT=1`). Browsers automatically get
     `assets/comments.js` injected on dir HTML pages (`/d/<key>/*.html`,
     `/d/<key>` `index.html`) and all rendered Markdown pages (single files
-    `/<id>` and dir `.md` files). Opt out via `?comments=0` or
-    `<meta name="throway:comments" content="off">`. Agents, `?raw=1` and
-    `?download=1` always stay byte-identical.
+    `/<id>` and dir `.md` files). **To deliberately disable comments on a
+    private upload/dir, pass `&comments=0` at upload/create**
+    (`POST /?name=…&comments=0`, `POST /?dir=1&name=…&comments=0`,
+    `POST /d/<name>?create=1&comments=0`, `POST /?share=<name>&comments=0`),
+    flip later with `POST …?comments=0`, or add `<meta name="throway:comments"
+    content="off">`. Agents, `?raw=1` and `?download=1` always stay
+    byte-identical.
   - **Public (`listed: true`):** comments are **OFF by default**
     (`THROWAWAY_PUBLIC_COMMENTS_DEFAULT=0`; `POST …/comments` → `403`, no
     JS injected) until explicitly enabled (`?comments=1` at create or via

@@ -18,6 +18,9 @@ Auth:      none required for the base service. Two opt-in gates: retain
            (POST /api/auth/register) for lifetimes beyond 4h/7d (up to 14d)
 HTML:      renders as a page only with identity (retain token or account
            session, since 1.71.0); anonymous HTML is delivered as a download
+Comments:  ON by default on private (unlisted) uploads & dirs — pass
+           &comments=0 at upload/create to deliberately turn them off;
+           public (listed=1) objects default OFF (&comments=1 to allow)
 ```
 
 > **CODING_RULES.md lesen vor jeder Code-Änderung** — Release-Checkliste,
@@ -166,13 +169,17 @@ Full table: `GET /help/errors`.
   **`GET /help/moderation`**.
 - **Comments default ON on private links, opt-in & limited on public links (since 1.79.0):**
   private (`listed: false`) dir HTML pages and rendered Markdown pages (dirs
-  & single files `/<id>/comments`) have `comments.js` active by default
-  (opt out: `?comments=0`; `?raw=1` & agents stay byte-identical). Public
-  (`listed=1`) objects have comments OFF (`403`) unless explicitly allowed
-  with `?comments=1` (create or `POST …?comments=1`), with stricter
-  env-tunable limits (`THROWAWAY_PUBLIC_COMMENT_*`, live in `/api` →
-  `comments`). Rendered `.md` pages also carry a top `Edit` action bar
-  (`e` shortcut) + `Save & view` in `?edit=1`. Details: **`GET /help/comments`**.
+  & single files `/<id>/comments`) have `comments.js` active **by default** —
+  if an agent intentionally wants comments **OFF** on a private upload/dir,
+  pass **`&comments=0`** on the upload/create call (`POST /?name=…&comments=0`,
+  `POST /?dir=1&name=…&comments=0`, `POST /d/<name>?create=1&comments=0`,
+  `POST /?share=<name>&comments=0`; or flip later with `POST …?comments=0`;
+  `?raw=1` & agents always stay byte-identical). Public (`listed=1`) objects
+  have comments OFF (`403`) unless explicitly allowed with `?comments=1`
+  (create or `POST …?comments=1`), with stricter env-tunable limits
+  (`THROWAWAY_PUBLIC_COMMENT_*`, live in `/api` → `comments`). Rendered
+  `.md` pages also carry a top `Edit` action bar (`e` shortcut) + `Save & view`
+  in `?edit=1`. Details: **`GET /help/comments`**.
 
 ## Retention — indefinite objects (token-gated, seit 1.44.0)
 
