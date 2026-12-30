@@ -48,7 +48,7 @@ SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000
 _USERS_FILE = None            # set via _users_file() (env at first touch)
 _store: Optional[dict] = None
 _store_mtime = -1.0
-_lock = threading.Lock()
+_lock = threading.RLock()
 
 # ── rate walls (in-memory; restart resets — acceptable, blueprint) ────
 _ip_windows: dict[str, list[float]] = {}
@@ -102,26 +102,27 @@ def _load_store() -> dict:
 
 def _save_store() -> None:
     """Atomic tmp+rename, 0600. Raises on failure (port-fix: never silent)."""
-    now = time.time() * 1000
-    s = _load_store()
-    s["tokens"] = [t for t in s["tokens"] if t["expires_ms"] > now]
-    s["sessions"] = [x for x in s["sessions"] if x["expires_ms"] > now]
-    payload = json.dumps(s, indent=1)
-    d = os.path.dirname(os.path.abspath(_users_file())) or "."
-    fd, tmp = tempfile.mkstemp(dir=d, prefix=".users-auth-", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(payload)
-        os.chmod(tmp, stat.S_IRUSR | stat.S_IWUSR)
-        os.replace(tmp, _users_file())
-        global _store_mtime
-        _store_mtime = os.stat(_users_file()).st_mtime
-    except OSError:
+    with _lock:
+        now = time.time() * 1000
+        s = _load_store()
+        s["tokens"] = [t for t in s["tokens"] if t["expires_ms"] > now]
+        s["sessions"] = [x for x in s["sessions"] if x["expires_ms"] > now]
+        payload = json.dumps(s, indent=1)
+        d = os.path.dirname(os.path.abspath(_users_file())) or "."
+        fd, tmp = tempfile.mkstemp(dir=d, prefix=".users-auth-", suffix=".tmp")
         try:
-            os.unlink(tmp)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(payload)
+            os.chmod(tmp, stat.S_IRUSR | stat.S_IWUSR)
+            os.replace(tmp, _users_file())
+            global _store_mtime
+            _store_mtime = os.stat(_users_file()).st_mtime
         except OSError:
-            pass
-        raise
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
 
 
 # ── canonicalization + hashing ────────────────────────────────────────
@@ -167,20 +168,23 @@ def _sweep_walls(now: float) -> None:
 
 
 def note_register_attempt(ip: str) -> bool:
-    now = time.time() * 1000
-    _sweep_walls(now)
-    w = _ip_windows.setdefault(ip or "?", [])
-    w[:] = [x for x in w if x > now - 3_600_000]
-    w.append(now)
-    return len(w) <= 10
+    with _lock:
+        now = time.time() * 1000
+        _sweep_walls(now)
+        w = _ip_windows.setdefault(ip or "?", [])
+        w[:] = [x for x in w if x > now - 3_600_000]
+        w.append(now)
+        return len(w) <= 10
 
 
 def _mail_cooldown_ok(norm: str) -> bool:
-    return time.time() * 1000 - _mail_cooldown.get(norm, 0) >= 60_000
+    with _lock:
+        return time.time() * 1000 - _mail_cooldown.get(norm, 0) >= 60_000
 
 
 def _note_mail_sent(norm: str) -> None:
-    _mail_cooldown[norm] = time.time() * 1000
+    with _lock:
+        _mail_cooldown[norm] = time.time() * 1000
 
 
 # ── registration mode + day-cap ───────────────────────────────────────
@@ -224,34 +228,37 @@ def _invite_codes() -> list[str]:
 # ── tokens + sessions ─────────────────────────────────────────────────
 def _mint_token(purpose: str, norm: str) -> str:
     token = secrets.token_urlsafe(32)
-    _load_store()["tokens"].append({
-        "hash": hashlib.sha256(token.encode()).hexdigest(),
-        "purpose": purpose, "norm": norm,
-        "expires_ms": time.time() * 1000 + TOKEN_TTL_MS})
-    _save_store()
+    with _lock:
+        _load_store()["tokens"].append({
+            "hash": hashlib.sha256(token.encode()).hexdigest(),
+            "purpose": purpose, "norm": norm,
+            "expires_ms": time.time() * 1000 + TOKEN_TTL_MS})
+        _save_store()
     return token
 
 
 def _consume_token(token: str, purpose: str) -> Optional[dict]:
     h = hashlib.sha256(str(token or "").encode()).hexdigest()
-    s = _load_store()
-    for i, t in enumerate(s["tokens"]):
-        if t["hash"] == h and t["purpose"] == purpose:
-            s["tokens"].pop(i)
-            _save_store()
-            if t["expires_ms"] < time.time() * 1000:
-                return None
-            return t
+    with _lock:
+        s = _load_store()
+        for i, t in enumerate(s["tokens"]):
+            if t["hash"] == h and t["purpose"] == purpose:
+                s["tokens"].pop(i)
+                _save_store()
+                if t["expires_ms"] < time.time() * 1000:
+                    return None
+                return dict(t)
     return None
 
 
 def issue_session(norm: str) -> str:
     token = secrets.token_urlsafe(32)
-    _load_store()["sessions"].append({
-        "hash": hashlib.sha256(token.encode()).hexdigest(),
-        "norm": norm,
-        "expires_ms": time.time() * 1000 + SESSION_TTL_MS})
-    _save_store()
+    with _lock:
+        _load_store()["sessions"].append({
+            "hash": hashlib.sha256(token.encode()).hexdigest(),
+            "norm": norm,
+            "expires_ms": time.time() * 1000 + SESSION_TTL_MS})
+        _save_store()
     return token
 
 
@@ -260,31 +267,35 @@ def session_norm(token: str) -> Optional[str]:
         return None
     h = hashlib.sha256(token.encode()).hexdigest()
     now = time.time() * 1000
-    for x in _load_store()["sessions"]:
-        if x["hash"] == h:
-            if x["expires_ms"] > now:
-                return x["norm"]
-            return None
+    with _lock:
+        for x in _load_store()["sessions"]:
+            if x["hash"] == h:
+                if x["expires_ms"] > now:
+                    return x["norm"]
+                return None
     return None
 
 
 def drop_session(token: str) -> None:
     h = hashlib.sha256(token.encode()).hexdigest()
-    s = _load_store()
-    s["sessions"] = [x for x in s["sessions"] if x["hash"] != h]
-    _save_store()
+    with _lock:
+        s = _load_store()
+        s["sessions"] = [x for x in s["sessions"] if x["hash"] != h]
+        _save_store()
 
 
 def revoke_sessions(norm: str) -> None:
-    s = _load_store()
-    s["sessions"] = [x for x in s["sessions"] if x["norm"] != norm]
-    _save_store()
+    with _lock:
+        s = _load_store()
+        s["sessions"] = [x for x in s["sessions"] if x["norm"] != norm]
+        _save_store()
 
 
 def registered_user(norm: str) -> Optional[dict]:
-    for u in _load_store()["users"]:
-        if u["norm"] == norm:
-            return u
+    with _lock:
+        for u in _load_store()["users"]:
+            if u["norm"] == norm:
+                return dict(u)
     return None
 
 
@@ -325,41 +336,47 @@ def register_user(email, passphrase, invite_code=None, ip=None) -> dict:
         return {"status": "exists"}
     if not _mail_cooldown_ok(n["norm"]):
         return {"status": "cooldown"}
-    s = _load_store()
-    if existing is None:
-        s["users"].append({"email": n["original"], "norm": n["norm"],
-                           "hash": hash_passphrase(passphrase),
-                           "status": "pending",
-                           "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                           "invite": (invite_code or None)})
-    else:
-        existing["hash"] = hash_passphrase(passphrase)   # pending re-register
-    token = _mint_token("verify", n["norm"])
+    pw_hash = hash_passphrase(passphrase)
+    with _lock:
+        s = _load_store()
+        existing_ref = next((u for u in s["users"] if u["norm"] == n["norm"]), None)
+        if existing_ref is None:
+            if _created_today_count() >= _daily_new_users_max():
+                return {"status": "day-cap"}
+            s["users"].append({"email": n["original"], "norm": n["norm"],
+                               "hash": pw_hash,
+                               "status": "pending",
+                               "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                               "invite": (invite_code or None)})
+        elif existing_ref["status"] == "active":
+            return {"status": "exists"}
+        else:
+            existing_ref["hash"] = pw_hash   # pending re-register
+        token = _mint_token("verify", n["norm"])
     try:
         mailer.send_verify_email(n["original"],
                                  f"{_public_base()}/api/auth/verify?token={token}")
         _note_mail_sent(n["norm"])
     except mailer.MailBudgetError:
-        _save_store()
         return {"status": "mail-failed"}
     except Exception:
-        _save_store()   # user+token survive — resend can recover
         return {"status": "mail-failed"}
-    _save_store()
-    return {"status": "pending-resent" if existing else "created"}
+    return {"status": "pending-resent" if existing_ref else "created"}
 
 
 def verify_registration(token: str) -> Optional[dict]:
-    t = _consume_token(token, "verify")
-    if not t:
-        return None
-    u = registered_user(t["norm"])
-    if not u:
-        return None
-    was_pending = u["status"] == "pending"
-    u["status"] = "active"
-    _save_store()
-    return {"user": u["norm"], "email": u["email"], "was_pending": was_pending}
+    with _lock:
+        t = _consume_token(token, "verify")
+        if not t:
+            return None
+        s = _load_store()
+        u = next((x for x in s["users"] if x["norm"] == t["norm"]), None)
+        if not u:
+            return None
+        was_pending = u["status"] == "pending"
+        u["status"] = "active"
+        _save_store()
+        return {"user": u["norm"], "email": u["email"], "was_pending": was_pending}
 
 
 def resend_verification(email, ip=None) -> dict:
@@ -407,17 +424,20 @@ def request_reset(email, ip=None) -> dict:
 def consume_reset(token: str, new_passphrase) -> dict:
     if not isinstance(new_passphrase, str) or len(new_passphrase) < 8:
         return {"status": "weak-passphrase"}
-    t = _consume_token(token, "reset")
-    if not t:
-        return {"status": "invalid-token"}
-    u = registered_user(t["norm"])
-    if not u:
-        return {"status": "invalid-token"}
-    u["hash"] = hash_passphrase(new_passphrase)
-    u["status"] = "active"
-    _save_store()
-    revoke_sessions(t["norm"])          # OWASP: identity change kills sessions
-    return {"status": "ok", "user": u["norm"]}
+    pw_hash = hash_passphrase(new_passphrase)
+    with _lock:
+        t = _consume_token(token, "reset")
+        if not t:
+            return {"status": "invalid-token"}
+        s = _load_store()
+        u = next((x for x in s["users"] if x["norm"] == t["norm"]), None)
+        if not u:
+            return {"status": "invalid-token"}
+        u["hash"] = pw_hash
+        u["status"] = "active"
+        s["sessions"] = [x for x in s["sessions"] if x["norm"] != t["norm"]]
+        _save_store()
+        return {"status": "ok", "user": u["norm"]}
 
 
 # ── login (dummy-scrypt for unknown addresses — timing parity) ────────

@@ -29,6 +29,7 @@ via remove_gallery instead).
 """
 import json
 import os
+import tempfile
 import threading
 
 _LOCKS = {}
@@ -56,10 +57,19 @@ def locked(ns):
 
 
 def atomic_json(path, obj):
-    """Write JSON atomically (tmp + os.replace) — concurrent readers never
-    see a partial file. Retro 1.45.2 / 2026-10-02 hard-validate:
-    non-atomic meta writes lost files under parallel writes."""
-    tmp = path + ".part"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(obj, f)
-    os.replace(tmp, path)
+    """Write JSON atomically (unique tmp + os.replace) — concurrent readers
+    never see a partial file, and concurrent writers never clobber each
+    other's temp file."""
+    d = os.path.dirname(os.path.abspath(path)) or "."
+    base = os.path.basename(path)
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=f".{base}.", suffix=".part")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(obj, f)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise

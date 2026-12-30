@@ -267,7 +267,7 @@ THROWAWAY_PREFIX="" THROWAWAY_ROOT=./data STORE_PORT=8111 .venv/bin/python store
 ### Run the test suite
 
 ```bash
-# 462 behavior & unit tests (spawns real store.py subprocesses against tmp storage)
+# 512 behavior & unit tests (spawns real store.py subprocesses against tmp storage)
 .venv/bin/python -m pytest tests/ -q
 
 # Lint & release consistency check

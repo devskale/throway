@@ -96,8 +96,8 @@ def _inline(s):
         return '<a href="%s">%s</a>' % (_html.escape(url, quote=True), text)
 
     s = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", _link, s)
-    s = re.sub(r"(?<![\"'=\w])(https?://[^\s<>\x00]+[^\s<>\x00.,;:!?])",
-               lambda m: '<a href="%s">%s</a>' % (m.group(1), m.group(1)), s)
+    s = re.sub(r"(?<![\"'=\w])(https?://[^\s<>\"'\x00]+[^\s<>\"'\x00.,;:!?])",
+               lambda m: '<a href="%s">%s</a>' % (_html.escape(m.group(1), quote=True), m.group(1)), s)
     s = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", s)
     s = re.sub(r"(?<!\*)\*([^*\s][^*]*?)\*(?!\*)", r"<em>\1</em>", s)
     s = re.sub(r"(?<!_)__([^_]+)__(?!_)", r"<strong>\1</strong>", s)
@@ -248,13 +248,14 @@ def fragment(text):
 
 
 def render(text, title=None, raw_url=None, og=None, edit_url=None,
-           history_url=None, comments_html=""):
+           history_url=None, comments_html="", csp_nonce=None):
     """Render markdown text as a full, self-contained HTML page.
     title: filename (page <title> fallback if no `# ` heading exists).
     raw_url: if given, links to the raw markdown source.
     edit_url: if given, shows a prominent Edit button (+ 'e' shortcut) in the top bar.
     history_url: if given, links to the edit history in the top bar.
     comments_html: optional <meta>/<script> snippet to enable pin comments.
+    csp_nonce: optional CSP nonce added to the inline action-bar <script> tag.
     og: dict (url=canonical URL, optional title/image overrides)."""
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     body, first_h1 = _blocks(lines)
@@ -282,9 +283,11 @@ def render(text, title=None, raw_url=None, og=None, edit_url=None,
                         % _html.escape(raw_url, quote=True))
             btns.append('<button type="button" class="mdbtn" id="mdCopyBtn">Copy MD</button>')
         bar = '<nav class="mdbar" aria-label="Document actions">%s</nav>' % "".join(btns)
-        cfg = _json.dumps({"edit": edit_url or "", "raw": raw_url or ""})
+        cfg = _json.dumps({"edit": edit_url or "", "raw": raw_url or ""}).replace("<", "\\u003c")
+        script_open = ('<script nonce="%s">' % _html.escape(csp_nonce, quote=True)
+                       if csp_nonce else "<script>")
         bar_js = (
-            "<script>(function(){"
+            f"{script_open}(function(){{"
             f"var C={cfg};"
             "if(C.edit){document.addEventListener('keydown',function(ev){"
             "if(ev.key==='e'&&!ev.metaKey&&!ev.ctrlKey&&!ev.altKey){"

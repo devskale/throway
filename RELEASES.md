@@ -1,11 +1,63 @@
 # throway — Releases
 
-**Current version:** `1.79.4`
+**Current version:** `1.79.5`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.79.5 — 2026-12-30 — Security-, Concurrency- & Runtime-Härtung (SOTA-Review P0–P2)
+
+- **P0 (Security & Reliability):**
+  - **Markdown-XSS & CSP (`throway/mdrender.py`, `store.py`):** Autolink-Regex
+    schließt `"`/`'` aus und escaped `href`-Attribute explizit; `<` im Inline-
+    Config-JSON wird als `\u003c` escaped; gerenderte `.md`-Seiten liefern eine
+    strikte Nonce-basierte `Content-Security-Policy` plus
+    `Referrer-Policy: no-referrer`.
+  - **`Content-Length`-Validierung & Ein-Response-Invariante (`store.py`,
+    `throway/pics.py`):** `_content_length()` weist negative oder
+    nicht-numerische Werte strikt mit genau einer `400`-Antwort und
+    `Connection: close` ab; `_responded`-Guard in `_send()` verhindert
+    Phantom-Doppelantworten (z. B. `413` + `411` bei übergroßem `PUT`).
+  - **SMTP-Transport (`throway/mailer.py`):** Frische `with _open_transport()`-
+    Verbindung je Versand statt gecachtem Idle-Socket und permanent gelatchtem
+    `_transport_error`; Budget-Zähler per `threading.Lock` geschützt.
+- **P1 (HTTP-Runtime & Proxy-Härtung):**
+  - **Timeouts & Daemon-Threads (`store.py`):** `Handler.timeout =
+    THROWAWAY_SOCKET_TIMEOUT` (Default `30` s) und `StoreServer.daemon_threads
+    = True` gegen hängende Clients / belegte Big-Upload-Slots.
+  - **Proxy-sichere Client-IP (`store.py`):** `_client_ip()` vertraut
+    Forwarded-Headern nur von vertrauenswürdigen Proxy-Peers (Loopback /
+    RFC 1918 / ULA / Link-Local / `THROWAWAY_TRUSTED_PROXIES`), bevorzugt
+    `X-Real-IP` und liest `X-Forwarded-For` von rechts (optional
+    `THROWAWAY_TRUSTED_PROXY_HOPS`), sodass Client-Spoofing weder Rate-Limits
+    noch Spam-Flag-Deduplizierung umgeht.
+  - **`Secure`-Cookies & begrenzte Maps (`store.py`, `throway/moderation.py`,
+    `throway/comments.py`):** `ta_session` und `ta_admin` tragen `; Secure`
+    bei HTTPS; `_hits` und `_RECENT` sind gelockt und räumen abgelaufene
+    Einträge periodisch auf.
+- **P2 (Concurrency, Parser, SSRF & Pics):**
+  - **Atomare Writes & Lock-Disziplin (`throway/storage.py`, `throway/comments.py`,
+    `throway/authreg.py`, `store.py`):** `atomic_json()` nutzt eindeutige
+    `tempfile.mkstemp`-Tempdateien; Kommentare nutzen den Owner-Lock
+    (`dirs`/`files`) mit vollständigem RMW unter Lock; `authreg` nutzt `RLock`
+    über alle Store-Mutationen; Einzeldatei-Mutationen (`PUT`/`PATCH`/Tags/
+    Idempotenz/History) unter `"files"` gelockt, doppelter Decorator auf
+    `_list_flip` entfernt.
+  - **Multipart & SSRF (`store.py`):** `_parse_multipart()` stellt den
+    `Content-Type`-Header vor `BytesParser` (RFC 5987 `filename*=UTF-8''…` +
+    Header > 200 B); `_assert_public_host()` prüft `not ip.is_global` (inkl.
+    CGNAT `100.64.0.0/10`) und pinnt die Verbindung pro Hop auf die geprüfte IP
+    (TLS-SNI & Zertifikat bleiben auf dem Hostnamen — kein DNS-Rebinding).
+  - **Pics-Metadaten & Contract (`throway/pics.py`, `throway/contract.py`):**
+    Lossless-Stripping auch für PNG (`eXIf`/`tEXt`/`zTXt`/`iTXt`) und WebP
+    (`EXIF`/`XMP `); Pixel-Kappe `THROWAWAY_PICS_MAX_PIXELS` (Default 50 MP);
+    411-Fehlercode in `contract.py` auf `length_required` abgeglichen;
+    import-sicheres `os.makedirs(ROOT)`.
+- **Beweise:** `pytest tests/` **512 passed** (inkl. `tests/test_hardening.py` +
+  `tests/test_mdrender.py`), `ruff` 0, `validate-matrix` 30/30, `validate-gaps`
+  37/37, `validate-live` 54/54, `release-check.sh` grün.
 
 ## 1.79.4 — 2026-12-17 — GitHub-README überarbeitet + 7 kuratierte Screenshots (`docs/screens/`)
 

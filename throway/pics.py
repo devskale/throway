@@ -85,6 +85,7 @@ _SIZES = "(max-width:420px) 46vw, (max-width:900px) 30vw, 17vw"
 PICS_QUALITY = int(os.environ.get("THROWAWAY_PICS_QUALITY", "") or 90)
 PICS_QUALITY_FLOOR = int(os.environ.get("THROWAWAY_PICS_QUALITY_FLOOR", "") or 65)
 PICS_TARGET = int(os.environ.get("THROWAWAY_PICS_TARGET_BYTES", "") or 1024 * 1024)  # HQ cap
+PICS_MAX_PIXELS = int(os.environ.get("THROWAWAY_PICS_MAX_PIXELS", "") or 50_000_000)
 PICS_ADMIN_TOKEN = os.environ.get("THROWAWAY_PICS_ADMIN_TOKEN", "")  # superadmin
 PICS_PAGE = 60          # gallery thumbs per page
 PICS_ADMIN_PAGE = 48    # admin thumbs per page
@@ -177,6 +178,67 @@ def strip_jpeg_exif(data):
 
 
 _KEEP_FORMATS = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
+_PNG_SIG = b"\x89PNG\r\n\x1a\n"
+_PNG_DROP_CHUNKS = frozenset((b"eXIf", b"tEXt", b"zTXt", b"iTXt"))
+
+
+def strip_png_metadata(data):
+    """Losslessly remove EXIF/text metadata chunks (eXIf, tEXt, zTXt, iTXt)
+    from a PNG while preserving pixels (IDAT) and color profile chunks.
+    Returns the input unchanged on any structural surprise."""
+    if not data.startswith(_PNG_SIG):
+        return data
+    out = bytearray(_PNG_SIG)
+    i, n = 8, len(data)
+    try:
+        while i + 12 <= n:
+            clen = int.from_bytes(data[i:i + 4], "big")
+            ctype = data[i + 4:i + 8]
+            end = i + 12 + clen
+            if end > n:
+                return data
+            if ctype not in _PNG_DROP_CHUNKS:
+                out += data[i:end]
+            i = end
+            if ctype == b"IEND":
+                return bytes(out)
+    except Exception:
+        return data
+    return data
+
+
+def strip_webp_metadata(data):
+    """Losslessly remove EXIF and XMP metadata chunks from a WebP RIFF
+    container and clear their presence bits in VP8X. Pixels stay byte-
+    identical. Returns the input unchanged on any structural surprise."""
+    if len(data) < 12 or data[:4] != b"RIFF" or data[8:12] != b"WEBP":
+        return data
+    chunks = []
+    i, n = 12, len(data)
+    dropped = False
+    try:
+        while i + 8 <= n:
+            fourcc = data[i:i + 4]
+            clen = int.from_bytes(data[i + 4:i + 8], "little")
+            pad = clen & 1
+            end = i + 8 + clen + pad
+            if end > n:
+                return data
+            if fourcc in (b"EXIF", b"XMP "):
+                dropped = True
+            else:
+                chunks.append((fourcc, bytearray(data[i:end])))
+            i = end
+    except Exception:
+        return data
+    if not dropped:
+        return data
+    body = bytearray(b"WEBP")
+    for fourcc, raw in chunks:
+        if fourcc == b"VP8X" and len(raw) >= 12:
+            raw[8] &= ~0x0C  # clear EXIF (0x08) and XMP (0x04) flags
+        body += raw
+    return b"RIFF" + len(body).to_bytes(4, "little") + bytes(body)
 
 
 def process_image(data):
@@ -200,6 +262,7 @@ def process_image(data):
     if not data:
         raise PicError(400, "empty body")
     from PIL import Image, ImageOps   # lazy: throway must start without Pillow
+    Image.MAX_IMAGE_PIXELS = PICS_MAX_PIXELS
     if data[:3] == b"GIF":
         try:
             with Image.open(io.BytesIO(data)) as im:
@@ -222,6 +285,10 @@ def process_image(data):
             im.close()
             if fmt == "JPEG":
                 data = strip_jpeg_exif(data)     # lossless metadata strip
+            elif fmt == "PNG":
+                data = strip_png_metadata(data)
+            elif fmt == "WEBP":
+                data = strip_webp_metadata(data)
             return data, _KEEP_FORMATS[fmt], w, h
         im = ImageOps.exif_transpose(im)
         if im.mode in ("P", "PA", "LA", "RGBA"):
@@ -2291,10 +2358,12 @@ def _upload(kit, root, gid, qp):
     name = unquote((qp.get("name") or [""])[0] or "").strip() or "image"
     ctype = kit.header("Content-Type", "")
     if ctype.startswith("multipart/form-data"):
-        length = kit.header("Content-Length")
+        length = kit.content_length()
+        if length is False:
+            return
         if length is None:
             return kit.err(411, "length required")
-        if int(length) > 200 * 1024 * 1024:
+        if length > 200 * 1024 * 1024:
             return kit.err(413, "batch too large")
         payload = kit.read_body()
         if payload is None:
@@ -2321,10 +2390,11 @@ def _upload(kit, root, gid, qp):
                 indent=2), "application/json")
         return kit.send(303, b"", extra={"Location": f"{kit.prefix}/pics/g/{gid}"})
     # raw body: one image per request (JS queue + agents)
-    length = kit.header("Content-Length")
+    length = kit.content_length()
+    if length is False:
+        return
     if length is None:
         return kit.err(411, "length required")
-    length = int(length)
     if length > PICS_MAX_FILE:
         # drain the body so keep-alive stays usable for browsers
         left = length
@@ -2394,10 +2464,14 @@ def _comment_create(kit, root, gid):
     """POST /pics/g/<gid>?comment=1 — urlencoded form (browser) or JSON."""
     ctype = kit.header("Content-Type", "")
     if ctype.startswith("application/json"):
+        length = kit.content_length()
+        if length is False:
+            return
+        if length and length > 64 * 1024:
+            return kit.err(413, "comment body too large")
         try:
-            length = int(kit.header("Content-Length") or 0)
             doc = json.loads(
-                kit.read_raw(length).decode("utf-8", "replace") or "{}")
+                kit.read_raw(length or 0).decode("utf-8", "replace") or "{}")
         except Exception:
             doc = {}
         name, text = str(doc.get("name", "")), str(doc.get("text", ""))

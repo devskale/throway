@@ -43,6 +43,7 @@ import os
 import re
 import secrets
 import shutil
+import threading
 import time
 
 from throway import dirs as _dirs
@@ -78,7 +79,21 @@ PUBLIC_MAX_PER_OBJ = _env_int("THROWAWAY_PUBLIC_COMMENT_MAX_PER_OBJ", 30)
 PUBLIC_COOLDOWN = _env_int("THROWAWAY_PUBLIC_COMMENT_COOLDOWN", 60)
 
 STATUSES = ("open", "done")
-_LOCK = _storage.lock_for("comments")
+_RECENT_LOCK = threading.Lock()
+
+
+def _owner_lock(scope):
+    """Comments live inside the dir or file manifest — always acquire the
+    manifest owner's namespace lock so concurrent dir/file writes and comment
+    mutations serialize cleanly without lost updates."""
+    return _storage.lock_for("dirs" if scope == "dir" else "files")
+
+
+def _sweep_recent_unlocked(now):
+    horizon = max(COOLDOWN, PUBLIC_COOLDOWN, 60)
+    stale = [k for k, ts in _RECENT.items() if now - ts >= horizon]
+    for k in stale:
+        _RECENT.pop(k, None)
 
 # Anker-Zeichenvorrat: Buchstaben, Ziffern, - _ : . # [ ] = > ~ * , Leerzeichen.
 _TARGET_RE = re.compile(r"^[A-Za-z0-9 #_.:\[\]=>~*(),'\"+%()-]{1,120}$")
@@ -305,10 +320,47 @@ def _save(kit, key, meta, mp, scope="dir"):
         kit.atomic_json(mp, meta)
 
 
-@_storage.locked("comments")
-def _add(kit, key, meta, mp, comment, scope="dir"):
-    meta.setdefault("comments", []).append(comment)
-    _save(kit, key, meta, mp, scope=scope)
+def _add_locked(kit, key, scope, ttl_hours, comment, if_match, max_count_fn, ip):
+    """Re-load manifest under owner lock, verify If-Match/max_count/cooldown,
+    append comment and save atomically. Returns (status_or_err, meta_or_None)."""
+    with _owner_lock(scope):
+        loaded = _load(kit, key, scope=scope, ttl_hours=ttl_hours)
+        if not loaded:
+            return "responded", None
+        meta, mp, _, _ = loaded
+        if _guard(kit, key, meta, mutate=False, scope=scope):
+            return "responded", None
+        cs = meta.get("comments") or []
+        if if_match:
+            cur = _etag(cs)
+            im = if_match.strip()
+            if im != "*" and not _etag_in(im, cur):
+                kit.err(412, "precondition failed: the comments changed since you read them",
+                        hint="GET the comments again (ETag header), merge, retry with the new If-Match — see /help/comments",
+                        fields={"current_etag": cur})
+                return "responded", None
+        _, max_count, cooldown = max_count_fn(meta)
+        if len(cs) >= max_count:
+            kind_lbl = "public object" if meta.get("listed") else ("dir" if scope == "dir" else "file")
+            kit.err(413, f"too many comments (max {max_count} per {kind_lbl})")
+            return "responded", None
+        if cooldown:
+            now = time.time()
+            rkey = (ip, scope, key)
+            with _RECENT_LOCK:
+                if len(_RECENT) > 256:
+                    _sweep_recent_unlocked(now)
+                last = _RECENT.get(rkey)
+                if last is not None and now - last < cooldown:
+                    wait = int(cooldown - (now - last)) + 1
+                    kit.err(429, f"rate limited: one comment per {cooldown}s",
+                            retry_after=wait,
+                            hint="WAIT: Retry-After header (seconds); then retry unchanged")
+                    return "responded", None
+                _RECENT[rkey] = now
+        meta.setdefault("comments", []).append(comment)
+        _save(kit, key, meta, mp, scope=scope)
+        return "ok", meta
 
 
 def _find(meta, cid):
@@ -390,7 +442,8 @@ def post(kit, key, scope="dir", ttl_hours=4):
     ip = kit.client_ip()
     if cooldown:
         rkey = (ip, scope, key)
-        last = _RECENT.get(rkey)
+        with _RECENT_LOCK:
+            last = _RECENT.get(rkey)
         if last is not None and time.time() - last < cooldown:
             wait = int(cooldown - (time.time() - last)) + 1
             return kit.err(429, f"rate limited: one comment per {cooldown}s",
@@ -424,8 +477,10 @@ def post(kit, key, scope="dir", ttl_hours=4):
                        hint='e.g. "#kpi-uptime" or "section-2" — the client pins the comment there')
     comment = {"id": secrets.token_hex(4), "target": target, "text": text, "author": author,
                "status": "open", "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
-    _add(kit, key, meta, mp, comment, scope=scope)
-    _RECENT[(ip, scope, key)] = time.time()
+    res, meta = _add_locked(kit, key, scope, ttl_hours, comment,
+                            kit.header("If-Match"), limits_for, ip)
+    if res != "ok":
+        return
     return _payload(kit, key, meta, status=201,
                     extra={"created_id": comment["id"],
                            "_hdrs": {"Location": f"{_base_url(kit, key, scope=scope)}/{comment['id']}"}})
@@ -433,12 +488,6 @@ def post(kit, key, scope="dir", ttl_hours=4):
 
 def patch(kit, key, cid, scope="dir", ttl_hours=4):
     """PATCH /d/<key>/comments/<id> or /<id>/comments/<cid> — {status: open|done}."""
-    loaded = _load(kit, key, scope=scope, ttl_hours=ttl_hours)
-    if not loaded:
-        return
-    meta, mp, _, _ = loaded
-    if _guard(kit, key, meta, mutate=True, scope=scope):
-        return
     bad = set(kit.query_keys()) - {"write", "token", "_"}
     if bad:
         return kit.err(400, "unknown flag(s): " + ", ".join(sorted(bad)),
@@ -447,47 +496,55 @@ def patch(kit, key, cid, scope="dir", ttl_hours=4):
     data = kit.read_body()
     if data is None:
         return kit.err(411, "length required")
-    if ctype != "application/json":
-        return kit.err(400, f"unsupported content type: {ctype or 'empty'} — send application/json")
-    try:
-        body = json.loads(data.decode("utf-8"))
-        assert isinstance(body, dict)
-    except Exception:
-        return kit.err(400, "invalid JSON body")
-    c = _find(meta, cid)
-    if not c:
-        return kit.err(404, "comment not found",
-                       hint=f"GET {_base_url(kit, key, scope=scope)} lists the ids")
-    status = str(body.get("status") or "").strip()
-    unknown = set(body) - {"status"}
-    if unknown:
-        return kit.err(400, "unknown field(s): " + ", ".join(sorted(unknown)),
-                       hint="PATCH changes status only (open|done); text is immutable — delete and re-comment")
-    if status not in STATUSES:
-        return kit.err(400, f"invalid status: {status!r} — use open or done")
-    if c["status"] == status:
+    with _owner_lock(scope):
+        loaded = _load(kit, key, scope=scope, ttl_hours=ttl_hours)
+        if not loaded:
+            return
+        meta, mp, _, _ = loaded
+        if _guard(kit, key, meta, mutate=True, scope=scope):
+            return
+        if ctype != "application/json":
+            return kit.err(400, f"unsupported content type: {ctype or 'empty'} — send application/json")
+        try:
+            body = json.loads(data.decode("utf-8"))
+            assert isinstance(body, dict)
+        except Exception:
+            return kit.err(400, "invalid JSON body")
+        c = _find(meta, cid)
+        if not c:
+            return kit.err(404, "comment not found",
+                           hint=f"GET {_base_url(kit, key, scope=scope)} lists the ids")
+        status = str(body.get("status") or "").strip()
+        unknown = set(body) - {"status"}
+        if unknown:
+            return kit.err(400, "unknown field(s): " + ", ".join(sorted(unknown)),
+                           hint="PATCH changes status only (open|done); text is immutable — delete and re-comment")
+        if status not in STATUSES:
+            return kit.err(400, f"invalid status: {status!r} — use open or done")
+        if c["status"] == status:
+            return _payload(kit, key, meta)
+        c["status"] = status
+        _save(kit, key, meta, mp, scope=scope)
         return _payload(kit, key, meta)
-    c["status"] = status
-    _save(kit, key, meta, mp, scope=scope)
-    return _payload(kit, key, meta)
 
 
 def delete(kit, key, cid, scope="dir", ttl_hours=4):
     """DELETE /d/<key>/comments/<id> or /<id>/comments/<cid>."""
-    loaded = _load(kit, key, scope=scope, ttl_hours=ttl_hours)
-    if not loaded:
-        return
-    meta, mp, _, _ = loaded
-    if _guard(kit, key, meta, mutate=True, scope=scope):
-        return
-    cs = meta.get("comments") or []
-    c = _find(meta, cid)
-    if not c:
-        return kit.err(404, "comment not found",
-                       hint=f"GET {_base_url(kit, key, scope=scope)} lists the ids")
-    cs.remove(c)
-    _save(kit, key, meta, mp, scope=scope)
-    return _payload(kit, key, meta)
+    with _owner_lock(scope):
+        loaded = _load(kit, key, scope=scope, ttl_hours=ttl_hours)
+        if not loaded:
+            return
+        meta, mp, _, _ = loaded
+        if _guard(kit, key, meta, mutate=True, scope=scope):
+            return
+        cs = meta.get("comments") or []
+        c = _find(meta, cid)
+        if not c:
+            return kit.err(404, "comment not found",
+                           hint=f"GET {_base_url(kit, key, scope=scope)} lists the ids")
+        cs.remove(c)
+        _save(kit, key, meta, mp, scope=scope)
+        return _payload(kit, key, meta)
 
 
 def flip(kit, key, qp, scope="dir", ttl_hours=4):
@@ -495,21 +552,13 @@ def flip(kit, key, qp, scope="dir", ttl_hours=4):
     ok, val = parse_flag(qp)
     if not ok or val is None:
         return kit.err(400, val if not ok else "use comments=1 or comments=0")
-    loaded = _load(kit, key, scope=scope, ttl_hours=ttl_hours)
-    if not loaded:
-        return
-    meta, mp, _, is_bundle = loaded
-    if _guard(kit, key, meta, mutate=True, scope=scope):
-        return
-    with _LOCK:
-        # Re-read under lock to avoid clobbering concurrent mutations
-        try:
-            with open(mp, "r", encoding="utf-8") as f:
-                cur = json.load(f)
-            if isinstance(cur, dict):
-                meta = cur
-        except Exception:
-            pass
+    with _owner_lock(scope):
+        loaded = _load(kit, key, scope=scope, ttl_hours=ttl_hours)
+        if not loaded:
+            return
+        meta, mp, _, is_bundle = loaded
+        if _guard(kit, key, meta, mutate=True, scope=scope):
+            return
         meta["comments_enabled"] = bool(val)
         kit.atomic_json(mp, meta)
     max_text, max_count, cooldown = limits_for(meta)
@@ -528,33 +577,34 @@ def flip(kit, key, qp, scope="dir", ttl_hours=4):
                     {"Link": f'<{kit.public_base}/help/comments>; rel="help"'})
 
 
-@_storage.locked("comments")
 def clear_all(root, kind, obj_id):
     """Admin helper: clear all comments on a dir, file, or bundle. Returns count removed."""
     if kind == "dir":
-        m = _dirs._meta(obj_id)
-        if not m or m.get("type") != "dir":
-            return None
-        n = len(m.get("comments") or [])
-        m["comments"] = []
-        _storage.atomic_json(_dirs._meta_path(obj_id), m)
-        return n
+        with _owner_lock("dir"):
+            m = _dirs._meta(obj_id)
+            if not m or m.get("type") != "dir":
+                return None
+            n = len(m.get("comments") or [])
+            m["comments"] = []
+            _storage.atomic_json(_dirs._meta_path(obj_id), m)
+            return n
     if kind in ("file", "bundle"):
-        found = _file_meta_path(root, obj_id)
-        if not found:
-            return None
-        _, mp, _ = found
-        try:
-            with open(mp, "r", encoding="utf-8") as f:
-                m = json.load(f)
-        except Exception:
-            return None
-        if not isinstance(m, dict):
-            return None
-        n = len(m.get("comments") or [])
-        m["comments"] = []
-        _storage.atomic_json(mp, m)
-        return n
+        with _owner_lock("file"):
+            found = _file_meta_path(root, obj_id)
+            if not found:
+                return None
+            _, mp, _ = found
+            try:
+                with open(mp, "r", encoding="utf-8") as f:
+                    m = json.load(f)
+            except Exception:
+                return None
+            if not isinstance(m, dict):
+                return None
+            n = len(m.get("comments") or [])
+            m["comments"] = []
+            _storage.atomic_json(mp, m)
+            return n
     return None
 
 

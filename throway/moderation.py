@@ -428,7 +428,8 @@ def post_admin_login(kit):
             return kit.err(401, "invalid admin token")
         return kit.send(401, _login_page(kit, error="Invalid admin token."), "text/html")
     digest = _cookie_digest(tok)
-    cookie = f"{ADMIN_COOKIE}={digest}; Path={_cookie_path(kit)}; HttpOnly; SameSite=Lax; Max-Age=604800"
+    sec = "; Secure" if kit.is_https() else ""
+    cookie = f"{ADMIN_COOKIE}={digest}; Path={_cookie_path(kit)}; HttpOnly; SameSite=Lax{sec}; Max-Age=604800"
     if kit.wants_agent_repr():
         return kit.send(200, json.dumps({"ok": True}), "application/json", {"Set-Cookie": cookie})
     return kit.send(303, b"", "text/plain", {
@@ -439,7 +440,8 @@ def post_admin_login(kit):
 
 def post_admin_logout(kit):
     """POST /admin/logout — clear admin cookie."""
-    cookie = f"{ADMIN_COOKIE}=; Path={_cookie_path(kit)}; HttpOnly; SameSite=Lax; Max-Age=0"
+    sec = "; Secure" if kit.is_https() else ""
+    cookie = f"{ADMIN_COOKIE}=; Path={_cookie_path(kit)}; HttpOnly; SameSite=Lax{sec}; Max-Age=0"
     if kit.wants_agent_repr():
         return kit.send(200, json.dumps({"ok": True}), "application/json", {"Set-Cookie": cookie})
     return kit.send(303, b"", "text/plain", {

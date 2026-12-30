@@ -20,11 +20,15 @@
 import os
 import re
 import json
+import secrets
 import time
 import shutil
 import socket
+import ssl
 import sys
+import threading
 import zipfile
+import http.client
 import ipaddress
 import mimetypes
 import urllib.error
@@ -206,7 +210,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.79.4"
+VERSION = "1.79.5"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -228,9 +232,19 @@ PORT = int(os.environ.get("STORE_PORT", "8111"))
 # as a tiny WebP so phones fetch KBs instead of MBs when scrolling a dir.
 THUMB_PX = _env_int("THROWAWAY_THUMB_PX", 96)            # longest edge in px
 THUMB_QUALITY = _env_int("THROWAWAY_THUMB_QUALITY", 70)  # WebP quality
+SOCKET_TIMEOUT = _env_int("THROWAWAY_SOCKET_TIMEOUT", 30)
+TRUSTED_PROXY_HOPS = _env_int("THROWAWAY_TRUSTED_PROXY_HOPS", 0)
+TRUSTED_PROXIES = tuple(
+    p.strip() for p in os.environ.get("THROWAWAY_TRUSTED_PROXIES", "").split(",") if p.strip()
+)
 
-os.makedirs(ROOT, exist_ok=True)
+try:
+    os.makedirs(ROOT, exist_ok=True)
+except OSError:
+    pass
 _hits = {}
+_hits_lock = threading.Lock()
+_hits_last_sweep = 0.0
 STATS_FILE = os.path.join(os.path.dirname(__file__), "stats.json")
 
 # Since-start counters (RAM-only): reset to zero on every process start.
@@ -293,6 +307,7 @@ def _idem_load():
         return {}
 
 
+@_storage.locked("files")
 def _idem_get(key):
     """key -> gespeicherte Upload-Antwort (falls Ziel noch lebt)."""
     if not key:
@@ -303,6 +318,7 @@ def _idem_get(key):
         return None
 
 
+@_storage.locked("files")
 def _idem_put(key, resp):
     if not key:
         return
@@ -329,14 +345,28 @@ def _meta_path(fid):
     return os.path.join(ROOT, os.path.basename(fid) + ".meta")
 
 def allowed(ip, count=True):
+    global _hits_last_sweep
     now = time.time()
-    t = _hits.setdefault(ip, [])
-    t[:] = [x for x in t if x > now - 60]
-    if len(t) >= RATE_LIMIT:
-        return False
-    if count:
-        t.append(now)
-    return True
+    cutoff = now - 60
+    with _hits_lock:
+        if now - _hits_last_sweep >= 60 or len(_hits) > 1024:
+            _hits_last_sweep = now
+            for k in [k for k, ts in _hits.items() if not ts or ts[-1] <= cutoff]:
+                _hits.pop(k, None)
+        t = _hits.get(ip)
+        if t is None:
+            if not count:
+                return True
+            _hits[ip] = [now]
+            return True
+        t[:] = [x for x in t if x > cutoff]
+        if len(t) >= RATE_LIMIT:
+            return False
+        if count:
+            t.append(now)
+        elif not t:
+            _hits.pop(ip, None)
+        return True
 
 def _dir_size(p):
     """Total bytes of all files inside a bundle directory (excl. .meta)."""
@@ -486,6 +516,7 @@ def _fid_history(fid):
         return []
 
 
+@_storage.locked("files")
 def _append_fid_history(fid, entry):
     h = _fid_history(fid)
     h.append(entry)
@@ -599,63 +630,127 @@ ALLOW_PRIVATE_FETCH = os.environ.get("THROWAWAY_ALLOW_PRIVATE_FETCH", "") == "1"
 
 
 def _assert_public_host(host):
-    """Reject hosts that resolve to private/loopback/reserved IPs (SSRF guard).
-    THROWAWAY_ALLOW_PRIVATE_FETCH=1 disables the guard (tests/dev only —
-    never set this in production)."""
+    """Reject hosts that resolve to non-global IPs (loopback, private,
+    link-local, CGNAT 100.64/10, multicast, reserved, unspecified, or
+    IPv4-mapped non-global IPv6). Returns the first validated IP string
+    (or None when THROWAWAY_ALLOW_PRIVATE_FETCH=1 in tests/dev)."""
     if ALLOW_PRIVATE_FETCH:
-        return
+        return None
     try:
-        infos = socket.getaddrinfo(host, None)
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
     except OSError:
-        raise _FetchError(400, "cannot resolve host")
+        try:
+            infos = socket.getaddrinfo(host, None)
+        except OSError:
+            raise _FetchError(400, "cannot resolve host")
+    validated = None
     for info in infos:
         try:
             ip = ipaddress.ip_address(info[4][0])
         except ValueError:
             continue
-        if (ip.is_private or ip.is_loopback or ip.is_link_local or
-                ip.is_reserved or ip.is_multicast or ip.is_unspecified):
+        if not ip.is_global:
             raise _FetchError(400, "blocked host (private/reserved IP)")
+        if validated is None:
+            validated = str(ip)
+    if validated is None:
+        raise _FetchError(400, "cannot resolve host")
+    return validated
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """Connects directly to a pre-validated IP while verifying TLS SNI and
+    certificate against the original hostname (eliminates DNS rebinding)."""
+    def __init__(self, host, port, pinned_ip, timeout=10, context=None):
+        super().__init__(host, port=port, timeout=timeout, context=context)
+        self._pinned_ip = pinned_ip
+
+    def connect(self):
+        sock = socket.create_connection((self._pinned_ip, self.port), self.timeout)
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+
+
+def _fetch_hop(hop, pinned_ip, timeout=10):
+    """Execute one HTTP(S) GET hop without auto-redirect. Returns
+    (status, headers, data_reader_close_fn) via http.client when pinned_ip
+    is provided, or urllib when private fetches are allowed (tests)."""
+    if pinned_ip is None:
+        opener = urllib.request.build_opener(_NoRedirect())
+        req = urllib.request.Request(hop.geturl(), headers={"User-Agent": "throway-import/1.12"})
+        try:
+            r = opener.open(req, timeout=timeout)
+            return r.status, r.headers, r, r.close
+        except urllib.error.HTTPError as e:
+            return e.code, e.headers, None, lambda: None
+        except (urllib.error.URLError, OSError):
+            raise _FetchError(502, "upstream unreachable")
+    port = hop.port or (443 if hop.scheme == "https" else 80)
+    path = hop.path or "/"
+    if hop.query:
+        path += "?" + hop.query
+    if hop.scheme == "https":
+        conn = _PinnedHTTPSConnection(
+            hop.hostname, port, pinned_ip, timeout=timeout,
+            context=ssl.create_default_context())
+    else:
+        conn = http.client.HTTPConnection(pinned_ip, port=port, timeout=timeout)
+    try:
+        conn.request("GET", path, headers={
+            "Host": hop.netloc,
+            "User-Agent": "throway-import/1.12",
+            "Connection": "close",
+        })
+        r = conn.getresponse()
+        return r.status, r.headers, r, conn.close
+    except (OSError, http.client.HTTPException):
+        conn.close()
+        raise _FetchError(502, "upstream unreachable")
 
 
 def _fetch_remote(raw_url, max_bytes=None):
     """Fetch an http(s) URL server-side. Returns (data, name, ctype).
     Raises _FetchError on any problem. Size-capped (default MAX_FILE;
-    pics passes its own 30 MB budget)."""
+    pics passes its own 30 MB budget). Connects to the validated IP per hop
+    to prevent DNS-rebinding TOCTOU."""
     u = urlparse(raw_url)
     if u.scheme not in ("http", "https") or not u.hostname:
         raise _FetchError(400, "url must be http(s) and absolute")
     name = os.path.basename(unquote(u.path)) or None
     ctype = None
     url = raw_url
-    opener = urllib.request.build_opener(_NoRedirect())
     resp = None
+    close_fn = lambda: None
+    headers = None
     for _hop in range(4):
         hop = urlparse(url)
         if hop.scheme not in ("http", "https") or not hop.hostname:
             raise _FetchError(400, "redirect target must be http(s)")
-        _assert_public_host(hop.hostname)
-        req = urllib.request.Request(url, headers={"User-Agent": "throway-import/1.12"})
-        try:
-            resp = opener.open(req, timeout=10)
-            break
-        except urllib.error.HTTPError as e:
-            loc = e.headers.get("Location") if 300 <= e.code < 400 else None
+        pinned_ip = _assert_public_host(hop.hostname)
+        status, headers, resp, close_fn = _fetch_hop(hop, pinned_ip, timeout=10)
+        if 300 <= status < 400:
+            loc = headers.get("Location")
+            close_fn()
             if not loc:
-                raise _FetchError(502, f"upstream HTTP {e.code}")
+                raise _FetchError(502, f"upstream HTTP {status}")
             url = urljoin(url, loc)
-        except (urllib.error.URLError, OSError):
-            raise _FetchError(502, "upstream unreachable")
+            continue
+        if status >= 400:
+            close_fn()
+            raise _FetchError(502, f"upstream HTTP {status}")
+        break
     else:
         raise _FetchError(502, "too many redirects")
-    disp = resp.headers.get("Content-Disposition", "")
-    m = re.search(r'filename\*?=(?:UTF-8\'\')?"?([^\";]+)"?', disp)
-    if m:
-        name = unquote(m.group(1))
-    ct_hdr = resp.headers.get("Content-Type", "")
-    ctype = ct_hdr.split(";")[0].strip() or None
-    cap = max_bytes or MAX_FILE
-    data = resp.read(cap + 1)
+    try:
+        disp = headers.get("Content-Disposition", "")
+        m = re.search(r'filename\*?=(?:UTF-8\'\')?"?([^\";]+)"?', disp)
+        if m:
+            name = unquote(m.group(1))
+        ct_hdr = headers.get("Content-Type", "")
+        ctype = ct_hdr.split(";")[0].strip() or None
+        cap = max_bytes or MAX_FILE
+        data = resp.read(cap + 1)
+    finally:
+        close_fn()
     if len(data) > cap:
         raise _FetchError(413, f"too large (max {cap // (1024 * 1024)}MB)")
     fname = _safe_name(name) if name else None
@@ -669,44 +764,55 @@ def _link_doc(target):
     """Click-through interstitial HTML document for ?link=1 (1.70.0: no auto-redirect)."""
     return guard.link_doc(target)
 
+
 def _parse_multipart(payload, content_type):
-    """Extract a list of (filename, data, ctype) from multipart/form-data."""
-    import email
+    """Extract a list of (filename, data, ctype) from multipart/form-data.
+    Prepends the Content-Type header so stdlib BytesParser parses RFC 7578
+    / RFC 5987 headers accurately without truncating trailing bytes."""
     import email.parser
-    try:
-        msg = email.parser.BytesParser().parsebytes(payload)
-    except Exception:
+    import email.policy
+    if content_type:
+        try:
+            head = (f"Content-Type: {content_type}\r\n"
+                    "MIME-Version: 1.0\r\n\r\n").encode("latin1")
+            msg = email.parser.BytesParser(policy=email.policy.default).parsebytes(head + payload)
+            if msg.is_multipart():
+                out = []
+                for part in msg.iter_parts():
+                    fn = part.get_filename()
+                    if fn:
+                        data = part.get_payload(decode=True)
+                        if data is None:
+                            data = b""
+                        out.append((fn, data, part.get_content_type() or "application/octet-stream"))
+                return out
+        except Exception:
+            pass
+    # fallback: manual boundary split
+    m = re.search(r'boundary="?([^";]+)"?', content_type or "")
+    if not m:
         return []
-    if not msg.is_multipart():
-        # fallback: manual boundary split
-        m = re.search(r'boundary="?([^";]+)"?', content_type)
-        if not m:
-            return []
-        boundary = m.group(1).encode()
-        parts = payload.split(b"--" + boundary)
-        out = []
-        for part in parts:
-            if b"filename=" in part[:200]:
-                header, _, body = part.partition(b"\r\n\r\n")
-                hm = re.search(r'filename="([^"]*)"', header.decode("latin1"))
-                name = hm.group(1) if hm else None
-                ctype = re.search(r'Content-Type:\s*(\S+)', header.decode("latin1"), re.I)
-                # 1.60.0 (Datenverlust-Fund): exakt EIN CRLF vor der
-                # Boundary entfernen. rstrip(b"\r\n--") ist eine Zeichen-
-                # MENGE und frisst jede Newline / jeden Bindestrich am
-                # Dateiende — "hello\n" kam als "hello" an (jeder
-                # Multipart-Upload, Dropzone wie curl -F).
-                if body.endswith(b"\r\n"):
-                    body = body[:-2]
-                out.append((name, body,
-                            ctype.group(1) if ctype else "application/octet-stream"))
-        return out
+    boundary = m.group(1).encode()
+    parts = payload.split(b"--" + boundary)
     out = []
-    for part in msg.get_payload():
-        fn = part.get_filename()
-        if fn:
-            data = part.get_payload(decode=True) or b""
-            out.append((fn, data, part.get_content_type() or "application/octet-stream"))
+    for part in parts:
+        header, sep, body = part.partition(b"\r\n\r\n")
+        if not sep:
+            continue
+        h_txt = header.decode("latin1")
+        if "filename=" not in h_txt and "filename*=" not in h_txt:
+            continue
+        hm = re.search(r'filename\*=(?:UTF-8\'\'|utf-8\'\')([^;\r\n]+)', h_txt)
+        if hm:
+            name = unquote(hm.group(1).strip().strip('"'))
+        else:
+            hm2 = re.search(r'filename="([^"]*)"', h_txt)
+            name = hm2.group(1) if hm2 else None
+        ctype = re.search(r'Content-Type:\s*(\S+)', h_txt, re.I)
+        if body.endswith(b"\r\n"):
+            body = body[:-2]
+        out.append((name, body,
+                    ctype.group(1) if ctype else "application/octet-stream"))
     return out
 
 def _dedupe_names(names):
@@ -1283,6 +1389,9 @@ class _RequestKit:
         """None when the write may proceed, else (code, error-dict)."""
         return retain.write_denied(self._h, meta)
 
+    def is_https(self):
+        return self._h._is_https()
+
     def client_ip(self):
         return self._h._client_ip()
 
@@ -1291,6 +1400,9 @@ class _RequestKit:
 
     def wants_agent_repr(self):
         return self._h._wants_agent_repr()
+
+    def content_length(self):
+        return self._h._content_length()
 
     def read_body(self):
         return self._h._read_body()
@@ -1432,8 +1544,21 @@ class _RequestKit:
         return THROW_POOL_SIZE
 
 
+_PROXY_NETS = (
+    ipaddress.ip_network("127.0.0.0/8"),
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("169.254.0.0/16"),
+    ipaddress.ip_network("::1/128"),
+    ipaddress.ip_network("fc00::/7"),
+    ipaddress.ip_network("fe80::/10"),
+)
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    timeout = SOCKET_TIMEOUT
     def log_message(self, *a): pass
 
     # 1.69.2: Allowlist der indexierbaren Hauptseiten — alles andere (Uploads,
@@ -1447,6 +1572,7 @@ class Handler(BaseHTTPRequestHandler):
         Big-Upload-Slot (RAM) belegt — er wird frei, sobald der Request
         abgearbeitet ist und seine Bytes aus dem Frame sind, im
         Fehlerfall genauso."""
+        self._responded = False
         try:
             super().handle_one_request()
         finally:
@@ -1455,6 +1581,7 @@ class Handler(BaseHTTPRequestHandler):
                 media.release_big()
 
     def send_response(self, code, message=None):
+        self._responded = True
         self._last_status = code
         super().send_response(code, message)
 
@@ -1533,10 +1660,15 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(200, body, ctype,
                           extra={"Cache-Control": "public, max-age=300"})
 
+    def _is_https(self):
+        xfp = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+        return PUBLIC_BASE.lower().startswith("https://") or xfp == "https"
+
     def _session_cookie_headers(self, token=None):
+        sec = "; Secure" if self._is_https() else ""
         if token is None:   # logout
-            return {"Set-Cookie": f"{self.SESSION_COOKIE}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax"}
-        return {"Set-Cookie": f"{self.SESSION_COOKIE}={token}; Max-Age={authreg.SESSION_TTL_MS // 1000}; Path=/; HttpOnly; SameSite=Lax"}
+            return {"Set-Cookie": f"{self.SESSION_COOKIE}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax{sec}"}
+        return {"Set-Cookie": f"{self.SESSION_COOKIE}={token}; Max-Age={authreg.SESSION_TTL_MS // 1000}; Path=/; HttpOnly; SameSite=Lax{sec}"}
 
     # ── auth-Routen (Blueprint-Endpunkt-Vertrag, LOGIN-FLOW.md) ─────
     AUTH_REGISTERED_OK = {"ok": True, "message": "If this address is eligible, a mail is on its way."}
@@ -1590,6 +1722,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _auth_post(self, path):
         raw = self._read_body()
+        if raw is None and getattr(self, "_responded", False):
+            return
         try:
             body = json.loads(raw) if raw else {}
             if not isinstance(body, dict):
@@ -1773,6 +1907,8 @@ class Handler(BaseHTTPRequestHandler):
             "</main></body></html>"), "text/html")
 
     def _send(self, code, body=b"", ctype="text/plain", extra=None):
+        if getattr(self, "_responded", False):
+            return False
         # 1.44.0: Idempotenz-Key resp. persistieren (1.42.x speicherte den
         # Key, rief _idem_put aber nie — Replay war still tot, dazu fraen
         # NameErrors die Loader). Erste 200-JSON-Antwort unter dem Key merken.
@@ -1802,11 +1938,11 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 cl = int((self.headers or {}).get("Content-Length") or 0)
             except (TypeError, ValueError):
-                cl = 0
+                cl = -1
             te = (self.headers or {}).get("Transfer-Encoding") or ""
             # chunked-Body hat keinen Content-Length, wird nie gelesen
             # (411) und vergiftet sonst equally den Socket — 1.45.6
-            if cl > 0 or "chunked" in te.lower():
+            if cl != 0 or "chunked" in te.lower():
                 self.close_connection = True
                 headers.setdefault("Connection", "close")
         for k, v in headers.items():
@@ -1828,18 +1964,39 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return True
 
+    @staticmethod
+    def _is_trusted_peer(peer_ip):
+        if peer_ip in TRUSTED_PROXIES:
+            return True
+        try:
+            ip = ipaddress.ip_address(peer_ip)
+            return any(ip in net for net in _PROXY_NETS)
+        except ValueError:
+            return False
+
     def _client_ip(self):
-        """Real client IP. Behind nginx the socket peer is 127.0.0.1, so use
-        the forwarded headers nginx sets (X-Real-IP / X-Forwarded-For)."""
+        """Real client IP. Only trusts forwarded headers when the direct
+        socket peer is a trusted proxy (loopback/private or THROWAWAY_TRUSTED_PROXIES).
+        Prefers X-Real-IP (overwritten by nginx); for X-Forwarded-For picks the
+        rightmost untrusted hop so client-spoofed leftmost entries cannot
+        bypass rate limits, cooldowns, or spam-flag deduplication."""
+        peer = self.client_address[0]
+        if not self._is_trusted_peer(peer):
+            return peer
+        xri = (self.headers.get("X-Real-IP") or "").strip()
+        if xri:
+            return xri
         xff = self.headers.get("X-Forwarded-For")
         if xff:
-            ip = xff.split(",")[0].strip()
-            if ip:
-                return ip
-        xri = self.headers.get("X-Real-IP")
-        if xri:
-            return xri.strip()
-        return self.client_address[0]
+            ips = [p.strip() for p in xff.split(",") if p.strip()]
+            if ips:
+                if TRUSTED_PROXY_HOPS > 0:
+                    return ips[max(0, len(ips) - TRUSTED_PROXY_HOPS)]
+                for cand in reversed(ips):
+                    if not self._is_trusted_peer(cand):
+                        return cand
+                return ips[-1]
+        return peer
 
     def _is_agent(self):
         """True if the requester looks like a non-browser client (curl/wget/python/agent)."""
@@ -1930,11 +2087,26 @@ class Handler(BaseHTTPRequestHandler):
             api_path = (f"{PREFIX}/{DIR_NS}/{obj_key}/comments"
                         if scope == "dir" else f"{PREFIX}/{obj_key}/comments")
             cmt_html = comments.client_snippet(PREFIX, api_path=api_path)
+        nonce = secrets.token_urlsafe(16)
+        csp = (
+            f"default-src 'none'; "
+            f"style-src 'self' 'unsafe-inline'; "
+            f"script-src 'self' 'nonce-{nonce}'; "
+            f"connect-src 'self'; "
+            f"img-src 'self' data:; "
+            f"form-action 'none'; "
+            f"frame-ancestors 'none'; "
+            f"base-uri 'none'"
+        )
         self._send(200, mdrender.render(text, title=fname, raw_url=raw_url,
                                         og=og_ctx, edit_url=edit_url,
                                         history_url=history_url,
-                                        comments_html=cmt_html),
-                   "text/html; charset=utf-8", {"Vary": "User-Agent"})
+                                        comments_html=cmt_html,
+                                        csp_nonce=nonce),
+                   "text/html; charset=utf-8",
+                   {"Vary": "User-Agent",
+                    "Content-Security-Policy": csp,
+                    "Referrer-Policy": "no-referrer"})
         return True
 
     def _serve_file(self, fp, ctype, orig, force_dl, fid, cache=None, renderable=True,
@@ -2620,9 +2792,10 @@ class Handler(BaseHTTPRequestHandler):
                     files = _parse_multipart(payload, ctype)
                     initial = [(n, d, c) for (n, d, c) in files if n]
                 else:
-                    length = self.headers.get("Content-Length")
-                    if length not in (None, "0"):
-                        length = int(length)
+                    length = self._content_length()
+                    if length is False:
+                        return
+                    if length not in (None, 0):
                         if length > MAX_FILE:
                             return self._err(413, f"too large (max {MAX_FILE // (1024 * 1024)}MB)")
                         data = self.rfile.read(length)
@@ -2717,9 +2890,10 @@ class Handler(BaseHTTPRequestHandler):
                 files = _parse_multipart(payload, ctype)
                 initial = [(n, d, c) for (n, d, c) in files if n]
             else:
-                length = self.headers.get("Content-Length")
-                if length not in (None, "0"):
-                    length = int(length)
+                length = self._content_length()
+                if length is False:
+                    return
+                if length not in (None, 0):
                     if length > MAX_FILE:
                         return self._err(413, f"too large (max {MAX_FILE // (1024 * 1024)}MB)")
                     data = self.rfile.read(length)
@@ -2752,10 +2926,11 @@ class Handler(BaseHTTPRequestHandler):
                                retained=retained, slug=slug, listed=listed, comments_enabled=cmt_flag)
 
         # raw-body upload: body is the file content
-        length = self.headers.get("Content-Length")
+        length = self._content_length()
+        if length is False:
+            return
         if length is None:
             return self._err(411, "length required")
-        length = int(length)
         cap = media.cap_for(mimetypes.guess_type(name_hint)[0] if name_hint else None)
         if length > cap:
             return self._err(413, f"too large (max {media.human_compact(cap)})")
@@ -2861,7 +3036,6 @@ class Handler(BaseHTTPRequestHandler):
             {"Link": f'<{PUBLIC_BASE}/help/rendering>; rel="help"'})
 
     @_storage.locked("files")
-    @_storage.locked("files")
     def _list_flip(self, fid, qp):
         """1.76.0: POST /<id>?listed=1|0 — publish or withdraw a single file
         or bundle in the public index /browse. Idempotent; the usual write
@@ -2899,6 +3073,7 @@ class Handler(BaseHTTPRequestHandler):
         _atomic_json(fp + ".meta", m)
         return self._send(200, self._text_result(fid), "application/json")
 
+    @_storage.locked("files")
     def _file_tags(self, fid, qp):
         """POST /<id>?tag=<t>&untag=<t> — update meta tags on a stored file."""
         fp = _id_path(fid)
@@ -2970,6 +3145,20 @@ class Handler(BaseHTTPRequestHandler):
 
     # 1.77.0: GET /browse moved to throway/browse.py (unified public search)
 
+    def _content_length(self):
+        """Parse Content-Length strictly (RFC 9110: 1*DIGIT, non-negative).
+        Returns None when absent, int >= 0 when valid, False when malformed
+        (400 bad_request already sent and connection closed)."""
+        raw = self.headers.get("Content-Length")
+        if raw is None:
+            return None
+        raw_s = raw.strip()
+        if not raw_s or not (raw_s.isascii() and raw_s.isdigit()):
+            self.close_connection = True
+            self._err(400, "invalid Content-Length")
+            return False
+        return int(raw_s)
+
     def _read_body(self):
         """The whole request body (multipart paths). None when there is no
         Content-Length — or when the request was already answered: since
@@ -2978,10 +3167,9 @@ class Handler(BaseHTTPRequestHandler):
         envelope -> 413. Above the ordinary cap without a free big-upload
         slot -> 429 + Retry-After (the body would sit whole in memory).
         Callers return on None."""
-        length = self.headers.get("Content-Length")
-        if length is None:
+        length = self._content_length()
+        if length is False or length is None:
             return None
-        length = int(length)
         if length > media.max_body_bytes():
             # _err() liefert das Ergebnis von _send() (True) — hier MUSS None
             # herauskommen, sonst liest der Caller "payload vorhanden" und
@@ -3276,18 +3464,21 @@ class Handler(BaseHTTPRequestHandler):
             if denied:
                 return self._err(denied[0], denied[1]["error"])
             data = self._read_body()
+            if data is None and getattr(self, "_responded", False):
+                return
             if data:
                 return self._err(400, "PUT ?ttl= extends lifetime only — send an empty body (content edits drop the ttl param)")
             mp = fp + ".meta"
-            try:
-                with open(mp, "r", encoding="utf-8") as _f:
-                    m = json.load(_f)
-            except Exception:
-                return self._err(404, "not found")
-            if m.get("retain"):
-                return self._err(403, "retained objects never expire — nothing to extend")
-            m["expires"] = time.time() + ttl
-            _atomic_json(mp, m)
+            with _storage.lock_for("files"):
+                try:
+                    with open(mp, "r", encoding="utf-8") as _f:
+                        m = json.load(_f)
+                except Exception:
+                    return self._err(404, "not found")
+                if m.get("retain"):
+                    return self._err(403, "retained objects never expire — nothing to extend")
+                m["expires"] = time.time() + ttl
+                _atomic_json(mp, m)
             return self._send(200, json.dumps({
                 "id": fid, "url": f"{PUBLIC_BASE}/{fid}",
                 "expires_in": ttl,
@@ -3316,16 +3507,19 @@ class Handler(BaseHTTPRequestHandler):
         if reason:
             return self._err(403, reason,
                              hint="sign in with a free account (/help/account) or upload as plain text")
-        _old = os.path.getsize(fp)
-        if not self._if_match_ok(fp):      # 1.62.0: kein stilles Ueberschreiben
-            return
-        with open(fp, "wb") as f:
-            f.write(data)
-        if retain.valid(retain.token_from(self)):
-            self._retain_meta(fid)     # token write implies retention
-        if self._is_authenticated():
-            self._mark_renderable(fid)     # 1.71.0: identity implies renderable
-        _append_fid_history(fid, {"ts": time.time(), "action": "put", "old_bytes": _old, "new_bytes": len(data)})
+        with _storage.lock_for("files"):
+            if not os.path.isfile(fp):
+                return self._err(404, "not found")
+            _old = os.path.getsize(fp)
+            if not self._if_match_ok(fp):      # 1.62.0: kein stilles Ueberschreiben
+                return
+            with open(fp, "wb") as f:
+                f.write(data)
+            if retain.valid(retain.token_from(self)):
+                self._retain_meta(fid)     # token write implies retention
+            if self._is_authenticated():
+                self._mark_renderable(fid)     # 1.71.0: identity implies renderable
+            _append_fid_history(fid, {"ts": time.time(), "action": "put", "old_bytes": _old, "new_bytes": len(data)})
         evict(THROW_POOL_SIZE)
         self._send(200, self._text_result(fid), "application/json",
                    {"ETag": _etag_of(fp), "Link": f'<{PUBLIC_BASE}/help/edit>; rel="help"'})
@@ -3384,27 +3578,32 @@ class Handler(BaseHTTPRequestHandler):
             return self._err(400, f"invalid mode: {_mode!r} — use append (default) or prepend",
                              hint="PATCH /<id>?mode=prepend puts the text at the top; default is append — see /help/edit")
         _added = len(data)
-        if not self._if_match_ok(fp):      # 1.62.0: kein stilles Ueberschreiben
-            return
-        with open(fp, "rb") as f:
-            _existing = f.read()
-        _combined = (data + _existing) if _mode == "prepend" else (_existing + data)
-        reason = guard.check_html_abuse(_combined, self._meta_of(fid).get("ctype"),
-                                        authenticated=self._is_authenticated())
-        if reason:
-            return self._err(403, reason,
-                             hint="sign in with a free account (/help/account) or upload as plain text")
-        if _mode == "prepend":
-            with open(fp, "wb") as f:
-                f.write(_combined)
-        else:
-            with open(fp, "ab") as f:
-                f.write(data)
-        if retain.valid(retain.token_from(self)):
-            self._retain_meta(fid)     # token write implies retention
-        if self._is_authenticated():
-            self._mark_renderable(fid)     # 1.71.0: identity implies renderable
-        _append_fid_history(fid, {"ts": time.time(), "action": _mode, "added_bytes": _added})
+        with _storage.lock_for("files"):
+            if not os.path.isfile(fp):
+                return self._err(404, "not found")
+            if os.path.getsize(fp) + _added > MAX_FILE:
+                return self._err(413, f"too large (max {MAX_FILE // (1024 * 1024)}MB)")
+            if not self._if_match_ok(fp):      # 1.62.0: kein stilles Ueberschreiben
+                return
+            with open(fp, "rb") as f:
+                _existing = f.read()
+            _combined = (data + _existing) if _mode == "prepend" else (_existing + data)
+            reason = guard.check_html_abuse(_combined, (self._meta_of(fid) or {}).get("ctype"),
+                                            authenticated=self._is_authenticated())
+            if reason:
+                return self._err(403, reason,
+                                 hint="sign in with a free account (/help/account) or upload as plain text")
+            if _mode == "prepend":
+                with open(fp, "wb") as f:
+                    f.write(_combined)
+            else:
+                with open(fp, "ab") as f:
+                    f.write(data)
+            if retain.valid(retain.token_from(self)):
+                self._retain_meta(fid)     # token write implies retention
+            if self._is_authenticated():
+                self._mark_renderable(fid)     # 1.71.0: identity implies renderable
+            _append_fid_history(fid, {"ts": time.time(), "action": _mode, "added_bytes": _added})
         evict(THROW_POOL_SIZE)
         self._send(200, self._text_result(fid), "application/json",
                    {"ETag": _etag_of(fp), "Link": f'<{PUBLIC_BASE}/help/edit>; rel="help"'})
@@ -3776,6 +3975,7 @@ class StoreServer(ThreadingHTTPServer):
     # ~1 s SYN-Retransmit pro betroffenem Request (sichtbar als ~1,2-s-Stalls
     # im Galerie-Burst). 128 schluckt Bursts, ohne den Accept-Loop zu ändern.
     request_queue_size = 128
+    daemon_threads = True
 
     def handle_error(self, request, client_address):
         """1.74.1: Ein Client, der mitten im Stream aufgibt (Browser-Seek,
@@ -3791,6 +3991,7 @@ class StoreServer(ThreadingHTTPServer):
 
 
 if __name__ == "__main__":
+    os.makedirs(ROOT, exist_ok=True)
     sweep()
     try:                                        # 1.40.0: fehlende Thumbs nachreichen
         pics.set_thumb_maker(_make_thumb)

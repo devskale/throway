@@ -73,7 +73,7 @@ _ERRORS = (
     {"code": "write_denied", "http": 401, "meaning": "write/retain token missing or wrong", "retry": "provide the token (Authorization: Bearer or ?token=), then retry"},
     {"code": "forbidden", "http": 403, "meaning": "action not allowed on this object", "retry": "do not retry"},
     {"code": "not_found", "http": 404, "meaning": "id/name unknown, expired or deleted", "retry": "do not retry with the same id"},
-    {"code": "missing_length", "http": 411, "meaning": "no Content-Length on a bodied request", "retry": "send Content-Length, then retry"},
+    {"code": "length_required", "http": 411, "meaning": "no Content-Length on a bodied request", "retry": "send Content-Length, then retry"},
     {"code": "precondition_failed", "http": 412, "meaning": "If-Match did not match — the file changed since you read it (ETag)", "retry": "GET again (ETag header), merge, retry with the new If-Match"},
     {"code": "too_large", "http": 413, "meaning": "file > {MAX_FILE_MB}MB (pics: {PICS_MAX_FILE_MB}MB)", "retry": "do not retry unchanged"},
     {"code": "rate_limited", "http": 429, "meaning": "too many requests ({RATE_LIMIT}/min/IP)", "retry": "WAIT: `Retry-After` header (seconds) + `retry_after` field; then retry unchanged"},

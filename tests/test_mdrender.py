@@ -42,6 +42,26 @@ def test_html_escaped():
     assert "&amp;" in body
 
 
+def test_autolink_cannot_break_out_of_href_attribute():
+    """P0 regression: quotes in bare URLs must never inject HTML attributes."""
+    import re
+    body = mdrender.fragment('https://example.com/"onmouseover="alert(1)')
+    assert '<a href="https://example.com/">https://example.com/</a>' in body
+    assert not any("onmouseover" in tag.lower() for tag in re.findall(r"<[^>]+>", body))
+
+    body_sq = mdrender.fragment("https://example.com/'onclick='alert(1)")
+    assert '<a href="https://example.com/">https://example.com/</a>' in body_sq
+    assert not any("onclick" in tag.lower() for tag in re.findall(r"<[^>]+>", body_sq))
+
+
+def test_script_config_escapes_closing_script_tag_and_supports_nonce():
+    page = r("# Hi", edit_url="/</script><script>alert(1)</script>",
+             raw_url="/x.md?raw=1", csp_nonce="abc123")
+    assert '<script nonce="abc123">' in page
+    assert "</script><script>alert(1)" not in page
+    assert "\\u003c/script>" in page
+
+
 # --- blocks ---------------------------------------------------------------
 
 def test_lists_nested_and_ordered():

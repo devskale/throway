@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import os
 import smtplib
+import threading
 import time
 from datetime import datetime, timezone
 from email.message import EmailMessage
@@ -38,6 +39,7 @@ def _per_minute_max() -> int:
 _sent_today = 0
 _day_key = ""
 _minute_stamps: list[float] = []
+_lock = threading.Lock()
 
 
 class MailBudgetError(RuntimeError):
@@ -46,7 +48,7 @@ class MailBudgetError(RuntimeError):
         self.code = code
 
 
-def _budget_state(now: float | None = None) -> dict:
+def _budget_state_unlocked(now: float | None = None) -> dict:
     now = time_now() if now is None else now
     today = datetime.fromtimestamp(now / 1000, tz=timezone.utc).strftime("%Y-%m-%d")
     global _sent_today, _day_key
@@ -58,18 +60,28 @@ def _budget_state(now: float | None = None) -> dict:
     return {"sent_today": _sent_today, "minute_count": len(_minute_stamps)}
 
 
+def _budget_state(now: float | None = None) -> dict:
+    with _lock:
+        return _budget_state_unlocked(now)
+
+
 def time_now() -> float:
     return time.time() * 1000
 
 
-def assert_mail_budget(now: float | None = None) -> None:
-    s = _budget_state(now)
+def _assert_mail_budget_unlocked(now: float | None = None) -> None:
+    s = _budget_state_unlocked(now)
     if s["sent_today"] >= _daily_max():
         raise MailBudgetError("EMAIL_BUDGET_DAILY",
                               f"mail budget: daily cap reached ({_daily_max()})")
     if s["minute_count"] >= _per_minute_max():
         raise MailBudgetError("EMAIL_BUDGET_MINUTE",
                               f"mail budget: per-minute cap reached ({_per_minute_max()})")
+
+
+def assert_mail_budget(now: float | None = None) -> None:
+    with _lock:
+        _assert_mail_budget_unlocked(now)
 
 
 def peek_mail_budget() -> dict:
@@ -83,36 +95,47 @@ def mail_configured() -> bool:
 
 
 # ── core send ─────────────────────────────────────────────────────────
-_transport = None
-_transport_error: Exception | None = None
-
-
-def _get_transport() -> smtplib.SMTP:
-    global _transport, _transport_error
-    if _transport_error is not None:
-        raise _transport_error
-    if _transport is not None:
-        return _transport
+def _open_transport() -> smtplib.SMTP:
+    """Open a fresh, authenticated SMTP+STARTTLS connection per send.
+    Avoids stale-socket SMTPServerDisconnected errors, shared-socket thread
+    corruption under ThreadingHTTPServer, and permanently latched startup errors."""
     if not mail_configured():
-        _transport_error = RuntimeError(
+        raise RuntimeError(
             "mailer: SMTP_HOST/SMTP_USER/SMTP_PASS/MAIL_FROM not set")
-        raise _transport_error
     host = os.environ["SMTP_HOST"]
     port = int(os.environ.get("SMTP_PORT", "587"))
     t = smtplib.SMTP(host, port, timeout=20)
-    t.starttls()                       # 587 + STARTTLS (kasserver contract)
-    t.login(os.environ["SMTP_USER"], os.environ["SMTP_PASS"])
-    _transport = t
-    return _transport
+    try:
+        t.starttls()                       # 587 + STARTTLS (kasserver contract)
+        t.login(os.environ["SMTP_USER"], os.environ["SMTP_PASS"])
+    except Exception:
+        try:
+            t.close()
+        except Exception:
+            pass
+        raise
+    return t
 
 
 def _reset_for_test() -> None:
-    global _transport, _transport_error, _sent_today, _day_key
-    _sent_today = 0
-    _day_key = ""
-    _minute_stamps.clear()
-    _transport = None
-    _transport_error = None
+    global _sent_today, _day_key
+    with _lock:
+        _sent_today = 0
+        _day_key = ""
+        _minute_stamps.clear()
+
+
+def _consume_unlocked() -> None:
+    now = time_now()
+    _budget_state_unlocked(now)
+    global _sent_today
+    _sent_today += 1
+    _minute_stamps.append(now)
+
+
+def _consume() -> None:
+    with _lock:
+        _consume_unlocked()
 
 
 def send_mail(to: str, subject: str, text: str, html: str | None = None) -> dict:
@@ -120,13 +143,13 @@ def send_mail(to: str, subject: str, text: str, html: str | None = None) -> dict
     when a cap would break; SMTP failures raise smtplib exceptions so
     callers can map them to mail-failed (slot freed — consume only on
     successful submission, like the JS contract)."""
-    assert_mail_budget()
-    frm = os.environ.get("MAIL_FROM", "")
-    consume = _consume
-    if not mail_configured():
-        consume()  # dry-run consumes budget too — the wall behaves identically
-        return {"dry_run": True, "from": frm, "to": to, "subject": subject,
-                "text": text, "html": html}
+    with _lock:
+        _assert_mail_budget_unlocked()
+        frm = os.environ.get("MAIL_FROM", "")
+        if not mail_configured():
+            _consume_unlocked()  # dry-run consumes budget too — the wall behaves identically
+            return {"dry_run": True, "from": frm, "to": to, "subject": subject,
+                    "text": text, "html": html}
     msg = EmailMessage()
     msg["From"] = frm
     msg["To"] = to
@@ -135,17 +158,10 @@ def send_mail(to: str, subject: str, text: str, html: str | None = None) -> dict
     msg.set_content(text)
     if html:
         msg.add_alternative(html, subtype="html")
-    _get_transport().send_message(msg)
-    consume()
+    with _open_transport() as t:
+        t.send_message(msg)
+    _consume()
     return {"dry_run": False, "to": to}
-
-
-def _consume() -> None:
-    now = time_now()
-    _budget_state(now)
-    global _sent_today
-    _sent_today += 1
-    _minute_stamps.append(now)
 
 
 # ── templates (one purpose, one CTA; TTL stated; text is the truth) ───
