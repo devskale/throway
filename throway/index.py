@@ -39,7 +39,7 @@ QR_JS = "https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"
 # same mobile/tint metas as store._META_MOBILE (shared presentation
 # constant; joins the shared-mechanics theme when candidate 4 lands)
 _META_MOBILE = ("<meta name=viewport content='width=device-width,initial-scale=1'>"
-                "<meta name=theme-color content='#2563eb'>")
+                "<meta name=theme-color content='#2563eb'>" + _og.icon_links())
 
 _INDEX_JS_URL = "index.js"
 

@@ -1,11 +1,17 @@
 # throway — Releases
 
-**Current version:** `1.84.0`
+**Current version:** `1.85.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.85.0 — 2026-12-30 — Favicon
+
+- Alle throway-Seiten tragen ein eigenes Icon (SVG, PNG für ältere Browser,
+  Apple-Touch-Icon), ausgeliefert unter `/assets/`. Hochgeladenes HTML bleibt
+  unangetastet.
 
 ## 1.84.0 — 2026-12-30 — Startseite: Aktionen zuerst, Ballast weg
 

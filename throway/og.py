@@ -38,6 +38,15 @@ _HAS_CARD_RE = re.compile(
     rb"<meta[^>]*(property|name)=[\"']?(og:title|og:image|twitter:card)", re.I)
 
 
+
+def icon_links():
+    """1.85.0: favicon tags for the <head> of every page of ours."""
+    base = os.environ.get("THROWAWAY_PREFIX", "/throway").rstrip("/") + "/assets/"
+    return (f"<link rel=icon type='image/svg+xml' href='{base}icon.svg'>"
+            f"<link rel='alternate icon' type='image/png' sizes='32x32' href='{base}icon-32.png'>"
+            f"<link rel=apple-touch-icon href='{base}apple-touch-icon.png'>")
+
+
 def is_crawler(ua):
     """True for social-card crawlers (Twitterbot, facebookexternalhit, …)."""
     ua = (ua or "").lower()

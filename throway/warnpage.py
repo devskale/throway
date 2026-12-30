@@ -45,7 +45,7 @@ def _headers(nonce):
         "Referrer-Policy": "no-referrer",
         "Content-Security-Policy": (
             "default-src 'none'; style-src 'unsafe-inline'; "
-            f"script-src 'nonce-{nonce}'; connect-src 'self'; form-action 'self'; "
+            f"script-src 'nonce-{nonce}'; connect-src 'self'; img-src 'self'; form-action 'self'; "
             "frame-ancestors 'none'; base-uri 'none'"),
     }
 

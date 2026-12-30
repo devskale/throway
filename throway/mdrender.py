@@ -22,6 +22,8 @@ import json as _json
 import os as _os
 import re
 
+from throway import og as _og
+
 
 def _env_bool(name, default):
     raw = _os.environ.get(name)
@@ -262,7 +264,6 @@ def render(text, title=None, raw_url=None, og=None, edit_url=None,
     page_title = _html.escape(first_h1 or title or "markdown")
     card = ""
     if og is not None:
-        from throway import og as _og
         card = _og.meta(title=(og.get("title") or (first_h1 or title
                                                    or "markdown")),
                         description=_og.md_brief(text),
@@ -310,6 +311,7 @@ def render(text, title=None, raw_url=None, og=None, edit_url=None,
                % _html.escape(raw_url, quote=True))
     return ("<!doctype html><html lang=en><head><meta charset=utf-8>"
             "<meta name=viewport content='width=device-width,initial-scale=1'>"
+            + _og.icon_links() +
             "%s<title>%s</title><style>%s</style></head><body><main>"
             "%s%s%s</main>%s%s</body></html>"
             % (card, page_title, _CSS, bar, body, raw, bar_js, comments_html or ""))

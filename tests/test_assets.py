@@ -24,6 +24,19 @@ def test_assets_served_with_type_and_cache(srv):
     assert st == 200 and "css" in h.get("Content-Type", "")
 
 
+def test_every_page_of_ours_has_the_icon(srv):
+    nav = {"User-Agent": "Mozilla/5.0 Chrome/143", "Accept": "text/html"}
+    for name, magic in (("icon.svg", b"<svg"), ("icon-32.png", b"\x89PNG"), ("apple-touch-icon.png", b"\x89PNG")):
+        st, h, b = srv.get(f"/assets/{name}", AGENT)
+        assert st == 200 and b.startswith(magic) and h.get("Content-Type", "").startswith("image/"), name
+    md = srv.upload_raw(b"# hi", name="a.md")[1]["id"]
+    srv.post("/?dir=1&name=icon-dir")
+    for path in ("/", "/browse", "/d", "/pics", "/d/icon-dir", "/report", "/admin", f"/{md}", f"/{md}?edit=1", "/nope"):
+        assert b"/throway/assets/icon.svg" in srv.get(path, nav)[2], path
+    own = srv.upload_raw(b"<html><body>x</body></html>", name="a.html")[1]["id"]
+    assert b"icon.svg" not in srv.get(f"/{own}", nav)[2]
+
+
 def test_assets_whitelist(srv):
     for bad in ("/assets/evil.js", "/assets/../store.py", "/assets/"):
         st, _, _ = srv.get(bad, AGENT)

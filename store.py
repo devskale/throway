@@ -209,7 +209,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.84.0"
+VERSION = "1.85.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -1309,7 +1309,7 @@ def _make_thumb(fpath, tpath, px=None):
 # Several pages used to ship without a viewport tag and were unreadable
 # on smartphones (zoomed-out desktop layout).
 _META_MOBILE = ("<meta name=viewport content='width=device-width,initial-scale=1'>"
-                "<meta name=theme-color content='#2563eb'>")
+                "<meta name=theme-color content='#2563eb'>" + og.icon_links())
 
 # shared stylesheet for the secondary pages (listings, help, history, …).
 # Mobile-first rules live here once: touch-friendly rows (44px tap targets),
@@ -1722,7 +1722,9 @@ class Handler(BaseHTTPRequestHandler):
                    # 1.69.0: der Kommentar-Client als Modul — ein <script>-Tag
                    # macht eine Dir-Seite kommentierbar (/help/comments)
                    "comments.css": "text/css; charset=utf-8",
-                   "comments.js": "application/javascript; charset=utf-8"}
+                   "comments.js": "application/javascript; charset=utf-8",
+                   "icon.svg": "image/svg+xml", "icon-32.png": "image/png",
+                   "apple-touch-icon.png": "image/png"}
 
     def _serve_asset(self, path):
         name = path[len("/assets/"):].split("?", 1)[0]
