@@ -20,6 +20,8 @@ import re
 import shutil
 import subprocess
 
+import hashlib
+
 import pytest
 
 from conftest import Server, multipart
@@ -30,6 +32,12 @@ BROWSER = {"User-Agent": "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15",
 JSON_H = {"Content-Type": "application/json", **AGENT}
 ADMIN_H = {"Authorization": "Bearer adm179", **AGENT}
 HTML_DOC = b"<!doctype html><html><head><title>Sniff Report</title></head><body><h1>Report</h1><p>Hello</p></body></html>"
+
+
+def _seen(key):
+    """BROWSER that already clicked through the warning page (1.82.0)."""
+    digest = hashlib.sha256(f"dir:{key}".encode()).hexdigest()[:16]
+    return {**BROWSER, "Cookie": f"throway_seen_{digest}=1"}
 
 
 @pytest.fixture
@@ -55,15 +63,15 @@ def test_private_dir_html_auto_injects_comments_and_respects_opt_outs(srv):
     assert d["comments_enabled"] is True
 
     # Browser gets injected comments.js + API meta + Vary: User-Agent
-    st, hdrs, page = srv.get("/d/priv-sniff/report.html", headers=BROWSER)
+    st, hdrs, page = srv.get("/d/priv-sniff/report.html", headers=_seen("priv-sniff"))
     assert st == 200
     assert b"assets/comments.js" in page
     assert b'name="throway:comments-api" content="/throway/d/priv-sniff/comments"' in page
     assert "user-agent" in {k.lower(): v for k, v in hdrs.items()}.get("vary", "").lower()
 
     # Opt-outs & raw/agent stay 100% byte-identical
-    assert srv.get("/d/priv-sniff/report.html?comments=0", headers=BROWSER)[2] == HTML_DOC
-    assert srv.get("/d/priv-sniff/report.html?raw=1", headers=BROWSER)[2] == HTML_DOC
+    assert srv.get("/d/priv-sniff/report.html?comments=0", headers=_seen("priv-sniff"))[2] == HTML_DOC
+    assert srv.get("/d/priv-sniff/report.html?raw=1", headers=_seen("priv-sniff"))[2] == HTML_DOC
     st_ag, hdrs_ag, raw_ag = srv.get("/d/priv-sniff/report.html", headers=AGENT)
     assert st_ag == 200 and raw_ag == HTML_DOC
 
@@ -74,10 +82,10 @@ def test_private_dir_html_auto_injects_comments_and_respects_opt_outs(srv):
     cmt_etag = {k.lower(): v for k, v in hdrs.items()}["etag"]
     assert cmt_etag != raw_etag and cmt_etag.endswith('-cmt"')
     st_stale, _, page_fresh = srv.get("/d/priv-sniff/report.html",
-                                      headers={**BROWSER, "If-None-Match": raw_etag})
+                                      headers={**_seen("priv-sniff"), "If-None-Match": raw_etag})
     assert st_stale == 200 and b"assets/comments.js" in page_fresh
     st_304, _, _ = srv.get("/d/priv-sniff/report.html",
-                           headers={**BROWSER, "If-None-Match": cmt_etag})
+                           headers={**_seen("priv-sniff"), "If-None-Match": cmt_etag})
     assert st_304 == 304
 
     # Meta opt-out & no double-inject
@@ -85,8 +93,8 @@ def test_private_dir_html_auto_injects_comments_and_respects_opt_outs(srv):
     manual = HTML_DOC.replace(b"</body>", b'<script src="/assets/comments.js" defer></script></body>')
     b2, ct2 = multipart([("no.html", optout, "text/html"), ("man.html", manual, "text/html")])
     srv.post("/d/priv-sniff", data=b2, headers={"Content-Type": ct2, **AGENT})
-    assert srv.get("/d/priv-sniff/no.html", headers=BROWSER)[2] == optout
-    man_resp = srv.get("/d/priv-sniff/man.html", headers=BROWSER)[2]
+    assert srv.get("/d/priv-sniff/no.html", headers=_seen("priv-sniff"))[2] == optout
+    man_resp = srv.get("/d/priv-sniff/man.html", headers=_seen("priv-sniff"))[2]
     assert man_resp.count(b"assets/comments.js") == 1
 
 
@@ -131,7 +139,7 @@ def test_public_comments_off_by_default_then_opt_in_with_stricter_limits(srv):
     d = srv.jpost("/?dir=1&name=pub-off-dir&listed=1", data=body,
                   headers={"Content-Type": ct, **AGENT})[1]
     assert d["comments_enabled"] is False
-    assert b"assets/comments.js" not in srv.get("/d/pub-off-dir/pub.html", headers=BROWSER)[2]
+    assert b"assets/comments.js" not in srv.get("/d/pub-off-dir/pub.html", headers=_seen("pub-off-dir"))[2]
     st, _, raw = srv.post("/d/pub-off-dir/comments",
                           data=b'{"target":"#a","text":"hi"}', headers=JSON_H)
     assert st == 403 and "comments=1" in json.loads(raw).get("hint", "")
@@ -140,7 +148,7 @@ def test_public_comments_off_by_default_then_opt_in_with_stricter_limits(srv):
     st, fl = srv.jpost("/d/pub-off-dir?comments=1", data=b"", headers=AGENT)
     assert st == 200 and fl["comments_enabled"] is True
     assert fl["limits"]["max_text"] == 25 and fl["limits"]["max_per_object"] == 2
-    assert b"assets/comments.js" in srv.get("/d/pub-off-dir/pub.html", headers=BROWSER)[2]
+    assert b"assets/comments.js" in srv.get("/d/pub-off-dir/pub.html", headers=_seen("pub-off-dir"))[2]
 
     # Over public max_text (25 chars) -> 413
     st, _, _ = srv.post("/d/pub-off-dir/comments",

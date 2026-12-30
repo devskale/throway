@@ -1,8 +1,8 @@
 """Public spam flagging & admin moderation (1.78.0) — behavior tests.
 
 Contract under test:
-- POST /browse/flag flags live public (listed=1) files, bundles, dirs and
-  galleries; unlisted or missing objects return 404 (no enumeration);
+- POST /browse/flag reports live files, bundles, dirs and galleries, listed
+  or not (since 1.82.0); missing objects return 404;
   invalid kind/id returns 400.
 - Deduplicated per reporter (pseudonymous IP hash; raw IP never stored);
   auto-hides at THROWAWAY_SPAM_HIDE_THRESHOLD across /, /browse, /d, /pics.
@@ -70,12 +70,12 @@ def _action(srv, action, kind, obj_id, headers=ADMIN):
     })
 
 
-def test_flag_public_only_dedup_and_no_raw_ip_stored(srv):
+def test_flag_dedup_and_no_raw_ip_stored(srv):
     pub = srv.jpost("/?name=spam.txt&listed=1", data=b"buy now")[1]
     priv = srv.jpost("/?name=secret.txt", data=b"private")[1]
 
-    # Unlisted & missing -> 404 (no enumeration)
-    assert _flag(srv, "file", priv["id"])[0] == 404
+    # Unlisted is reportable since 1.82.0, missing -> 404
+    assert _flag(srv, "file", priv["id"])[0] == 200
     assert _flag(srv, "file", "nonexistent1234")[0] == 404
     # Invalid kind / traversal -> 400
     assert _flag(srv, "bogus", pub["id"])[0] == 400

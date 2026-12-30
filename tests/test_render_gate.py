@@ -233,10 +233,11 @@ def test_gate_off_renders_as_before(tmp_path):
     s = Server(str(tmp_path / "off"), env_extra={"THROWAWAY_HTML_RENDER_AUTH": "0"})
     try:
         st, d = s.upload_raw(PAGE, name="off.html")
-        assert st == 200 and d["renderable"] is True and "render_hint" not in d
+        assert st == 200 and d["renderable"] is True and d["warning_page"] is True
         st, hd, _ = s.get(f"/{d['id']}", headers=BROWSER)
         assert _h(hd, "Content-Disposition") == "inline"
         st, _, raw = s.get("/api", headers={"User-Agent": "curl/8.0"})
-        assert json.loads(raw)["html_render_auth"] is False
+        spec = json.loads(raw)
+        assert spec["html_render_auth"] is False and spec["html_warning_page"] is True
     finally:
         s.stop()

@@ -192,6 +192,10 @@ def check_render_gate():
     _, hd, _ = req("GET", f"/{d.get('id')}")
     check("anonymes HTML: attachment (Gate) bzw. inline",
           (hd.get("content-disposition") or "").startswith("attachment" if gate else "inline"))
+    if not gate:
+        nav = {"User-Agent": "Mozilla/5.0 Chrome/143", "Accept": "text/html"}
+        _, _, page = req("GET", f"/{d.get('id')}", None, nav)
+        check("anonymes HTML: Browser sieht zuerst die Warnseite", b"anonymous user" in page)
     st, _, d = jreq("POST", f"/?name=v{SFX}-pg.html", b"<html><body>y</body></html>", AUTH)
     CLEANUP_FILES.append(d.get("id"))
     check("Token-HTML: renderable true", st == 200 and d.get("renderable") is True)

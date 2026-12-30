@@ -50,6 +50,10 @@ setzt es bei Erzeugung und bei jedem Write („identity implies renderable");
 servergenerierte Dokumente tragen es immer. Ohne Flag ist HTML ein Download.
 Querschnitts-Konzept in `throway/guard.py` (1.71.0).
 
+**Warnseite** — Ist das Gate aus, sehen Browser vor HTML ohne Identität zuerst
+eine eigene Seite (`throway/warnpage.py`, 1.82.0); Zustimmung je Objekt per
+Cookie, nie per Query-Flag. Dort lebt auch `/report`.
+
 **Write token** — Optionale Dir-Schreibprotektion (`&write=1` bei
 Erzeugung, genau einmal gezeigt). Schreibzugriffe brauchen danach
 `X-Throway-Write`-Header oder `?write=`, konstantzeitverglichen.

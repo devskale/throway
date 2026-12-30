@@ -48,7 +48,12 @@ def _base_ctype(ctype):
     return (ctype or "").split(";", 1)[0].strip().lower()
 
 
-def security_headers(ctype, scope="single"):
+def _is_xml(ct):
+    """XML a browser opens as a document: XHTML-namespaced <script> would run."""
+    return ct in ("text/xml", "application/xml", "text/xsl") or ct.endswith("+xml")
+
+
+def security_headers(ctype, scope="single", identity=True):
     """Response headers for user-served files (inline or attachment).
 
     - Single files & bundles (`text/html`): sandboxed into an opaque origin
@@ -56,18 +61,26 @@ def security_headers(ctype, scope="single"):
       framing blocked, scripts + popups kept for visualize/interactive pages.
     - Dir HTML (`/d/<key>/<file>`): keeps same-origin for comments.js while
       blocking external form actions and cross-origin framing.
-    - SVG: strict sandbox, zero script execution.
+      Only with identity (1.82.0): anonymous dir HTML gets the opaque origin
+      too; comments.js then reaches its API through CORS.
+    - SVG and any other XML: strict sandbox, zero script execution.
     """
     ct = _base_ctype(ctype)
     hdrs = {"Referrer-Policy": "no-referrer"}
-    if ct in _SVG_TYPES:
+    if ct in _SVG_TYPES or (_is_xml(ct) and ct not in _HTML_TYPES):
         hdrs["Content-Security-Policy"] = (
             "default-src 'none'; style-src 'unsafe-inline'; sandbox"
         )
     elif ct in _HTML_TYPES:
-        if scope == "dir":
+        if scope == "dir" and identity:
             hdrs["Content-Security-Policy"] = (
                 "form-action 'self'; frame-ancestors 'self'"
+            )
+        elif scope == "dir":
+            # allow-modals: comments.js asks before it deletes
+            hdrs["Content-Security-Policy"] = (
+                "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals; "
+                "form-action 'none'; frame-ancestors 'none'"
             )
         else:
             hdrs["Content-Security-Policy"] = (
@@ -105,7 +118,37 @@ def mark_renderable(meta, authenticated, force=False):
     its HTML renderable; force=True for server-generated documents."""
     if meta is not None and (authenticated or force):
         meta["renderable"] = True
+        if authenticated:
+            meta.pop("generated", None)
+        else:
+            meta["generated"] = True     # trusted only while the server's bytes stand
     return meta
+
+
+def has_identity(meta):
+    """Was this object created or written with identity (or by the server)?"""
+    return bool((meta or {}).get("renderable"))
+
+
+def needs_warning(meta):
+    """1.82.0: the gate is off, so anonymous HTML opens as a page — browsers
+    get the warning page (throway/warnpage.py) in front of it."""
+    return not render_gate() and not has_identity(meta)
+
+
+WARN_HINT = ("anonymous HTML opens behind a warning page in browsers; upload with a "
+             "retain token or account session to skip it — see /help/rendering")
+
+
+def response_fields(meta, has_html):
+    """The rendering facts every upload/listing response carries."""
+    out = {"renderable": renderable(meta)}
+    if has_html and not out["renderable"]:
+        out["render_hint"] = RENDER_HINT
+    elif has_html and needs_warning(meta):
+        out["warning_page"] = True
+        out["render_hint"] = WARN_HINT
+    return out
 
 
 def renderable(meta):
@@ -201,6 +244,17 @@ renderable. Anonymous writes never remove the flag.
 Non-HTML content is unaffected (images, text, PDF, CSS/JS stay inline as
 before). The anonymous phishing guard (403) applies independently BEFORE
 storing.
+
+WARNING PAGE (since 1.82.0) — when the operator has switched the gate off
+("html_render_auth": false in /api), anonymous HTML opens as a page, but a
+browser sees a warning page first: anonymous upload, not checked, no
+passwords. "Continue" is remembered per link for 7 days. Agents, fetch(),
+?download=1 and HTML uploaded with identity never see it; upload responses
+say "warning_page": true. Anonymous HTML in dirs also runs in its own
+sandboxed origin: comments work and it can read files of its dir with fetch(),
+but it cannot use localStorage or cookies, submit forms or write back to the
+dir. Upload with identity if a page needs that.
+Report any link: {PUBLIC_BASE}/report (see /help/moderation).
 
 Operators: THROWAWAY_HTML_RENDER_AUTH=0 disables the gate; GET /api shows
 \"html_render_auth\".""",

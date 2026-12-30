@@ -217,7 +217,8 @@ flowchart LR
 Throway is built for open, zero-auth links while defending operators and browsers against real-world abuse (see **[`SECURITY.md`](SECURITY.md)** for full details):
 
 - **Strict CSP & XSS isolation:** Single-file & bundle HTML runs inside an opaque-origin `CSP sandbox` (`form-action 'none'; frame-ancestors 'none'`). Rendered Markdown enforces attribute/tag escaping plus a per-request **nonce-based CSP** (`default-src 'none'`). SVGs run scriptless.
-- **Identity-gated HTML rendering:** Anonymous HTML uploads download as attachments (`renderable: false`), defeating drive-by phishing/quishing lures; authenticated uploads render inline.
+- **Identity-gated HTML rendering:** Anonymous HTML uploads download as attachments (`renderable: false`), defeating drive-by phishing/quishing lures; authenticated uploads render inline. If the operator turns the gate off, browsers see a click-through warning page before anonymous HTML, and anonymous dir HTML runs in an opaque origin.
+- **Report any link:** `/report` (or `POST /browse/flag`) puts any object, listed or not, into the operator queue at `/admin`.
 - **SSRF & DNS-rebinding protection:** `?url=` imports validate every redirect hop against `not ip.is_global` (blocking loopback, RFC 1918, link-local, CGNAT `100.64.0.0/10`, and IPv4-mapped private IPv6) and pin each HTTP/TLS connection to the validated IP (with proper `Host` + SNI/certificate verification).
 - **Zero metadata leaks in `/pics`:** Lossless EXIF/GPS/XMP/comment stripping for **JPEG, PNG, and WebP** before storage, plus Pillow pixel-count decompression limits.
 - **Runtime hardening:** Strict non-negative `Content-Length` validation, per-connection socket timeouts, proxy-safe `X-Forwarded-For` / `X-Real-IP` parsing, `HttpOnly; SameSite=Lax; Secure` cookies over HTTPS, constant-time token checks, `scrypt` login timing parity, and an automatic Google Safe Browsing watchdog.
@@ -271,7 +272,7 @@ Throway is built for open, zero-auth links while defending operators and browser
 | Method | Path | Action |
 |---|---|---|
 | `GET` | `/browse[?q=&type=&tag=&sort=]` | Unified public search across files, bundles, dirs & galleries (HTML / JSON) |
-| `POST` | `/browse/flag` | Flag public spam (`kind`, `id`, `reason?`); auto-hides at 3 distinct reporters |
+| `POST` | `/browse/flag` | Report any link (`url`, or `kind` + `id`; `reason?`); auto-hides at 3 distinct reporters |
 | `GET` / `POST` | `/admin` · `/admin/action` | Admin moderation dashboard & API (`delete`, `unlist`, `dismiss`, `clear_comments`) |
 | `POST` / `GET` | `/pics?create=1` · `/pics` | Create or browse public event photo galleries |
 | `GET` / `POST` | `/pics/g/<gid>` · `/pics/i/<pid>` | View gallery / upload images / toggle `?like=1` / `?comment=1` / `?stars=` / `?sort=likes` |

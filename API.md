@@ -104,14 +104,15 @@ curl "$BASE/browse?q=release+docs&type=all"
 
 - **Spam flagging & admin moderation (since 1.78.0, topic `moderation`):**
   - `POST $BASE/browse/flag` (`kind=file|bundle|dir|gallery`, `id=<id>`,
-    optional `reason` ≤ 200 chars) flags a live public object as spam
-    (unlisted/missing → `404`). One flag per reporter (pseudonymous IP
+    optional `reason` ≤ 200 chars) reports any live object, listed or
+    not (missing → `404`); `url=<any throway link>` replaces `kind` + `id`
+    (since 1.82.0). Browser form: `GET $BASE/report`. One flag per reporter (pseudonymous IP
     hash). At `THROWAWAY_SPAM_HIDE_THRESHOLD` (default `3`) distinct
     reporters, non-retained objects auto-hide from `/`, `/browse`, `/d` and
     `/pics` until reviewed.
   - `GET $BASE/admin` (HTML login + dashboard for browsers; JSON for agents
     with `Authorization: Bearer <token>` or `X-Throway-Admin`) lists the
-    flagged queue and all live public objects. Auth accepts
+    reported objects (listed or not) and all live public objects. Auth accepts
     `THROWAWAY_ADMIN_TOKEN` or `THROWAWAY_RETAIN_TOKEN`.
   - `POST $BASE/admin/action` (`action=delete|unlist|dismiss`, `kind`, `id`)
     deletes permanently, sets `listed=false`, or clears flags & restores.
@@ -408,6 +409,14 @@ curl -X POST -H "Authorization: Bearer <token>" "https://skale.dev/throway/d/<ke
   the zip for everyone), dir files and a dir's `index.html` (a
   non-renderable dir root shows the listing). Non-HTML stays inline.
 - `THROWAWAY_HTML_RENDER_AUTH=0` turns the gate off (operator switch).
+- **Warning page (since 1.82.0), gate off:** anonymous HTML opens as a page,
+  but a browser sees a warning first; "Continue" is remembered per link for
+  7 days. Agents, `fetch()`, `?download=1` and HTML with identity never see
+  it. Upload responses carry `"warning_page": true`, `/api` shows
+  `html_warning_page`.
+- **Anonymous dir HTML** then runs in its own sandboxed origin: comments and
+  `fetch()` reads below `/d/<key>` work (CORS); `localStorage`, cookies, form
+  submits and writes back to the dir do not. Upload with identity for those.
 - Help topic: `rendering`.
 
 ## Safe Browsing watchdog (since 1.72.0)
@@ -750,6 +759,7 @@ serves) — do not edit by hand. Bodies, notes and response shapes: `GET /api`.
 | `retain` | POST | `/<id>?retain=1` | [`retention`](https://skale.dev/throway/help/retention) |
 | `edit_text` | PUT | `/<id>` | [`edit`](https://skale.dev/throway/help/edit) |
 | `append_text` | PATCH | `/<id>` | [`edit`](https://skale.dev/throway/help/edit) |
+| `report_page` | GET | `/report?url=<link>` | [`moderation`](https://skale.dev/throway/help/moderation) |
 | `render_flip` | POST | `/<id>?render=1` | [`rendering`](https://skale.dev/throway/help/rendering) |
 | `comments_list` | GET | `/d/<key>/comments (or /<id>/comments)` | [`comments`](https://skale.dev/throway/help/comments) |
 | `comments_add` | POST | `/d/<key>/comments (or /<id>/comments)` | [`comments`](https://skale.dev/throway/help/comments) |

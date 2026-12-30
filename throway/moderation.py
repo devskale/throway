@@ -29,7 +29,7 @@ import os
 import time
 from urllib.parse import parse_qs, quote, unquote, unquote_plus
 
-from throway import dirs, pics, retain, storage as _storage
+from throway import dirs, pics, retain, storage as _storage, warnpage
 
 
 def _env_int(name, default):
@@ -190,9 +190,10 @@ def _parse_params(kit):
     return out
 
 
-def _lookup_public(kit, kind, obj_id, ttl_hours=4):
-    """Verify (kind, obj_id) is a live, PUBLIC (`listed=1`) object.
-    Returns `(name, url, retained)` or `None` (never leaks unlisted objects)."""
+def _lookup(kit, kind, obj_id, ttl_hours=4):
+    """Verify (kind, obj_id) is a live object, listed or not (1.82.0: whoever
+    knows the link can open it, so naming it tells them nothing new).
+    Returns `(name, url, retained)` or `None`."""
     if kind not in _VALID_KINDS or not _safe_id(obj_id):
         return None
     root = kit.root
@@ -207,7 +208,7 @@ def _lookup_public(kit, kind, obj_id, ttl_hours=4):
                 m = json.load(f)
         except Exception:
             return None
-        if not isinstance(m, dict) or not m.get("listed"):
+        if not isinstance(m, dict):
             return None
         if not m.get("retain"):
             exp = m.get("expires", os.path.getmtime(p) + ttl_hours * 3600)
@@ -224,7 +225,7 @@ def _lookup_public(kit, kind, obj_id, ttl_hours=4):
                 m = json.load(f)
         except Exception:
             return None
-        if not isinstance(m, dict) or not m.get("bundle") or not m.get("listed"):
+        if not isinstance(m, dict) or not m.get("bundle"):
             return None
         if not m.get("retain"):
             exp = m.get("expires")
@@ -234,7 +235,7 @@ def _lookup_public(kit, kind, obj_id, ttl_hours=4):
 
     if kind == "dir":
         m = dirs._meta(obj_id)
-        if not m or m.get("type") != "dir" or not m.get("listed"):
+        if not m or m.get("type") != "dir":
             return None
         if kit.meta_expired(m, now):
             return None
@@ -242,28 +243,45 @@ def _lookup_public(kit, kind, obj_id, ttl_hours=4):
 
     if kind == "gallery":
         g = pics.load_gallery(root, obj_id)
-        if not g or not g.get("listed"):
+        if not g:
             return None
         return g.get("name") or obj_id, f"{base}/{pics.NS}/g/{obj_id}", False
 
     return None
 
 
+_last_prune = 0
+
+
+def _prune(kit, flags, now, ttl_hours):
+    """Forget reports whose object is gone — an expired secret link must not
+    live on in the flag file. At most every ten minutes; caller holds _LOCK."""
+    global _last_prune
+    if now - _last_prune < 600:
+        return
+    _last_prune = now
+    for k in [k for k, r in flags.items()
+              if not _lookup(kit, r.get("kind"), r.get("id"), ttl_hours=ttl_hours)]:
+        flags.pop(k, None)
+
+
 def post_flag(kit, ttl_hours=4):
-    """POST /browse/flag — flag a public (`listed=1`) object as spam."""
+    """POST /browse/flag — report any live object by kind + id or by url."""
     params = _parse_params(kit)
     kind = (params.get("kind") or "").strip().lower()
     obj_id = (params.get("id") or "").strip()
     reason = (params.get("reason") or "").strip()[:200]
+    if params.get("url") and not obj_id:
+        kind, obj_id = warnpage.resolve(kit.root, kit.prefix, params["url"]) or ("", "")
 
     if kind not in _VALID_KINDS or not _safe_id(obj_id):
-        return kit.err(400, "kind (file|bundle|dir|gallery) and valid id required",
-                       hint=f"POST {kit.public_base}/browse/flag with kind, id and optional reason")
+        return kit.err(400, "url, or kind (file|bundle|dir|gallery) and valid id required",
+                       hint=f"POST {kit.public_base}/browse/flag with url=<link> (or kind and id) and optional reason")
 
-    found = _lookup_public(kit, kind, obj_id, ttl_hours=ttl_hours)
+    found = _lookup(kit, kind, obj_id, ttl_hours=ttl_hours)
     if not found:
-        return kit.err(404, "public object not found",
-                       hint="only live public (listed=1) objects can be flagged")
+        return kit.err(404, "object not found",
+                       hint="nothing live at this link — it may have expired")
 
     name, url, retained = found
     fp = _reporter_fp(kit)
@@ -272,6 +290,7 @@ def post_flag(kit, ttl_hours=4):
 
     with _LOCK:
         flags = _load_flags(kit.root)
+        _prune(kit, flags, now, ttl_hours)
         rec = flags.get(key) or {
             "kind": kind,
             "id": obj_id,
@@ -647,9 +666,12 @@ def get_admin(kit, ttl_hours=4):
     raw_flags = _load_flags(kit.root)
     flagged = []
     for key, rec in raw_flags.items():
-        if key not in live_by_key:
-            continue
-        e = live_by_key[key]
+        e = live_by_key.get(key)
+        if e is None:                    # 1.82.0: gemeldet, aber nicht gelistet
+            found = _lookup(kit, rec.get("kind"), rec.get("id"), ttl_hours=ttl_hours)
+            if not found:
+                continue
+            e = {"name": found[0], "url": found[1]}
         flagged.append({
             "kind": rec["kind"],
             "id": rec["id"],
@@ -706,8 +728,8 @@ def api_endpoints(public_base):
         "flag_public": {
             "method": "POST",
             "url": public_base + "/browse/flag",
-            "body": "JSON or form: kind (file|bundle|dir|gallery), id, reason? (<=200 chars)",
-            "note": f"flag a live public (listed=1) object as spam. Unlisted/missing -> 404 (no enumeration). "
+            "body": "JSON or form: url (any throway link) or kind (file|bundle|dir|gallery) + id, reason? (<=200 chars)",
+            "note": f"report any live object, listed or not (since 1.82.0); missing or expired -> 404. "
                     f"Deduplicated per reporter (pseudonymous IP hash). At {HIDE_THRESHOLD} distinct reporters, "
                     f"non-retained objects auto-hide from /, /browse, /d and /pics until an admin reviews them. "
                     f"See /help/moderation.",
@@ -733,17 +755,20 @@ def api_endpoints(public_base):
 HELP_TOPICS = {
     "moderation": {
         "title": "Public spam flagging & admin takedown",
-        "summary": "flag public spam (POST /browse/flag); auto-hide at threshold; admin review & delete/unlist at /admin",
+        "summary": "report any link (/report or POST /browse/flag); auto-hide at threshold; admin review & delete/unlist at /admin",
         "body": """MODERATION — SPAM FLAGGING & ADMIN TAKEDOWN (since 1.78.0)
 
-FLAG A PUBLIC OBJECT AS SPAM (anyone — web or agent):
+REPORT ANY LINK (anyone — web or agent):
+   Browser form: {PUBLIC_BASE}/report?url=<link>
    POST {PUBLIC_BASE}/browse/flag
-   JSON or form: kind=file|bundle|dir|gallery, id=<id>, reason=<optional, <=200 chars>
+   JSON or form: url=<any throway link> — or kind=file|bundle|dir|gallery and
+   id=<id> — plus reason=<optional, <=200 chars>
    -> 200 {{"flagged": true, "already_flagged": false, "flags": 1, "hidden": false, "threshold": 3}}
 
    Rules:
-   - Only live public (listed=1) objects can be flagged; unlisted or missing
-     objects return 404 (never confirms whether a secret URL exists).
+   - Any live object can be reported, listed or not (since 1.82.0); missing
+     or expired objects return 404 — exactly what opening the link tells you.
+     Reports are forgotten once the object is gone.
    - One flag per reporter (pseudonymous IP hash — raw IPs are never stored).
    - At THROWAWAY_SPAM_HIDE_THRESHOLD (default 3) distinct reporters, the
      object is auto-hidden from /, /browse, /d and /pics until reviewed.

@@ -117,7 +117,10 @@ Full table: `GET /help/errors`.
   (single, bundle, dir file) is delivered as a download; a create or write
   with the retain token or an account session sets `renderable` ("identity
   implies renderable"); `POST /<id>?render=1` / `POST /d/<key>?render=1`
-  flips existing objects. Responses carry `renderable`.
+  flips existing objects. Responses carry `renderable`. With the gate off
+  (`/api` → `html_render_auth: false`) browsers see a warning page before
+  anonymous HTML (since 1.82.0, `warning_page: true` in the response) and
+  anonymous dir HTML runs sandboxed; agents always get the bytes.
   Details: **`GET /help/rendering`**.
 - **Safe Browsing status (since 1.72.0):** `/api` → `safe_browsing.status`
   (`clear` | `listed` | `unknown`). `listed` means links from this host show
@@ -161,9 +164,9 @@ Full table: `GET /help/errors`.
   **`GET /help/files`**.
 - **Listing `GET /d`:** filters `?q=`, `?tag=`, `?created_after/before=`,
   `?updated_after/before=`, sort `?sort=created|updated|name&order=`.
-- **Spam flagging & admin moderation (since 1.78.0):** anyone can flag a
-  live public (`listed=1`) object via `POST /browse/flag`
-  (`kind=file|bundle|dir|gallery`, `id`, `reason?`; unlisted/missing → 404;
+- **Spam flagging & admin moderation (since 1.78.0):** anyone can report
+  any live object, listed or not, via `POST /browse/flag` (`url=<link>` or
+  `kind=file|bundle|dir|gallery` + `id`, `reason?`; missing → 404; form: `GET /report`;
   deduplicated per reporter; auto-hides at `THROWAWAY_SPAM_HIDE_THRESHOLD`,
   default 3, retained exempt). Operators review and take down via
   `GET /admin` and `POST /admin/action` (`action=delete|unlist|dismiss|clear_comments`;

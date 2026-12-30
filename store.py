@@ -37,7 +37,7 @@ import html as _html
 from urllib.parse import unquote, quote, urlparse, urljoin
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from throway import authreg, browse, comments, contract, dirs, guard, index, moderation, og, pics, retain, safebrowse, slugid, storage as _storage, media
+from throway import authreg, browse, comments, contract, dirs, guard, index, moderation, og, pics, retain, safebrowse, slugid, storage as _storage, media, warnpage
 from throway import mailer as _mailer
 
 
@@ -209,7 +209,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.81.0"
+VERSION = "1.82.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -225,6 +225,7 @@ INLINE_TYPES = (
     "application/svg+xml",
 )
 PORT = int(os.environ.get("STORE_PORT", "8111"))
+_COMMENTS_PATH_RE = re.compile(r"^(?:/d)?/[^/]+/comments(?:/[^/]+)?/?$")
 
 # image thumbnails for the HTML listings (smartphone UX): generated lazily
 # on the first ?thumb=1 request, cached on disk next to the original, served
@@ -1466,6 +1467,9 @@ class _RequestKit:
     def gone(self, msg="expired"):
         return self._h._gone(msg)
 
+    def browser_nav(self):
+        return self._h._browser_nav()
+
     def not_text_page(self, fname, back_url):
         return self._h._not_text_page(fname, back_url)
 
@@ -1651,7 +1655,36 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         if not self._is_indexable():
             self.send_header("X-Robots-Tag", "noindex, nofollow")
+        if self._cors_open():
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Expose-Headers", "ETag")
         super().end_headers()
+
+    def _public_path(self):
+        path = (getattr(self, "path", "") or "").split("?", 1)[0]
+        return path[len(PREFIX):] if PREFIX and path.startswith(PREFIX + "/") else path
+
+    def _cors_open(self):
+        """1.82.0: anonymous dir HTML runs in an opaque origin. What it may
+        still reach is what anyone with the link can: the comments API and
+        reads below /d/<key>. No credentials — cookies never travel."""
+        path = self._public_path()
+        if _COMMENTS_PATH_RE.match(path):
+            return True
+        return (getattr(self, "command", "") in ("GET", "HEAD")
+                and path.startswith(f"/{DIR_NS}/"))
+
+    def do_OPTIONS(self):
+        """CORS preflight — comments API only; everything else stays 501."""
+        if not _COMMENTS_PATH_RE.match(self._public_path()):
+            return self.send_error(501, "Unsupported method ('OPTIONS')")
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE")
+        self.send_header("Access-Control-Allow-Headers",
+                         "Content-Type, If-Match, If-None-Match, X-Throway-Write")
+        self.send_header("Access-Control-Max-Age", "600")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def _is_authenticated(self):
         return bool(self._session_user() or retain.valid(retain.token_from(self)))
@@ -2239,9 +2272,9 @@ class Handler(BaseHTTPRequestHandler):
         if (not force_dl and is_inline and ctype == "text/html"
                 and "raw=1" not in _q
                 and _is_crawler):
-            return self._serve_html_card(fp, orig, fid)
+            return self._serve_html_card(fp, orig, fid, meta=meta)
         if _inject_cmt:
-            return self._serve_html_comments(fp, etag, cache, key=key)
+            return self._serve_html_comments(fp, etag, cache, key=key, meta=meta)
         # 1.74.0: Range -> 206. Ein Video im Browser seekt (und Safari
         # spielt ueberhaupt) nur mit Byte-Ranges. Gilt fuer jeden File-Serve
         # (Single, Bundle-Datei, Dir-Datei — ein Pfad). If-Range mit
@@ -2276,7 +2309,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Content-Disposition", f'inline; filename="{fname}"')
             else:
                 self.send_header("Content-Disposition", "inline")
-            for k, v in guard.security_headers(ctype, scope=self._file_scope()).items():
+            for k, v in guard.security_headers(ctype, scope=self._file_scope(),
+                                               identity=guard.has_identity(meta)).items():
                 self.send_header(k, v)
         self.send_header("ETag", etag)
         for k, v in (hint or {}).items():
@@ -2296,7 +2330,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.write(c)
                     remaining -= len(c)
 
-    def _serve_html_comments(self, fp, etag, cache, key=None):
+    def _serve_html_comments(self, fp, etag, cache, key=None, meta=None):
         """Browser variant of an inline dir text/html serve (1.79.0): appends
         comments.js before </body> when comments are enabled on the dir."""
         with open(fp, "rb") as f:
@@ -2307,7 +2341,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(html)))
         self.send_header("Content-Disposition", "inline")
-        for k, v in guard.security_headers("text/html", scope="dir").items():
+        for k, v in guard.security_headers("text/html", scope="dir",
+                                           identity=guard.has_identity(meta)).items():
             self.send_header(k, v)
         self.send_header("ETag", etag)
         self.send_header("Vary", "User-Agent")
@@ -2317,7 +2352,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(html)
 
-    def _serve_html_card(self, fp, orig, fid):
+    def _serve_html_card(self, fp, orig, fid, meta=None):
         """Crawler variant of an inline text/html serve (1.54.0): the file's
         own bytes with og:/twitter: meta injected into <head> — unless the
         page carries its own card tags (the uploader's og: wins). Title and
@@ -2337,7 +2372,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(html)))
         self.send_header("Content-Disposition", "inline")
-        for k, v in guard.security_headers("text/html", scope=self._file_scope()).items():
+        for k, v in guard.security_headers("text/html", scope=self._file_scope(),
+                                           identity=guard.has_identity(meta)).items():
             self.send_header(k, v)
         self.send_header("Vary", "User-Agent")
         self.end_headers()
@@ -2372,6 +2408,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ct)
         self.send_header("Content-Length", str(size))
         self.send_header("Cache-Control", "public, max-age=3600")
+        # 1.82.0: der Fallback liefert Originalbytes — nie ohne Schutz-Header,
+        # und was kein Bild ist, oeffnet sich hier nicht als Seite
+        for k, v in guard.security_headers(ct).items():
+            self.send_header(k, v)
+        if not ct.startswith("image/"):
+            self.send_header("Content-Disposition", "attachment")
         self.end_headers()
         if self.command == "HEAD":
             return
@@ -2548,6 +2590,8 @@ class Handler(BaseHTTPRequestHandler):
             return browse.get(self._kit(), self.path.split("?", 1)[1] if "?" in self.path else "",
                               ttl_hours=TTL_HOURS)
         # --- 1.78.0: admin moderation dashboard (/admin) ---
+        if path == "/report":
+            return warnpage.report_page(self._kit())
         if path == "/admin":
             return moderation.get_admin(self._kit(), ttl_hours=TTL_HOURS)
         # --- pics: event gallery — /pics, /pics/i/<id>, /pics/<secret>/… ---
@@ -2601,6 +2645,9 @@ class Handler(BaseHTTPRequestHandler):
                     browse.record_view(ROOT, "dir" if is_dir else "bundle", fid)
                 if self._maybe_serve_markdown(fpath, ctype, fname, fname):
                     return
+                if (guard.is_document_html(ctype) and not force_dl
+                        and warnpage.gate(self._kit(), "dir" if is_dir else "bundle", fid, m, fname)):
+                    return
                 return self._serve_file(fpath, ctype, fname, force_dl, fname,
                                        renderable=guard.renderable(m))
             # dir root: JSON listing for agents, HTML for browsers, zip on ?zip=1
@@ -2621,6 +2668,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._serve_bundle_zip(dirpath, fid)
             index = os.path.join(dirpath, "index.html")
             if os.path.isfile(index):
+                if warnpage.gate(self._kit(), "bundle", fid, m, "index.html"):
+                    return
                 return self._serve_bundle_index(index, dirpath, fid)
             return self._bundle_listing(dirpath, fid)
 
@@ -2677,13 +2726,20 @@ class Handler(BaseHTTPRequestHandler):
         if once:
             if "thumb=1" in query:
                 return self._serve_thumb(fp, ctype)
+            # 1.82.0: erst warnen, dann verbrennen
+            if (guard.is_document_html(ctype) and not force_dl
+                    and warnpage.gate(self._kit(), "file", fid, f_meta, orig, once=True)):
+                return
             try:
                 with open(fp, "rb") as f:
                     data = f.read()
             except OSError:
                 return self._err(404, "not found")
             _remove(fp)
-            self._send(200, data, ctype, {"X-Once": "1", "X-Expires": "0"})
+            hdrs = {"X-Once": "1", "X-Expires": "0", **guard.security_headers(ctype)}
+            if force_dl or (guard.is_document_html(ctype) and not guard.renderable(f_meta)):
+                hdrs["Content-Disposition"] = f'attachment; filename="{_safe_name(orig) or fid}"'
+            self._send(200, data, ctype, hdrs)
             return
         if "thumb=1" in query:
             return self._serve_thumb(fp, ctype)
@@ -2710,6 +2766,9 @@ class Handler(BaseHTTPRequestHandler):
                                       edit_url=_edit_url,
                                       history_url=f"{PREFIX}/{fid}/history",
                                       scope="file", key=fid):
+            return
+        if (guard.is_document_html(ctype) and not force_dl
+                and warnpage.gate(self._kit(), "file", fid, f_meta, orig)):
             return
         self._serve_file(fp, ctype, orig, force_dl, fid,
                          renderable=guard.renderable(f_meta or self._meta_of(fid)))
@@ -3108,6 +3167,17 @@ class Handler(BaseHTTPRequestHandler):
         guard.mark_renderable(m, True)
         _atomic_json(mp, m)
 
+    def _drop_generated(self, fid):
+        """1.82.0: an anonymous write replaces the server's own bytes — the
+        trust in a generated document (?link=1) ends there. Caller holds the
+        "files" lock and calls this BEFORE writing."""
+        mp = _id_path(fid) + ".meta"
+        m = self._meta_of(fid)
+        if m and m.get("generated"):
+            m.pop("generated")
+            m.pop("renderable", None)
+            _atomic_json(mp, m)
+
     @_storage.locked("files")
     def _render_flip(self, fid):
         """POST /<id>?render=1 (token or session) — flip an existing file or
@@ -3337,11 +3407,9 @@ class Handler(BaseHTTPRequestHandler):
             "content_type": meta["ctype"],
             "editable": _is_editable(meta["ctype"]),
             "writable": not meta.get("retain"),
-            "renderable": guard.renderable(meta),
+            **guard.response_fields(meta, guard.is_document_html(meta["ctype"])),
             "listed": bool(meta.get("listed")),
             "comments_enabled": comments.enabled_for(meta),
-            **({"render_hint": guard.RENDER_HINT}
-               if not guard.renderable(meta) and guard.is_document_html(meta["ctype"]) else {}),
             **({"tags": meta["tags"]} if meta.get("tags") else {}),
             "persistence": _persistence_block("single", meta.get("expires")),
             "expires_in": None if retained else lifetime,
@@ -3417,10 +3485,8 @@ class Handler(BaseHTTPRequestHandler):
             "editable": False,
             "writable": False,
             "listed": bool(meta.get("listed")),
-            "renderable": guard.renderable(meta),
-            **({"render_hint": guard.RENDER_HINT}
-               if not guard.renderable(meta)
-               and any(guard.is_document_html(t) for t in files_map.values()) else {}),
+            **guard.response_fields(meta, any(guard.is_document_html(t)
+                                              for t in files_map.values())),
             "persistence": _persistence_block("bundle", meta.get("expires")),
             "files": [
                 {"name": n,
@@ -3506,7 +3572,7 @@ class Handler(BaseHTTPRequestHandler):
             "content_type": meta.get("ctype", "text/plain"),
             "editable": _is_editable(meta.get("ctype", "text/plain")),
             "writable": not meta.get("retain"),
-            "renderable": guard.renderable(meta),
+            **guard.response_fields(meta, guard.is_document_html(meta.get("ctype"))),
             "listed": bool(meta.get("listed")),
             "comments_enabled": comments.enabled_for(meta),
             "persistence": _persistence_block("single", meta.get("expires")),
@@ -3615,6 +3681,8 @@ class Handler(BaseHTTPRequestHandler):
             _old = os.path.getsize(fp)
             if not self._if_match_ok(fp) or not self._if_none_match_ok(fp):   # 1.62.0/1.81.0
                 return
+            if not self._is_authenticated():
+                self._drop_generated(fid)
             with open(fp, "wb") as f:
                 f.write(data)
             if retain.valid(retain.token_from(self)):
@@ -3695,6 +3763,8 @@ class Handler(BaseHTTPRequestHandler):
             if reason:
                 return self._err(403, reason,
                                  hint="sign in with a free account (/help/account) or upload as plain text")
+            if not self._is_authenticated():
+                self._drop_generated(fid)
             if _mode == "prepend":
                 with open(fp, "wb") as f:
                     f.write(_combined)
@@ -4024,6 +4094,7 @@ function copyDesc() {{
             "rate_limit_per_min": RATE_LIMIT,
             "retention_token": retain.ENABLED,
             "html_render_auth": guard.render_gate(),
+            "html_warning_page": not guard.render_gate(),
             "comments": comments.config_dict(),
             "safe_browsing": safebrowse.api_block(PUBLIC_BASE),
             "retention": {"available": retain.ENABLED,
@@ -4076,6 +4147,7 @@ function copyDesc() {{
                 "help": {"method": "GET", "url": PUBLIC_BASE + "/help", "note": "modular help index (JSON for agents, HTML for browsers); each topic fetched separately at /help/<topic> so agents gather only what they need"},
                 "releases": {"method": "GET", "url": PUBLIC_BASE + "/releases", "note": "release notes; raw markdown for agents, rendered HTML for browsers"},
                 "auth_register": {"method": "POST", "url": PUBLIC_BASE + "/api/auth/register", "body": "JSON: email, passphrase (>= 8 chars)", "note": "free email account — unlocks lifetimes up to 14d for files and dirs (and PUT /<id>?ttl= extension); a verify link is mailed (30 min). Anonymous ttl= beyond the cap -> 403 with hint. See /help/account."},
+                "report_page": {"method": "GET", "url": PUBLIC_BASE + "/report?url=<link>", "note": "form to report any throway link (listed or not) to the operator; scripts use POST /browse/flag with url="},
                 "render_flip": {"method": "POST", "url": PUBLIC_BASE + "/<id>?render=1", "note": "HTML opens as a page only with identity (retain token or account session); anonymous HTML is delivered as a download. POST /<id>?render=1 (file or bundle) or POST /d/<key>?render=1 (dir) flips an EXISTING object to renderable — idempotent, 401 without identity; responses carry renderable: true|false"},
                 "auth_login": {"method": "POST", "url": PUBLIC_BASE + "/api/auth/login", "body": "JSON: email, passphrase", "note": "returns the session token (JSON token) — scripts send it as X-Throway-Session or Authorization: Bearer; browsers get an HttpOnly cookie; 401 on bad credentials"},
                 "auth_verify": {"method": "POST", "url": PUBLIC_BASE + "/api/auth/verify", "body": "JSON: token (from the mailed link)", "note": "confirms the address and returns the session token; the mailed link itself is a GET on the same path"},
@@ -4104,7 +4176,7 @@ function copyDesc() {{
                     "rename_dir_file": "dirs", "render": "markdown", "contract": "contract",
                     "write_for_agents": "contract", "copy_for_agents": "contract",
                     "help": "contract", "releases": "contract", "render_flip": "rendering",
-                    "flag_public": "moderation", "admin_queue": "moderation", "admin_action": "moderation"}
+                    "flag_public": "moderation", "report_page": "moderation", "admin_queue": "moderation", "admin_action": "moderation"}
         for _k, _ep in spec["endpoints"].items():
             if _k.startswith("pics_"):
                 _ep["ns"], _ep["help"] = "pics", PUBLIC_BASE + "/help/pics"

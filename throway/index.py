@@ -374,6 +374,7 @@ def page(stats):
          f"<a href='{prefix}/help'>help</a>"
          f"<a href='{prefix}/write_for_agents'>for agents</a>"
          f"<a href='{prefix}/releases'>releases</a>"
+         f"<a href='{prefix}/report'>report abuse</a>"
          "<a href='https://github.com/devskale/throway' target='_blank' rel='noopener noreferrer'>GitHub</a>"
          f"<span class='version'>v{version}</span>"
          "</nav>"

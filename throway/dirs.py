@@ -57,7 +57,7 @@ from throway import storage as _storage
 import time
 from urllib.parse import quote, quote_plus, unquote, unquote_plus
 
-from throway import guard, og, retain, slugid
+from throway import guard, og, retain, slugid, warnpage
 
 
 def _env_int(name, default):
@@ -80,7 +80,7 @@ RESERVED_NAMES = {
     "api", "index", "d", "releases", "llms", "llms-full", "llms_full",
     "write_for_agents", "copy_for_agents", "store", "static", "favicon",
     "robots", "sitemap", "assets", "health", "browse", "list", "pics",
-    "admin",
+    "admin", "report",
 }
 
 
@@ -614,6 +614,9 @@ def get(kit, key, parts, query):
                                history_url=f"{base}/history",
                                protected=bool(m.get("write_token")) and not m.get("open"),
                                etag=kit.etag_of(fpath), markdown=ctype == "text/markdown")
+        if (guard.is_document_html(ctype) and not force_dl
+                and warnpage.gate(kit, "dir", key, m, fname)):
+            return
         if m.get("listed"):
             kit.record_view("dir", key)
         file_url = f"{kit.prefix}/{NS}/{key}/{quote(fname)}"
@@ -637,6 +640,8 @@ def get(kit, key, parts, query):
     index_f = os.path.join(dirpath, "index.html")
     # 1.71.0: index.html nur als Seite, wenn der Dir renderable ist — sonst Listing
     if os.path.isfile(index_f) and "listing=1" not in query and guard.renderable(m):
+        if warnpage.gate(kit, "dir", key, m, "index.html"):
+            return
         return _serve_index(kit, index_f, dirpath, key, meta=m)
     return listing(kit, key, dirpath, m)
 
@@ -662,7 +667,8 @@ def _serve_index(kit, index_path, dirpath, key, meta=None):
     else:
         html += footer.encode()
     extra_hdrs = {"Content-Disposition": "inline",
-                  **guard.security_headers("text/html", scope="dir")}
+                  **guard.security_headers("text/html", scope="dir",
+                                           identity=guard.has_identity(meta))}
     from throway import comments as _comments
     if ("comments=0" not in kit.query and "raw=1" not in kit.query
             and _comments.enabled_for(meta)):
@@ -717,7 +723,9 @@ def response(kit, key, dirpath, meta, write_token=None, etag=None, status=200, l
     # type). false when a write token or retain token gates writes.
     resp["writable"] = not (meta.get("write_token")
                             or (meta.get("retain") and not meta.get("open")))
-    resp["renderable"] = guard.renderable(meta)   # 1.71.0: HTML als Seite? /help/rendering
+    # 1.71.0/1.82.0: HTML als Seite, mit Warnseite davor? /help/rendering
+    resp.update(guard.response_fields(meta, any(
+        guard.is_document_html(t) for t in (meta.get("files") or {}).values())))
     if write_token:
         resp["write_token"] = write_token
         resp["write_note"] = ("store this token now — writes need it as the "

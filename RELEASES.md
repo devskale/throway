@@ -1,11 +1,29 @@
 # throway — Releases
 
-**Current version:** `1.81.0`
+**Current version:** `1.82.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.82.0 — 2026-12-30 — Warnseite vor anonymem HTML, Abschottung, Melden für jeden Link
+
+- **Warnseite:** Ist das Render-Gate aus, sehen Browser vor HTML ohne Identität
+  zuerst eine Warnung („anonym hochgeladen, nicht geprüft“). „Continue“ gilt je
+  Link 7 Tage (Cookie). Agenten, `fetch()`, Downloads und HTML mit Token oder
+  Konto sind nicht betroffen. Antworten: `warning_page`, `/api`:
+  `html_warning_page`.
+- **Abschottung:** Anonymes HTML in Dirs läuft im eigenen Sandbox-Origin.
+  Kommentare und `fetch()` im eigenen Dir gehen per CORS weiter; `localStorage`,
+  Cookies, Formulare und Schreiben in den Dir brauchen Identität.
+- **Melden:** `/report` und `POST /browse/flag` mit `url=` nehmen jeden lebenden
+  Link an, auch ungelistete. `/admin` zeigt sie; Meldungen zu abgelaufenen
+  Objekten werden vergessen.
+- **Security:** `?thumb=1`, `once=1` und XML lieferten aktiven Inhalt ohne CSP
+  aus, auch bei eingeschaltetem Gate. Ein anonym überschriebenes `?link=1`-Dokument
+  behält sein Vertrauen nicht mehr.
+- **Beweise:** `tests/test_warnpage.py`.
 
 ## 1.81.0 — 2026-12-30 — Bedingtes Anlegen und Löschen (`If-None-Match: *`, `If-Match`)
 
