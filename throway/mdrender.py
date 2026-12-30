@@ -76,43 +76,65 @@ _FENCE_RE = re.compile(r"^```(\w*)\s*$")
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 _HR_RE = re.compile(r"^(-{3,}|\*{3,}|_{3,})\s*$")
 _LIST_RE = re.compile(r"^(\s*)([-*+]|\d+[.)])\s+(.*)$")
-_SEP_RE = re.compile(r"^\s*\|?[\s:\-|]+\|?\s*$")
+_CLOSE_RE = re.compile(r"[)\s]")
+_URL_RE = re.compile(r"^(https?://|mailto:|#|/)", re.I)
+_STASH_RE = re.compile(r"\x00(\d+)\x00")
+_MAX_INDENT = 100                       # list nesting: 50 levels are plenty
+
+
+def _quote(url):
+    """Attribute-safe form of text that is already &<>-escaped."""
+    return url.replace('"', "&quot;").replace("'", "&#x27;")
+
+
+def _links(s, stash):
+    """[text](url) -> anchor. A scanner, not a pattern: `[[[[…` and `[a]([a](…`
+    make the obvious regex quadratic. Unknown schemes stay literal."""
+    out, done, floor, close = [], 0, 0, None
+    while (mid := s.find("](", floor)) >= 0:
+        start = s.rfind("[", floor, mid)
+        floor = mid + 1
+        if close is None or close < mid + 2:
+            m = _CLOSE_RE.search(s, mid + 2)
+            close = m.start() if m else len(s)
+        if start < 0 or start + 1 == mid or close >= len(s) or s[close] != ")":
+            continue
+        url = s[mid + 2:close]
+        # \x00 = a stashed code span; it must never end up inside an attribute
+        if "\x00" in url or not _URL_RE.match(url):
+            continue
+        out += [s[done:start], stash('<a href="%s">' % _quote(url)),
+                s[start + 1:mid], stash("</a>")]
+        done = floor = close + 1
+    return "".join(out) + s[done:]
 
 
 def _inline(s):
     """Inline formatting on an escaped string: code spans, links, autolinks,
-    bold, italic. Code-span content is protected via placeholders."""
-    s = _html.escape(s, quote=False)
-    codes = []
+    bold, italic. Finished tags are stashed behind placeholders, so nothing
+    after them can reach into a code span or an href."""
+    s = _html.escape(s.replace("\x00", ""), quote=False)
+    done = []
 
-    def _code(m):
-        codes.append("<code>%s</code>" % m.group(1))
-        return "\x00%d\x00" % (len(codes) - 1)
+    def stash(tag):
+        done.append(tag)
+        return "\x00%d\x00" % (len(done) - 1)
 
-    s = re.sub(r"`([^`]+)`", _code, s)
-
-    def _link(m):
-        text, url = m.group(1), m.group(2).strip()
-        if not re.match(r"^(https?://|mailto:|#|/)", url, re.I):
-            return m.group(0)                     # unknown scheme: keep literal
-        return '<a href="%s">%s</a>' % (_html.escape(url, quote=True), text)
-
-    s = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", _link, s)
+    s = re.sub(r"`([^`]+)`", lambda m: stash("<code>%s</code>" % m.group(1)), s)
+    s = _links(s, stash)
     s = re.sub(r"(?<![\"'=\w])(https?://[^\s<>\"'\x00]+[^\s<>\"'\x00.,;:!?])",
-               lambda m: '<a href="%s">%s</a>' % (_html.escape(m.group(1), quote=True), m.group(1)), s)
+               lambda m: stash('<a href="%s">' % _quote(m.group(1)))
+               + stash(m.group(1) + "</a>"), s)
     s = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", s)
     s = re.sub(r"(?<!\*)\*([^*\s][^*]*?)\*(?!\*)", r"<em>\1</em>", s)
     s = re.sub(r"(?<!_)__([^_]+)__(?!_)", r"<strong>\1</strong>", s)
     s = re.sub(r"(?<!_)_([^_\s][^_]*?)_(?!_)", r"<em>\1</em>", s)
-    for i, c in enumerate(codes):
-        s = s.replace("\x00%d\x00" % i, c)
-    return s
+    return _STASH_RE.sub(lambda m: done[int(m.group(1))], s)
 
 
 def _is_table_start(line, nxt):
     return ("|" in line and nxt is not None and "|" in nxt
-            and "-" in nxt and _SEP_RE.match(nxt) is not None
-            and set(nxt.strip()) <= set("|-: "))
+            and "-" in nxt and set(nxt.strip()) <= set("|-: "))
 
 
 def _blocks(lines):
@@ -170,9 +192,11 @@ def _blocks(lines):
                 i += 1
 
             def _tr(cells, tag):
-                cells = (cells + [""] * len(header))[:len(header)]
+                cells = cells[:len(header)]
+                gap = len(header) - len(cells)      # one wide cell: output stays linear
                 return "<tr>" + "".join(
-                    "<%s>%s</%s>" % (tag, _inline(c), tag) for c in cells) + "</tr>"
+                    "<%s>%s</%s>" % (tag, _inline(c), tag) for c in cells) + (
+                    "<%s colspan=%d></%s>" % (tag, gap, tag) if gap else "") + "</tr>"
 
             out.append("<table><thead>%s</thead><tbody>%s</tbody></table>"
                        % (_tr(header, "th"), "".join(_tr(r, "td") for r in rows)))
@@ -183,13 +207,13 @@ def _blocks(lines):
             while i < n:
                 mm = _LIST_RE.match(lines[i])
                 if mm:
-                    items.append((len(mm.group(1).replace("\t", "  ")),
+                    items.append((min(len(mm.group(1).replace("\t", "  ")), _MAX_INDENT),
                                   bool(re.match(r"\d", mm.group(2))),
-                                  mm.group(3)))
+                                  [mm.group(3)]))
                     i += 1
                 elif (lines[i].strip()
                       and lines[i][:1] in (" ", "\t") and items):
-                    items[-1] = items[-1][:2] + (items[-1][2] + " " + lines[i].strip(),)
+                    items[-1][2].append(lines[i].strip())
                     i += 1
                 elif not lines[i].strip():
                     if i + 1 < n and _LIST_RE.match(lines[i + 1]):
@@ -209,11 +233,11 @@ def _blocks(lines):
                         break
                     if ind >= indent + 2:
                         sub, pos = build(pos, ind)
-                        acc[-1] = acc[-1][:-5] + sub + "</li>"
+                        acc[-1:] = [sub, "</li>"]     # into the open item
                         continue
                     if o != ordered:
                         break                       # list type changes → close
-                    acc.append("<li>%s</li>" % _inline(txt))
+                    acc += ["<li>" + _inline(" ".join(txt)), "</li>"]
                     pos += 1
                 acc.append("</%s>" % tag)
                 return "".join(acc), pos

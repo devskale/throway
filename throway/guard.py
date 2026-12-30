@@ -21,21 +21,18 @@ import os
 import re
 from urllib.parse import urlparse
 
+from throway import htmlscan
+
 _HTML_TYPES = frozenset(("text/html", "application/xhtml+xml"))
 _SVG_TYPES = frozenset(("image/svg+xml", "application/svg+xml"))
 
 # High-precision phishing / Quishing patterns (zero false positives on
 # visualize reports, charts, diagrams, or normal demos).
-_RE_PASSWORD_INPUT = re.compile(
-    r"<input\b[^>]*\btype\s*=\s*['\"]?password\b", re.I)
-_RE_EXT_FORM = re.compile(
-    r"<form\b[^>]*\baction\s*=\s*['\"]?https?://", re.I)
-_RE_EXT_META_REFRESH = re.compile(
-    r"<meta\b[^>]*http-equiv\s*=\s*['\"]?refresh\b[^>]*url\s*=\s*['\"]?https?://",
-    re.I)
-_RE_EXT_META_REFRESH_REV = re.compile(
-    r"<meta\b[^>]*content\s*=\s*['\"][^'\"]*url\s*=\s*https?://[^'\"]*['\"][^>]*http-equiv\s*=\s*['\"]?refresh\b",
-    re.I)
+# Tag patterns run on one tag at a time (htmlscan) — never over the whole upload.
+_RE_PASSWORD_INPUT = re.compile(r"\btype\s*=\s*['\"]?password\b", re.I)
+_RE_EXT_FORM = re.compile(r"\baction\s*=\s*['\"]?https?://", re.I)
+_RE_META_REFRESH = re.compile(r"http-equiv\s*=\s*['\"]?refresh\b", re.I)
+_RE_EXT_URL = re.compile(r"url\s*=\s*['\"]?https?://", re.I)
 _RE_OBFUSCATED_CALL = re.compile(r"\b(?:atob|unescape)\s*\(", re.I)
 _RE_OBFUSCATED_SINK = re.compile(
     r"\b(?:location|document\.write|innerHTML|eval\s*\()", re.I)
@@ -53,16 +50,15 @@ def _is_xml(ct):
     return ct in ("text/xml", "application/xml", "text/xsl") or ct.endswith("+xml")
 
 
-def security_headers(ctype, scope="single", identity=True):
+def security_headers(ctype, scope="single"):
     """Response headers for user-served files (inline or attachment).
 
-    - Single files & bundles (`text/html`): sandboxed into an opaque origin
-      (no access to skale.dev cookies/localStorage/APIs), forms blocked,
-      framing blocked, scripts + popups kept for visualize/interactive pages.
-    - Dir HTML (`/d/<key>/<file>`): keeps same-origin for comments.js while
-      blocking external form actions and cross-origin framing.
-      Only with identity (1.82.0): anonymous dir HTML gets the opaque origin
-      too; comments.js then reaches its API through CORS.
+    - HTML, wherever it lives and whoever uploaded it: sandboxed into an
+      opaque origin (no access to skale.dev cookies/localStorage/APIs), forms
+      and framing blocked, scripts + popups kept for interactive pages.
+      No exception for identity (1.85.1): an account is free, and a page in our
+      origin acts with the rights of whoever opens it — an admin's too.
+      comments.js reaches its API through CORS.
     - SVG and any other XML: strict sandbox, zero script execution.
     """
     ct = _base_ctype(ctype)
@@ -72,21 +68,12 @@ def security_headers(ctype, scope="single", identity=True):
             "default-src 'none'; style-src 'unsafe-inline'; sandbox"
         )
     elif ct in _HTML_TYPES:
-        if scope == "dir" and identity:
-            hdrs["Content-Security-Policy"] = (
-                "form-action 'self'; frame-ancestors 'self'"
-            )
-        elif scope == "dir":
-            # allow-modals: comments.js asks before it deletes
-            hdrs["Content-Security-Policy"] = (
-                "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals; "
-                "form-action 'none'; frame-ancestors 'none'"
-            )
-        else:
-            hdrs["Content-Security-Policy"] = (
-                "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; "
-                "form-action 'none'; frame-ancestors 'none'"
-            )
+        # allow-modals in dirs: comments.js asks before it deletes
+        modals = " allow-modals" if scope == "dir" else ""
+        hdrs["Content-Security-Policy"] = (
+            f"sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox{modals}; "
+            "form-action 'none'; frame-ancestors 'none'"
+        )
     return hdrs
 
 
@@ -168,11 +155,12 @@ def check_html_abuse(data, ctype, authenticated=False):
     if not data:
         return None
     text = data.decode("utf-8", errors="ignore")
-    if _RE_PASSWORD_INPUT.search(text):
+    if any(_RE_PASSWORD_INPUT.search(t) for t in htmlscan.tags("input", text)):
         return "anonymous HTML uploads may not contain password inputs"
-    if _RE_EXT_FORM.search(text):
+    if any(_RE_EXT_FORM.search(t) for t in htmlscan.tags("form", text)):
         return "anonymous HTML uploads may not submit forms to external URLs"
-    if _RE_EXT_META_REFRESH.search(text) or _RE_EXT_META_REFRESH_REV.search(text):
+    if any(_RE_META_REFRESH.search(t) and _RE_EXT_URL.search(t)
+           for t in htmlscan.tags("meta", text)):
         return "anonymous HTML uploads may not auto-redirect via meta refresh"
     if _RE_OBFUSCATED_CALL.search(text) and _RE_OBFUSCATED_SINK.search(text):
         return "anonymous HTML uploads may not use obfuscated script redirects/eval"
@@ -250,10 +238,12 @@ WARNING PAGE (since 1.82.0) — when the operator has switched the gate off
 browser sees a warning page first: anonymous upload, not checked, no
 passwords. "Continue" is remembered per link for 7 days. Agents, fetch(),
 ?download=1 and HTML uploaded with identity never see it; upload responses
-say "warning_page": true. Anonymous HTML in dirs also runs in its own
-sandboxed origin: comments work and it can read files of its dir with fetch(),
-but it cannot use localStorage or cookies, submit forms or write back to the
-dir. Upload with identity if a page needs that.
+say "warning_page": true.
+
+SANDBOX (all HTML, since 1.85.1 also in dirs with identity) — uploaded pages
+run in their own opaque origin: scripts and comments work and a dir page can
+read files of its dir with fetch(), but no page can use localStorage or
+cookies, submit forms or write back to the store.
 Report any link: {PUBLIC_BASE}/report (see /help/moderation).
 
 Operators: THROWAWAY_HTML_RENDER_AUTH=0 disables the gate; GET /api shows

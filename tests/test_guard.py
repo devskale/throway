@@ -1,6 +1,6 @@
 """Behavior tests for throway/guard.py (1.70.0):
 - X-Content-Type-Options: nosniff on every response
-- CSP sandbox on single HTML, bundles, and SVG; form-action 'self' on dir HTML
+- CSP sandbox on single HTML, bundles, and SVG; on dir HTML alike
 - Referrer-Policy: no-referrer on user-served files
 - Anonymous phishing/Quishing HTML uploads blocked with 403 forbidden
 - Authenticated (retain token) escape hatch still works
@@ -74,7 +74,7 @@ def test_nosniff_and_csp_headers_by_scope(srv):
     csp_b = _hdr(hd, "Content-Security-Policy") or ""
     assert "sandbox" in csp_b and "allow-same-origin" not in csp_b
 
-    # Dir HTML: keeps same-origin (for comments.js), restricts form-action & framing
+    # Dir HTML: same sandbox, with identity too (1.85.1)
     st, _ = srv.jpost("/?dir=1&name=guard-dir-ok")
     assert st == 200
     st, _, _ = srv.put("/d/guard-dir-ok/index.html", data=b"<html><body>dir page</body></html>",
@@ -83,7 +83,7 @@ def test_nosniff_and_csp_headers_by_scope(srv):
     st, hd, _ = srv.get("/d/guard-dir-ok/index.html", headers={"User-Agent": "Mozilla/5.0"})
     assert st == 200
     csp_d = _hdr(hd, "Content-Security-Policy") or ""
-    assert "form-action 'self'" in csp_d and "sandbox" not in csp_d
+    assert csp_d.startswith("sandbox ") and "allow-same-origin" not in csp_d
 
 
 @pytest.mark.parametrize("payload", [

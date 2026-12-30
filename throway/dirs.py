@@ -57,7 +57,7 @@ from throway import storage as _storage
 import time
 from urllib.parse import quote, quote_plus, unquote, unquote_plus
 
-from throway import guard, og, retain, slugid, warnpage
+from throway import guard, htmlscan, og, retain, slugid, warnpage
 
 
 def _env_int(name, default):
@@ -653,9 +653,9 @@ def _serve_index(kit, index_path, dirpath, key, meta=None):
     with open(index_path, "rb") as f:
         html = f.read()
     base = f'<base href="{kit.prefix}/{NS}/{key}/">'
-    head = re.search(rb"<head[^>]*>", html, re.I)
+    head = htmlscan.first_tag_end("head", html)
     if head:
-        html = html[:head.end()] + base.encode() + html[head.end():]
+        html = html[:head] + base.encode() + html[head:]
     else:
         html = b"<head>" + base.encode() + b"</head>" + html
     footer = ('<div style="margin:2rem 0 0;padding:.6rem .9rem;border-top:1px solid #e5e7eb;'
@@ -667,8 +667,7 @@ def _serve_index(kit, index_path, dirpath, key, meta=None):
     else:
         html += footer.encode()
     extra_hdrs = {"Content-Disposition": "inline",
-                  **guard.security_headers("text/html", scope="dir",
-                                           identity=guard.has_identity(meta))}
+                  **guard.security_headers("text/html", scope="dir")}
     from throway import comments as _comments
     if ("comments=0" not in kit.query and "raw=1" not in kit.query
             and _comments.enabled_for(meta)):

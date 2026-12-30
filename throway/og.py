@@ -21,6 +21,8 @@ import html as _html
 import os
 import re
 
+from throway import htmlscan
+
 OG_IMAGE = os.environ.get("THROWAWAY_OG_IMAGE", "https://skale.dev/og-throway.png")
 
 # UA substrings of social/link-preview crawlers. Kept to the well-known
@@ -28,15 +30,8 @@ OG_IMAGE = os.environ.get("THROWAWAY_OG_IMAGE", "https://skale.dev/og-throway.pn
 CRAWLER_UAS = ("twitterbot", "facebookexternalhit", "slackbot", "discordbot",
                "whatsapp", "telegrambot", "linkedinbot", "embedly", "vkshare")
 
-_HEAD_RE = re.compile(rb"<head[^>]*>", re.I)
-_HTML_RE = re.compile(rb"<html[^>]*>", re.I)
-_TITLE_RE = re.compile(rb"<title[^>]*>(.*?)</title>", re.I | re.S)
-_DESC_META_RE = re.compile(
-    rb"<meta[^>]*name=[\"']?description[\"']?[^>]*>", re.I)
-_CONTENT_RE = re.compile(rb"content\s*=\s*[\"']([^\"']*)[\"']", re.I)
-_HAS_CARD_RE = re.compile(
-    rb"<meta[^>]*(property|name)=[\"']?(og:title|og:image|twitter:card)", re.I)
-
+_TITLE_END_RE = re.compile(rb"</title\s*>", re.I)
+_CARD_RE = re.compile(rb"(?:og:title|og:image|twitter:card)", re.I)
 
 
 def icon_links():
@@ -78,7 +73,8 @@ def meta(title, description="", url="", image=None, card="summary_large_image"):
 def has_card(html):
     """True when the HTML already carries its own card tags (og:title,
     og:image or twitter:card) — the uploader's card beats ours."""
-    return bool(_HAS_CARD_RE.search(html))
+    return any(_CARD_RE.match(htmlscan.attr(a, t) or b"")
+               for t in htmlscan.tags("meta", html) for a in ("property", "name"))
 
 
 def inject(html, snippet):
@@ -86,35 +82,34 @@ def inject(html, snippet):
     build one after <html …> when the page has no head, or prepend when
     it has neither. Bytes in, bytes out."""
     s = snippet.encode("utf-8") if isinstance(snippet, str) else snippet
-    m = _HEAD_RE.search(html)
-    if m:
-        return html[:m.end()] + s + html[m.end():]
-    m = _HTML_RE.search(html)
-    if m:
-        return html[:m.end()] + b"<head>" + s + b"</head>" + html[m.end():]
+    end = htmlscan.first_tag_end("head", html)
+    if end:
+        return html[:end] + s + html[end:]
+    end = htmlscan.first_tag_end("html", html)
+    if end:
+        return html[:end] + b"<head>" + s + b"</head>" + html[end:]
     return b"<head>" + s + b"</head>" + html
 
 
 def page_title(html, fallback=""):
     """The page's own <title> text (whitespace-collapsed, ≤200 chars) or
     the fallback. Raw text — meta() escapes at render time."""
-    m = _TITLE_RE.search(html)
+    start = htmlscan.first_tag_end("title", html)
+    m = _TITLE_END_RE.search(html, start) if start else None
     if not m:
         return fallback
-    t = re.sub(r"\s+", " ", m.group(1).decode("utf-8", "replace")).strip()
+    t = re.sub(r"\s+", " ", html[start:m.start()].decode("utf-8", "replace")).strip()
     return t[:200] or fallback
 
 
 def page_description(html):
     """The page's own <meta name=description> content, or ''. Same deal:
     raw text, escaped later."""
-    m = _DESC_META_RE.search(html)
-    if not m:
-        return ""
-    c = _CONTENT_RE.search(m.group(0))
-    if not c:
-        return ""
-    return re.sub(r"\s+", " ", c.group(1).decode("utf-8", "replace")).strip()[:300]
+    for t in htmlscan.tags("meta", html):
+        if (htmlscan.attr("name", t) or b"").lower() == b"description":
+            c = htmlscan.attr("content", t) or b""
+            return re.sub(r"\s+", " ", c.decode("utf-8", "replace")).strip()[:300]
+    return ""
 
 
 def md_brief(text, n=200):
@@ -122,7 +117,7 @@ def md_brief(text, n=200):
     carries prose (headings/fences/quotes/tables/rules skipped), inline
     markers stripped, whitespace-collapsed, truncated with …."""
     for raw in (text or "").splitlines():
-        line = raw.strip()
+        line = raw.strip()[:2000]
         if not line or line.startswith(("#", "```", "~~~", ">", "|")):
             continue
         if re.match(r"^(---|\*\*\*|___)\s*$", line):

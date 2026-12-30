@@ -1,11 +1,23 @@
 # throway — Releases
 
-**Current version:** `1.85.0`
+**Current version:** `1.85.1`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.85.1 — 2026-12-30 — Sicherheit: HTML immer abgeschottet, keine Blockade durch Uploads
+
+- **HTML in Dirs läuft immer im eigenen Sandbox-Origin**, auch mit Konto oder
+  Token. Bisher konnte eine solche Seite mit den Rechten des Besuchers handeln,
+  auch mit denen eines angemeldeten Admins. Folge: kein `localStorage`, keine
+  Formulare, kein Zurückschreiben aus Dir-Seiten; Kommentare und Lesen gehen.
+- **Ein präparierter Upload kann den Dienst nicht mehr anhalten.** Inhaltsfilter,
+  Vorschaukarten und Markdown arbeiten in linearer Zeit (`throway/htmlscan.py`).
+- **Markdown:** Code in einer Link-Adresse konnte Attribute einschleusen.
+  Nebenbei behoben: `_` und `&` in Link-Adressen zerstören den Link nicht mehr.
+- Die Angriffe laufen als `tests/test_security.py` mit.
 
 ## 1.85.0 — 2026-12-30 — Favicon
 

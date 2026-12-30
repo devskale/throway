@@ -37,7 +37,7 @@ import html as _html
 from urllib.parse import unquote, quote, urlparse, urljoin
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from throway import authreg, browse, comments, contract, dirs, guard, index, moderation, og, pics, retain, safebrowse, slugid, storage as _storage, media, warnpage
+from throway import authreg, browse, comments, contract, dirs, guard, htmlscan, index, moderation, og, pics, retain, safebrowse, slugid, storage as _storage, media, warnpage
 from throway import mailer as _mailer
 
 
@@ -209,7 +209,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.85.0"
+VERSION = "1.85.1"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -2311,8 +2311,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Content-Disposition", f'inline; filename="{fname}"')
             else:
                 self.send_header("Content-Disposition", "inline")
-            for k, v in guard.security_headers(ctype, scope=self._file_scope(),
-                                               identity=guard.has_identity(meta)).items():
+            for k, v in guard.security_headers(ctype, scope=self._file_scope()).items():
                 self.send_header(k, v)
         self.send_header("ETag", etag)
         for k, v in (hint or {}).items():
@@ -2343,8 +2342,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(html)))
         self.send_header("Content-Disposition", "inline")
-        for k, v in guard.security_headers("text/html", scope="dir",
-                                           identity=guard.has_identity(meta)).items():
+        for k, v in guard.security_headers("text/html", scope="dir").items():
             self.send_header(k, v)
         self.send_header("ETag", etag)
         self.send_header("Vary", "User-Agent")
@@ -2374,8 +2372,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(html)))
         self.send_header("Content-Disposition", "inline")
-        for k, v in guard.security_headers("text/html", scope=self._file_scope(),
-                                           identity=guard.has_identity(meta)).items():
+        for k, v in guard.security_headers("text/html", scope=self._file_scope()).items():
             self.send_header(k, v)
         self.send_header("Vary", "User-Agent")
         self.end_headers()
@@ -2432,9 +2429,9 @@ class Handler(BaseHTTPRequestHandler):
             html = f.read()
         base = f'<base href="{PREFIX}/{fid}/">'
         # inject right after <head> (case-insensitive) or before <html>/start
-        head = re.search(rb"<head[^>]*>", html, re.I)
+        head = htmlscan.first_tag_end("head", html)
         if head:
-            html = html[:head.end()] + base.encode() + html[head.end():]
+            html = html[:head] + base.encode() + html[head:]
         else:
             # no <head>: prepend a minimal one with the base tag
             html = b"<head>" + base.encode() + b"</head>" + html

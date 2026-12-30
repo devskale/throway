@@ -159,6 +159,12 @@ Done = active + live version correct + feature smoke green + heartbeat started.
 
 Non-negotiable; each guards a real hole found this session:
 
+- **Hochgeladenes HTML läuft nie in unserem Origin** (1.85.1): kein
+  `allow-same-origin`, auch nicht für Konto oder Token — ein Konto ist gratis,
+  und die Seite handelt sonst mit den Rechten eines angemeldeten Admins.
+- **Kein Muster mit quadratischer Laufzeit über Uploads** (1.85.1): `re` hält
+  das GIL, ein Upload blockiert sonst alles. HTML-Tags nur über
+  `throway/htmlscan.py`; neue Muster in `tests/test_security.py` eintragen.
 - **Secrets**: constant-time compare (`hmac.compare_digest`), shown
   exactly once at creation, create-or-get never re-reveals, wrong
   secret answers 404 (no enumeration).

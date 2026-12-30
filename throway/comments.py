@@ -46,6 +46,7 @@ import threading
 import time
 
 from throway import dirs as _dirs
+from throway import htmlscan
 from throway import storage as _storage
 
 
@@ -96,13 +97,16 @@ def _sweep_recent_unlocked(now):
 
 # Anker-Zeichenvorrat: Buchstaben, Ziffern, - _ : . # [ ] = > ~ * , Leerzeichen.
 _TARGET_RE = re.compile(r"^[A-Za-z0-9 #_.:\[\]=>~*(),'\"+%()-]{1,120}$")
-_OPTOUT_META_RE = re.compile(
-    rb'<meta\s+[^>]*name\s*=\s*["\']throway:comments["\'][^>]*content\s*=\s*["\']off["\']',
-    re.I,
-)
 _BODY_CLOSE_RE = re.compile(rb"</body\s*>", re.I)
 
 _RECENT = {}   # (ip, scope, key) -> letzter POST-Zeitpunkt — Cooldown, prozesslokal
+
+
+def _opted_out(html):
+    """<meta name="throway:comments" content="off"> in the page."""
+    return any((htmlscan.attr("name", t) or b"").lower() == b"throway:comments"
+               and (htmlscan.attr("content", t) or b"").lower() == b"off"
+               for t in htmlscan.tags("meta", html))
 
 
 # --- policy & config helpers -----------------------------------------------
@@ -174,7 +178,7 @@ def inject_client(html_bytes, prefix, api_path=None):
     """Inject assets/comments.js before </body> if not already present and not opted out."""
     if not html_bytes:
         return html_bytes
-    if b"assets/comments.js" in html_bytes or _OPTOUT_META_RE.search(html_bytes):
+    if b"assets/comments.js" in html_bytes or _opted_out(html_bytes):
         return html_bytes
     tag = client_snippet(prefix, api_path=api_path).encode("utf-8")
     m = _BODY_CLOSE_RE.search(html_bytes)

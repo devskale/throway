@@ -119,8 +119,9 @@ Full table: `GET /help/errors`.
   implies renderable"); `POST /<id>?render=1` / `POST /d/<key>?render=1`
   flips existing objects. Responses carry `renderable`. With the gate off
   (`/api` → `html_render_auth: false`) browsers see a warning page before
-  anonymous HTML (since 1.82.0, `warning_page: true` in the response) and
-  anonymous dir HTML runs sandboxed; agents always get the bytes.
+  anonymous HTML (since 1.82.0, `warning_page: true` in the response); agents
+  always get the bytes. All HTML runs sandboxed, in dirs too (since 1.85.1):
+  no `localStorage`, cookies, forms or writes back.
   Details: **`GET /help/rendering`**.
 - **Safe Browsing status (since 1.72.0):** `/api` → `safe_browsing.status`
   (`clear` | `listed` | `unknown`). `listed` means links from this host show

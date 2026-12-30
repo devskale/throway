@@ -122,7 +122,7 @@ def test_no_unprotected_side_doors(tmp_path, gate):
         s.stop()
 
 
-def test_anonymous_dir_html_is_sandboxed_but_comments_and_reads_work(srv):
+def test_dir_html_is_sandboxed_but_comments_and_reads_work(srv):
     _dir(srv, "box-anon")
     _dir(srv, "box-own", {**AGENT, **AUTH})
     for path in ("/d/box-anon", "/d/box-anon/p.html"):
@@ -131,7 +131,7 @@ def test_anonymous_dir_html_is_sandboxed_but_comments_and_reads_work(srv):
         csp = _low(hd)["content-security-policy"]
         assert csp.startswith("sandbox ") and "allow-same-origin" not in csp
         assert b"assets/comments.js" in page
-    assert "sandbox" not in _low(srv.get("/d/box-own/p.html", headers=BROWSER)[1])["content-security-policy"]
+    assert _low(srv.get("/d/box-own/p.html", headers=BROWSER)[1])["content-security-policy"].startswith("sandbox ")
     # what the opaque origin still needs
     null = {**FETCH, "Origin": "null"}
     st, hd, _ = srv.request("OPTIONS", "/d/box-anon/comments", headers=null)

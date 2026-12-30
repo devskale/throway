@@ -417,9 +417,10 @@ curl -X POST -H "Authorization: Bearer <token>" "https://skale.dev/throway/d/<ke
   7 days. Agents, `fetch()`, `?download=1` and HTML with identity never see
   it. Upload responses carry `"warning_page": true`, `/api` shows
   `html_warning_page`.
-- **Anonymous dir HTML** then runs in its own sandboxed origin: comments and
-  `fetch()` reads below `/d/<key>` work (CORS); `localStorage`, cookies, form
-  submits and writes back to the dir do not. Upload with identity for those.
+- **All uploaded HTML** runs in its own sandboxed origin — in dirs and with
+  identity too since 1.85.1: scripts, comments and `fetch()` reads below
+  `/d/<key>` work (CORS); `localStorage`, cookies, form submits and writes
+  back to the store do not.
 - Help topic: `rendering`.
 
 ## Safe Browsing watchdog (since 1.72.0)
