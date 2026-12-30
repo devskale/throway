@@ -100,7 +100,7 @@ def test_rendered_scripts_node_check():
                        capture_output=True, text=True)
     assert r.returncode == 0, f"index.js parst nicht: {r.stderr[:300]}"
     h = index.page(STATS)
-    assert not re.findall(r"<script>(.*?)</script>", h, re.S), "inline-script zurck?"
+    assert not re.findall(r"<script(?: nonce=[^>]*)?>(.*?)</script>", h, re.S), "inline-script zurck?"
 
 
 def test_index_css_brace_balance():

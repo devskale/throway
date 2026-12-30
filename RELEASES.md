@@ -1,11 +1,24 @@
 # throway — Releases
 
-**Current version:** `1.85.1`
+**Current version:** `1.86.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.86.0 — 2026-12-30 — Sicherheit: Login-Bremse, strenge CSP, nichts mehr vom CDN
+
+- **Login-Bremse:** 10 Fehlversuche je Adresse und 50 je Konto in 15 Minuten,
+  dann `429` mit `Retry-After` (`THROWAWAY_LOGIN_FAILS_PER_IP`,
+  `THROWAWAY_LOGIN_FAILS_PER_ACCOUNT`). Gilt auch für `/admin/login` (je Adresse).
+- **Eigene Seiten:** Content-Security-Policy mit Nonce, keine Einbettung in
+  fremde Seiten (Ausnahme: Galerien mit `?embed=1`), Referrer-Policy, HSTS.
+- **Dropzone und QR-Code** kommen von `/assets/` statt von jsdelivr.
+- **URL-Import:** kaputte Adressen antworten `400` statt die Verbindung zu
+  beenden; 30 Sekunden Gesamtfrist; NAT64-, Alt-Privat- und Multicast-Adressen
+  sind gesperrt.
+- Anfragelimit und Meldungen zählen IPv6 je `/64` statt je Adresse.
 
 ## 1.85.1 — 2026-12-30 — Sicherheit: HTML immer abgeschottet, keine Blockade durch Uploads
 

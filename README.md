@@ -323,6 +323,8 @@ THROWAWAY_PREFIX="" THROWAWAY_PUBLIC_BASE="http://127.0.0.1:8111" \
 | `THROWAWAY_PUBLIC_BASE` | `https://skale.dev/throway` | Canonical public base URL for links & `/api` |
 | `THROWAWAY_RETAIN_TOKEN` | *(unset)* | Comma-separated token(s) enabling indefinite retention & admin fallback |
 | `THROWAWAY_ADMIN_TOKEN` | *(unset)* | Dedicated token(s) for `/admin` moderation |
+| `THROWAWAY_LOGIN_FAILS_PER_IP` | `10` | Failed logins per address in 15 minutes, then `429` |
+| `THROWAWAY_LOGIN_FAILS_PER_ACCOUNT` | `50` | Failed logins per account in 15 minutes, across all addresses |
 | `THROWAWAY_PRIVATE_COMMENTS_DEFAULT` | `1` | Default-on comments for private links (`0` to invert) |
 | `THROWAWAY_PUBLIC_COMMENTS_DEFAULT` | `0` | Default-off comments for `listed=1` links (`1` to enable) |
 | `THROWAWAY_SOCKET_TIMEOUT` | `30` | Per-connection socket timeout in seconds |

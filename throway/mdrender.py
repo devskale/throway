@@ -22,7 +22,7 @@ import json as _json
 import os as _os
 import re
 
-from throway import og as _og
+from throway import og as _og, pagecsp
 
 
 def _env_bool(name, default):
@@ -281,7 +281,7 @@ def render(text, title=None, raw_url=None, og=None, edit_url=None,
     edit_url: if given, shows a prominent Edit button (+ 'e' shortcut) in the top bar.
     history_url: if given, links to the edit history in the top bar.
     comments_html: optional <meta>/<script> snippet to enable pin comments.
-    csp_nonce: optional CSP nonce added to the inline action-bar <script> tag.
+    csp_nonce: nonce of the caller's own CSP; without one pagecsp.seal() fills it in.
     og: dict (url=canonical URL, optional title/image overrides)."""
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     body, first_h1 = _blocks(lines)
@@ -310,7 +310,7 @@ def render(text, title=None, raw_url=None, og=None, edit_url=None,
         bar = '<nav class="mdbar" aria-label="Document actions">%s</nav>' % "".join(btns)
         cfg = _json.dumps({"edit": edit_url or "", "raw": raw_url or ""}).replace("<", "\\u003c")
         script_open = ('<script nonce="%s">' % _html.escape(csp_nonce, quote=True)
-                       if csp_nonce else "<script>")
+                       if csp_nonce else pagecsp.SCRIPT)
         bar_js = (
             f"{script_open}(function(){{"
             f"var C={cfg};"

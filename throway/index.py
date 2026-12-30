@@ -30,12 +30,6 @@ import json as _json
 
 from throway import og as _og
 
-DROPZONE_VERSION = "5.9.3"
-DROPZONE_CSS = f"https://cdn.jsdelivr.net/npm/dropzone@{DROPZONE_VERSION}/dist/min/dropzone.min.css"
-DROPZONE_JS = f"https://cdn.jsdelivr.net/npm/dropzone@{DROPZONE_VERSION}/dist/min/dropzone.min.js"
-# 1.63.0: QR-Code im Ergebnis (Desktop -> Handy), progressive enhancement wie Dropzone
-QR_JS = "https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"
-
 # same mobile/tint metas as store._META_MOBILE (shared presentation
 # constant; joins the shared-mechanics theme when candidate 4 lands)
 _META_MOBILE = ("<meta name=viewport content='width=device-width,initial-scale=1'>"
@@ -229,7 +223,7 @@ def page(stats):
          f"<meta name=twitter:description content='{_html.escape(seo_desc, quote=True)}'>"
          f"<meta name=twitter:image content='{_html.escape(og_image, quote=True)}'>"
          f"<script type='application/ld+json'>{ld_json}</script>"
-         f"<link rel=stylesheet href='{DROPZONE_CSS}'>"
+         f"<link rel=stylesheet href='{prefix}/assets/dropzone.min.css'>"
          f"<link rel=stylesheet href='{prefix}/assets/{_INDEX_CSS_URL}?v={version}'>"
          f"</head><body><main data-max-mb={stats['max_mb']} data-max-audio-mb={stats.get('max_audio_mb') or 0}>"
          f"<header><div class='brand'><h1>throway<span class='dot'>.</span></h1></div>"
@@ -337,8 +331,8 @@ def page(stats):
          "</nav>"
          f"<div class='status'>{_status_line(stats)}<a href='{prefix}/releases'>v{version}</a></div>"
          "<details class='agents'><summary>For scripts and AI agents</summary><pre>" + _html.escape(stats["agent_description"]) + "</pre></details>"
-         f"<script src='{DROPZONE_JS}'></script>"
-         f"<script src='{QR_JS}'></script>"
+         f"<script src='{prefix}/assets/dropzone.min.js'></script>"
+         f"<script src='{prefix}/assets/qrcode.min.js'></script>"
          f"<script src='{prefix}/assets/{_INDEX_JS_URL}?v={version}' defer></script>"
          "</main></body></html>")
     return h

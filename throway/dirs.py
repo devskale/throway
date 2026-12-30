@@ -57,7 +57,7 @@ from throway import storage as _storage
 import time
 from urllib.parse import quote, quote_plus, unquote, unquote_plus
 
-from throway import guard, htmlscan, og, retain, slugid, warnpage
+from throway import guard, htmlscan, og, pagecsp, retain, slugid, warnpage
 
 
 def _env_int(name, default):
@@ -852,7 +852,7 @@ def listing(kit, key, dirpath, meta):
          "<button class='btn danger' type=button data-del='.'>delete dir</button>"
          "</div>"
          f"<a class=back href='{kit.prefix}/'>← throway</a>"
-         "<script>"
+         + pagecsp.SCRIPT
          + "var W=" + json.dumps({"dir": durl, "home": home}) + ";"
          "function tok(){var w=document.getElementById('wt');return w?w.value.trim():''};"
          "document.querySelectorAll('time').forEach(function(t){try{t.textContent=new Date(t.dateTime).toLocaleString()}catch(e){}});"
@@ -992,7 +992,7 @@ def editor_page(kit, *, title, content, put_url, patch_url, back_url, raw_url,
          f"<textarea id=t spellcheck=false>{esc(text)}</textarea>"
          "<div class=preview id=pvpane hidden></div></div>"
          "</main>"
-         "<script>"
+         + pagecsp.SCRIPT
          + "var U=" + json.dumps({"put": put_url, "patch": patch_url, "back": back_url, "etag": etag,
                                   "raw": raw_url, "render": render_url, "md": is_md, "create": create}) + ";"
          "var t=document.getElementById('t'),s=document.getElementById('status'),g=document.getElementById('gutter');"

@@ -49,7 +49,7 @@ def ws(srv):
 
 def _node_check(html):
     """Jedes Inline-<script> der Seite muss parsen (wie test_pics)."""
-    for s in re.findall(r"<script>(.*?)</script>", html, flags=re.S):
+    for s in re.findall(r"<script(?: nonce=[^>]*)?>(.*?)</script>", html, flags=re.S):
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
             f.write(s)
         r = subprocess.run(["node", "--check", f.name], capture_output=True, text=True)
@@ -272,7 +272,7 @@ def test_polish_161(srv):
 
 def test_dark_and_qr_163(srv):
     """1.63.0: Dark Mode per prefers-color-scheme (Variablen statt Hartfarben)
-    und QR im Ergebnis (qrcodejs-CDN, progressive enhancement)."""
+    und QR im Ergebnis (qrcodejs, progressive enhancement)."""
     st, _, css = srv.get("/assets/index.css", headers=NAV)
     c = css.decode()
     assert "prefers-color-scheme: dark" in c and "--tab-active:#1b2740" in c and "accent-color:var(--accent)" in c
@@ -284,7 +284,7 @@ def test_dark_and_qr_163(srv):
     assert "new QRCode(" in j and 'class=qr id=qr' in j and j.count('class=qr id=qr') == 1   # genau ein QR-Div
     assert '<div class=qrrow>\' + share + qr + \'</div>' in j
     st, _, h = srv.get("/", headers=NAV)
-    assert "qrcodejs@1.0.0/qrcode.min.js" in h.decode()
+    assert "/assets/qrcode.min.js" in h.decode() and "cdn." not in h.decode()
     # Kern-Seiten: Basis-CSS traegt Dark + Danger-Variable, keine Hartfarben mehr
     srv.post("/?dir=1&name=dark-1")
     body, ctype = multipart([("n.txt", b"x", "text/plain")])

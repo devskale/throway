@@ -30,7 +30,7 @@ import re
 import time
 from urllib.parse import parse_qs, quote, unquote, unquote_plus
 
-from throway import dirs, pics, retain, storage as _storage, warnpage
+from throway import dirs, pics, retain, storage as _storage, throttle, warnpage
 
 
 def _env_int(name, default):
@@ -148,7 +148,7 @@ def flag_count(root, kind, obj_id):
 
 def _reporter_fp(kit):
     """Pseudonymous reporter fingerprint (never stores raw IP on disk)."""
-    ip = (kit.client_ip() or "unknown").strip()
+    ip = throttle.net_key((kit.client_ip() or "unknown").strip())
     return hashlib.sha256(f"throway-flag-v1|{ip}".encode("utf-8")).hexdigest()[:24]
 
 
@@ -461,10 +461,17 @@ def post_admin_login(kit):
     tok = (params.get("token") or "").strip()
     if not enabled():
         return kit.err(401, "admin moderation is not enabled on this server (set THROWAWAY_ADMIN_TOKEN or THROWAWAY_RETAIN_TOKEN)")
+    wait = throttle.attempt("admin", kit.client_ip())
+    if wait:
+        if kit.wants_agent_repr():
+            return kit.err(429, "too many failed logins", retry_after=wait)
+        return kit.send(429, _login_page(kit, error=f"Too many failed logins. Try again in {wait // 60 + 1} minutes."),
+                        "text/html", {"Retry-After": str(wait)})
     if not valid_token(tok):
         if kit.wants_agent_repr():
             return kit.err(401, "invalid admin token")
         return kit.send(401, _login_page(kit, error="Invalid admin token."), "text/html")
+    throttle.forgive("admin", kit.client_ip())
     digest = _cookie_digest(tok)
     sec = "; Secure" if kit.is_https() else ""
     cookie = f"{ADMIN_COOKIE}={digest}; Path={_cookie_path(kit)}; HttpOnly; SameSite=Lax{sec}; Max-Age=604800"

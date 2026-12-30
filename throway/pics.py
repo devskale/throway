@@ -61,7 +61,7 @@ import secrets
 import threading
 import time
 
-from throway import dirs as _dirs, slugid
+from throway import dirs as _dirs, pagecsp, slugid
 from throway import storage as _storage
 
 # --- config (own env family, like THROWAWAY_*) ----------------------------
@@ -1232,7 +1232,7 @@ def _lb_script(imgs, admin_post=None):
             "document.addEventListener('focusin',function(){if(!lb.hidden&&lbi>=0)lb.focus();});"
         )
     return (
-        "<script>(function(){"
+        pagecsp.SCRIPT + "(function(){"
         "var LB=" + data + ";"
         # 1.38.4: Infinite-Scroll extends the list from #lbdata payloads
         "window.__tyLbAdd=function(add){if(!add)return;"
@@ -1397,7 +1397,7 @@ EMBED_PAGE = 24   # initial images per embed page; more load on scroll
 
 
 _SOCIAL_JS = (
-    "<script>(function(){"
+    pagecsp.SCRIPT + "(function(){"
     "var P='__P__',GID='__GID__',SORT=__SORT__,HASOWN=Object.prototype.hasOwnProperty;"
     "function qsa(s){return [].slice.call(document.querySelectorAll(s))}"
     "function mine(){try{return JSON.parse(localStorage.getItem('ty_likes_'+GID))||{}}"
@@ -1727,8 +1727,7 @@ def embed_html(kit, gid, g, items, page, pages, total,
     lbdata = ('<script type=application/json id=lbdata>'
               + _lb_items(lb_imgs) + '</script>')
     inf = (
-        "<div id=sent></div>"
-        "<script>(function(){"
+        "<div id=sent></div>" + pagecsp.SCRIPT + "(function(){"
         "var page=" + str(page) + ",pages=" + str(pages) + ",busy=false,"
         "SQ=" + json.dumps(sq) + ","
         "grid=document.querySelector('.grid'),sent=document.getElementById('sent');"
@@ -1859,14 +1858,14 @@ def gallery_html(kit, gid, g, items, page, pages, total,
                  + _comments_html(kit, gid, comments or [])
                  + "<details class=embedbox><summary>diese Galerie einbetten (embed)</summary>"
                  + "<p class=meta>Auto-Höhe + Nachladen beim Scrollen — einfach beide Zeilen übernehmen:</p>"
-                 + "<input readonly onclick='this.select()' value='"
+                 + "<input readonly id=embedcode value='"
                  + e(_embed_snippet(kit, gid, g.get("name") or gid))
                  + "'></details>"
                  + kit.agent_hint(
                      f"curl {kit.public_base}/pics/g/{gid}?name=photo.jpg --data-binary @photo.jpg  # upload",
                      f"curl -A curl {kit.public_base}/pics/g/{gid}                        # listing as JSON",
                  )
-                 + f"<script>{js}</script>"
+                 + f"{pagecsp.SCRIPT}{js};document.getElementById('embedcode').onclick=function(){{this.select()}};</script>"
                  + _LB_HTML
                  + _lb_script(lb_imgs)
                  + _social_js(kit, gid, sort_likes, stars),

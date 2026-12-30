@@ -37,7 +37,7 @@ import re
 import time
 from urllib.parse import quote, quote_plus, unquote_plus
 
-from throway import dirs, pics, storage as _storage
+from throway import dirs, pagecsp, pics, storage as _storage
 
 
 _VALID_SORTS = ("relevance", "created", "views", "name", "size", "expires")
@@ -616,7 +616,7 @@ def _render_page(kit, items, counts, avail_tags, *, q_raw, terms, want_type,
 
     flag_ep = json.dumps(f"{prefix}/browse/flag")
     js = (
-        "<script>(function(){"
+        pagecsp.SCRIPT + "(function(){"
         "var f=document.getElementById('searchForm');"
         "if(f){['sortSel','orderSel'].forEach(function(id){"
         "var el=document.getElementById(id);"

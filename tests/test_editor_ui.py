@@ -18,7 +18,7 @@ NAV = {"User-Agent": "Mozilla/5.0 Chrome/131",
 
 
 def _node_check(html):
-    for s in re.findall(r"<script>(.*?)</script>", html, flags=re.S):
+    for s in re.findall(r"<script(?: nonce=[^>]*)?>(.*?)</script>", html, flags=re.S):
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
             f.write(s)
         r = subprocess.run(["node", "--check", f.name], capture_output=True, text=True)

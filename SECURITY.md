@@ -12,6 +12,9 @@
 |---|---|
 | **HTML & Markdown XSS** | All uploaded HTML (single file, bundle, dir; with or without identity) runs in a strict opaque-origin CSP `sandbox` (`form-action 'none'; frame-ancestors 'none'`). Rendered Markdown escapes attributes/tags and enforces a per-request **nonce-based CSP** (`default-src 'none'`). |
 | **Identity-Gated HTML** | Anonymous HTML uploads download as attachments (`Content-Disposition: attachment`) rather than opening as pages, neutralizing anonymous phishing/quishing lures. Authenticated sessions or retain tokens unlock inline rendering (`renderable: true`). |
+| **Warning Page** | With the render gate off, browsers see a warning before anonymous HTML; anyone can report any link at `/report`. |
+| **Own Pages** | Per-request nonce CSP (`default-src 'none'`, no inline handlers, no third-party hosts), `frame-ancestors 'none'` except gallery embeds, HSTS. |
+| **Login Brake** | 10 failed logins per address and 50 per account in 15 minutes, then `429`; the admin login is limited per address. |
 | **SVG Isolation** | Served with `default-src 'none'; sandbox` — zero script execution. |
 | **SSRF Defense** | Server-side `?url=` imports validate every redirect hop against `not ip.is_global` (blocking loopback, RFC 1918, link-local, CGNAT `100.64.0.0/10`, and IPv4-mapped non-global IPv6) and connect directly to the validated IP (preserving `Host` + TLS SNI/certificate verification against DNS rebinding). |
 | **Metadata Stripping** | Event gallery uploads (`/pics`) losslessly strip EXIF/GPS/XMP/comment metadata from JPEG, PNG, and WebP images before storing. |

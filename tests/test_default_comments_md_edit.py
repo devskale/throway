@@ -245,7 +245,7 @@ def test_md_easy_edit_bar_editor_save_and_view_and_js_syntax(srv):
     # Validate inline JS on both rendered .md and ?edit=1 via node --check
     if shutil.which("node"):
         for html_doc in (page, ed):
-            for js in re.findall(r"<script>(.*?)</script>", html_doc, re.S):
+            for js in re.findall(r"<script(?: nonce=[^>]*)?>(.*?)</script>", html_doc, re.S):
                 r = subprocess.run(["node", "--check"], input=js.encode("utf-8"),
                                    capture_output=True, timeout=10)
                 assert r.returncode == 0, r.stderr.decode("utf-8", "replace")

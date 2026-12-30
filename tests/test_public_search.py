@@ -211,7 +211,7 @@ def test_web_ui_escape_first_highlight_noindex_and_valid_js(srv):
 
     # Validate inline JS parses cleanly with node --check (when node is available)
     if shutil.which("node"):
-        scripts = re.findall(r"<script>(.*?)</script>", page, re.S)
+        scripts = re.findall(r"<script(?: nonce=[^>]*)?>(.*?)</script>", page, re.S)
         assert scripts, "expected inline progressive-enhancement script on /browse"
         for js in scripts:
             res = subprocess.run(["node", "--check"], input=js.encode("utf-8"),

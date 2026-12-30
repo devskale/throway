@@ -37,7 +37,7 @@ import html as _html
 from urllib.parse import unquote, quote, urlparse, urljoin
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from throway import authreg, browse, comments, contract, dirs, guard, htmlscan, index, moderation, og, pics, retain, safebrowse, slugid, storage as _storage, media, warnpage
+from throway import authreg, browse, comments, contract, dirs, guard, htmlscan, index, moderation, og, pagecsp, pics, retain, safebrowse, slugid, storage as _storage, media, throttle, warnpage
 from throway import mailer as _mailer
 
 
@@ -209,7 +209,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.85.1"
+VERSION = "1.86.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -363,6 +363,7 @@ def _meta_path(fid):
 
 def allowed(ip, count=True):
     global _hits_last_sweep
+    ip = throttle.net_key(ip)
     now = time.time()
     cutoff = now - 60
     with _hits_lock:
@@ -656,6 +657,11 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 ALLOW_PRIVATE_FETCH = os.environ.get("THROWAWAY_ALLOW_PRIVATE_FETCH", "") == "1"
 
 
+# is_global sagt hier True: NAT64 bettet jede IPv4 ein, fec0::/10 ist Alt-privat
+_BLOCKED_NETS = (ipaddress.ip_network("64:ff9b::/96"), ipaddress.ip_network("fec0::/10"))
+FETCH_DEADLINE = 30     # Sekunden fuer den ganzen Rumpf; der Timeout gilt nur je Read
+
+
 def _assert_public_host(host):
     """Reject hosts that resolve to non-global IPs (loopback, private,
     link-local, CGNAT 100.64/10, multicast, reserved, unspecified, or
@@ -676,7 +682,8 @@ def _assert_public_host(host):
             ip = ipaddress.ip_address(info[4][0])
         except ValueError:
             continue
-        if not ip.is_global:
+        if not ip.is_global or ip.is_multicast or any(
+                ip.version == n.version and ip in n for n in _BLOCKED_NETS):
             raise _FetchError(400, "blocked host (private/reserved IP)")
         if validated is None:
             validated = str(ip)
@@ -739,6 +746,13 @@ def _fetch_remote(raw_url, max_bytes=None):
     Raises _FetchError on any problem. Size-capped (default MAX_FILE;
     pics passes its own 30 MB budget). Connects to the validated IP per hop
     to prevent DNS-rebinding TOCTOU."""
+    try:
+        return _fetch_remote_checked(raw_url, max_bytes)
+    except ValueError:      # urlparse, .port, IDNA — here or on a redirect
+        raise _FetchError(400, "invalid url")
+
+
+def _fetch_remote_checked(raw_url, max_bytes):
     u = urlparse(raw_url)
     if u.scheme not in ("http", "https") or not u.hostname:
         raise _FetchError(400, "url must be http(s) and absolute")
@@ -775,7 +789,14 @@ def _fetch_remote(raw_url, max_bytes=None):
         ct_hdr = headers.get("Content-Type", "")
         ctype = ct_hdr.split(";")[0].strip() or None
         cap = max_bytes or MAX_FILE
-        data = resp.read(cap + 1)
+        data, end = bytearray(), time.monotonic() + FETCH_DEADLINE
+        while len(data) <= cap and (chunk := resp.read1(65536)):
+            data += chunk
+            if time.monotonic() > end:
+                raise _FetchError(502, "upstream too slow")
+        data = bytes(data[:cap + 1])
+    except (OSError, http.client.HTTPException):
+        raise _FetchError(502, "upstream broke off")
     finally:
         close_fn()
     if len(data) > cap:
@@ -1209,6 +1230,7 @@ HELP["account"] = {
               POST /api/auth/verify with "token", or open the link -> session cookie.
               Resend: POST /api/auth/resend with "email".
    LOGIN      POST /api/auth/login   JSON "email" + "passphrase" -> session cookie
+              (after too many failed logins: 429, wait Retry-After seconds)
               (HttpOnly; agents keep the Set-Cookie). POST /api/auth/logout ends it.
    WHOAMI     GET  /api/auth/whoami -> "user": email or null, ttl_max_registered
               GET  /api/auth/config -> registration mode, mail_configured
@@ -1653,12 +1675,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def end_headers(self):
         self.send_header("X-Content-Type-Options", "nosniff")
+        if self._is_https():
+            self.send_header("Strict-Transport-Security", "max-age=15552000")
         if not self._is_indexable():
             self.send_header("X-Robots-Tag", "noindex, nofollow")
         if self._cors_open():
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Access-Control-Expose-Headers", "ETag")
         super().end_headers()
+
+    def _is_gallery_embed(self):
+        """?embed=1 galleries are made for iframes on other sites."""
+        return (self._public_path().startswith(f"/{pics.NS}/g/")
+                and "embed=1" in (getattr(self, "path", "") or "").partition("?")[2].split("&"))
 
     def _public_path(self):
         path = (getattr(self, "path", "") or "").split("?", 1)[0]
@@ -1723,6 +1752,10 @@ class Handler(BaseHTTPRequestHandler):
                    # macht eine Dir-Seite kommentierbar (/help/comments)
                    "comments.css": "text/css; charset=utf-8",
                    "comments.js": "application/javascript; charset=utf-8",
+                   # 1.86.0: Fremdbibliotheken von hier statt vom CDN (Pruefsummen: test_security)
+                   "dropzone.min.css": "text/css; charset=utf-8",
+                   "dropzone.min.js": "application/javascript; charset=utf-8",
+                   "qrcode.min.js": "application/javascript; charset=utf-8",
                    "icon.svg": "image/svg+xml", "icon-32.png": "image/png",
                    "apple-touch-icon.png": "image/png"}
 
@@ -1742,7 +1775,7 @@ class Handler(BaseHTTPRequestHandler):
                           extra={"Cache-Control": "public, max-age=300"})
 
     def _is_https(self):
-        xfp = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+        xfp = ((getattr(self, "headers", None) or {}).get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
         return PUBLIC_BASE.lower().startswith("https://") or xfp == "https"
 
     def _session_cookie_headers(self, token=None):
@@ -1838,9 +1871,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._auth_json(400, {"error": "passphrase needs at least 8 characters"})
             return self._auth_json(400, {"error": "link invalid or expired — request a new one"})
         elif path == "/api/auth/login":
+            n = authreg.normalize_email(body.get("email"))
+            who = ("login", ip, n["norm"] if n else None)
+            wait = throttle.attempt(*who)
+            if wait:
+                return self._auth_json(429, {"error": "too many failed logins — wait, or reset your passphrase",
+                                             "code": "rate_limited", "retry_after": wait},
+                                       extra={"Retry-After": str(wait)})
             norm = authreg.login(body.get("email"), body.get("passphrase"))
             if not norm:
                 return self._auth_json(401, {"error": "invalid credentials"})
+            throttle.forgive(*who)
             tok = authreg.issue_session(norm)
             return self._auth_json(200, {"ok": True, "user": norm, **self._token_fields(tok)},
                                     extra=self._session_cookie_headers(tok))
@@ -2024,11 +2065,16 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 pass
             self._idem_pending = None
+        headers = dict(extra or {})
+        # 1.86.0: was hier ohne eigene CSP als HTML rausgeht, ist UNSERE Seite
+        if ctype.startswith("text/html") and "Content-Security-Policy" not in headers:
+            body, own = pagecsp.seal(body, embeddable=self._is_gallery_embed(),
+                                     origin="/".join(PUBLIC_BASE.split("/", 3)[:3]))
+            headers.update(own)
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         if isinstance(body, str): body = body.encode()
         self.send_header("Content-Length", str(len(body)))
-        headers = dict(extra or {})
         # agent hint (RFC 8288): every JSON response points at the
         # machine-readable contract, so any client that received JSON —
         # listing, upload result, even an error — learns where /api lives
@@ -3285,6 +3331,10 @@ class Handler(BaseHTTPRequestHandler):
             override = _safe_name(unquote(override))[:128] or None
         if not raw.startswith(("http://", "https://")):
             return self._err(400, "url must start with http:// or https://")
+        try:
+            urlparse(raw).port
+        except ValueError:
+            return self._err(400, "invalid url")
         if "link" in qp:
             base = (override or
                     _safe_name(os.path.basename(unquote(urlparse(raw).path))) or
@@ -4060,15 +4110,15 @@ WHERE TO GET MORE
 <h1>Agent description — copy this</h1>
 <p>Select all or click copy, then paste it into your agent's context.</p>
 <textarea id="desc" readonly>{esc}</textarea>
-<br><button onclick="copyDesc()">Copy</button> <span id="done"></span>
-<script>
-function copyDesc() {{
+<br><button id="copy">Copy</button> <span id="done"></span>
+{pagecsp.SCRIPT}
+document.getElementById('copy').onclick = function() {{
   var ta = document.getElementById('desc');
   ta.select(); ta.setSelectionRange(0, 999999);
   navigator.clipboard.writeText(ta.value).then(function(){{
     document.getElementById('done').textContent = '✓ copied';
   }});
-}}
+}};
 </script>
 </body></html>"""
         self._send(200, h, "text/html")

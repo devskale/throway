@@ -119,6 +119,14 @@ eigene `og:`-Tags des Uploads gewinnen, Browser/Agents bekommen die
 Bytes byte-identisch (`Vary: User-Agent` auf der Crawler-Variante).
 Lebt in `throway/og.py` (1.54.0).
 
+**Eigene Seite** — HTML, das throway selbst erzeugt, im Gegensatz zum Upload.
+`_send` versiegelt es über `throway/pagecsp.py` (1.86.0): Inline-Skripte
+beginnen mit `pagecsp.SCRIPT`, nie mit `<script>`, und `onclick=`-Attribute
+laufen nicht. Uploads bekommen ihre Header von `throway/guard.py`.
+
+**Login-Bremse** — zählt nur Fehlversuche, je Netz und je Konto. Lebt in
+`throway/throttle.py` (1.86.0), getrennt vom allgemeinen Anfragelimit.
+
 **Homepage** — Die Upload-UI unter `/` (nur Browser; Agents bekommen den
 Klartext-Help): Files/Text/Link/Gallery-Tabs, Dropzone, Pool- und
 Session-Stats, eingebettete Agent-Info. Lebt als reines Präsentations-

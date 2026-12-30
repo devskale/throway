@@ -274,7 +274,7 @@ def test_api_help_and_js_syntax(srv):
     page = srv.get("/browse", headers=BROWSER)[2].decode("utf-8")
     assert "class='flagbtn'" in page
     if shutil.which("node"):
-        scripts = re.findall(r"<script>(.*?)</script>", page, re.S)
+        scripts = re.findall(r"<script(?: nonce=[^>]*)?>(.*?)</script>", page, re.S)
         assert scripts
         for js in scripts:
             r = subprocess.run(["node", "--check"], input=js.encode("utf-8"),
