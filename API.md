@@ -513,6 +513,19 @@ curl -T mine.txt  -H "If-Match: $ET" "$BASE/d/notes/todo.txt"      # 412 — cha
 # -> {"code":"precondition_failed", "current_etag":"\"…\"", "hint":"GET the file again …"}
 ```
 
+Two more guards for clients that sync a shared dir (since 1.81.0):
+
+```bash
+# create only — never overwrite someone else's file
+curl -T new.txt -H "If-None-Match: *" "$BASE/d/notes/new.txt"      # 201, or 412 if it exists
+# delete only the version you read
+curl -X DELETE -H "If-Match: $ET" "$BASE/d/notes/todo.txt"         # 200, or 412 if it changed
+```
+
+Check and write happen under one lock: of several parallel requests with the
+same precondition exactly one wins. Both work on single files (`/<id>`) too.
+Dirs and bundles have no ETag — `If-Match` on their `DELETE` is a `412`.
+
 Without `If-Match` the old last-write-wins behaviour applies (compatible);
 `If-Match: *` means "exists". `If-None-Match` on `GET` answers `304` for an
 unchanged file. The browser editor sends `If-Match` and says so on `412`.

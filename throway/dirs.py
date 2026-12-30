@@ -169,10 +169,10 @@ def _size(p):
     """Total bytes of all files inside a dir (excl. .meta/.history)."""
     total = 0
     try:
-        for f in os.listdir(p):
+        for f in _storage.names(p):
             fp = os.path.join(p, f)
             if os.path.isfile(fp) and not f.endswith(".meta"):
-                total += os.path.getsize(fp)
+                total += _storage.size(fp) or 0
     except OSError:
         pass
     return total
@@ -677,13 +677,13 @@ def response(kit, key, dirpath, meta, write_token=None, etag=None, status=200, l
     the creation response — never re-revealed on create-or-get."""
     files = []
     total = 0
-    for f in sorted(os.listdir(dirpath)):
+    for f in _storage.names(dirpath):
         if f.endswith(".meta") or f.endswith(".history") or f.endswith(".thumb") or f.endswith(".thumbtmp"):
             continue
         fp = os.path.join(dirpath, f)
-        if not os.path.isfile(fp):
+        sz = _storage.size(fp) if os.path.isfile(fp) else None
+        if sz is None:
             continue
-        sz = os.path.getsize(fp)
         total += sz
         ctype = meta.get("files", {}).get(f, "application/octet-stream")
         files.append({"name": f, "url": f"{kit.public_base}/{NS}/{key}/{quote(f)}", "size": sz,
@@ -749,14 +749,14 @@ def listing(kit, key, dirpath, meta):
     esc = kit.html_escape
     rows = []
     total = 0
-    for f in sorted(os.listdir(dirpath)):
+    for f in _storage.names(dirpath):
         if (f.endswith(".meta") or f.endswith(".history")
                 or f.endswith(".thumb") or f.endswith(".thumbtmp")):
             continue
         fp = os.path.join(dirpath, f)
-        if os.path.isfile(fp):
+        sz = _storage.size(fp) if os.path.isfile(fp) else None
+        if sz is not None:
             ct = files.get(f) or mimetypes.guess_type(f)[0] or "application/octet-stream"
-            sz = os.path.getsize(fp)
             total += sz
             rows.append((f, sz, ct))
     lis = ""
@@ -1080,11 +1080,15 @@ def edit(kit, key, parts, append):
                        hint="PUT/PATCH know mode=append|prepend (PATCH) and write=/token= — see /help/edit")
     exists = os.path.isfile(fpath)
     ctype = m.get("files", {}).get(fname) or ""
-    if exists and not kit.is_editable(ctype):
+    if exists and not kit.is_editable(ctype) and not kit.header("If-None-Match"):
         return kit.err(400, "only text files can be edited")
     data = kit.read_body()
     if data is None:
         return kit.err(411, "length required")
+    if not kit.if_none_match_ok(fpath):          # 1.81.0: If-None-Match: * -> nur anlegen
+        return
+    if exists and not kit.is_editable(ctype):
+        return kit.err(400, "only text files can be edited")
     mode = "append" if append else "put"
     if append:
         mode = (kit.query_param("mode") or "append")
@@ -1213,12 +1217,16 @@ def delete(kit, key, parts):
         fpath = os.path.join(dirpath, fname)
         if fname.endswith(".meta") or fname.endswith(".history") or fname.endswith(".thumb") or fname.endswith(".thumbtmp") or not os.path.isfile(fpath):
             return kit.err(404, "not found")
+        if not kit.if_match_ok(fpath):           # 1.81.0: veraltet -> 412, Datei bleibt
+            return
         os.remove(fpath)
         m["files"].pop(fname, None)
         _touch(m, now)
         kit.atomic_json(_meta_path(key), m)
         _append_history(kit, key, {"ts": now, "action": "delete", "file": fname})
         return kit.send(200, "deleted\n")
+    if not kit.container_if_match_ok():
+        return
     _storage.remove_tree(dirpath, ROOT)
     return kit.send(200, "deleted\n")
 
@@ -1366,7 +1374,7 @@ def public_entries(kit, now=None, include_hidden=False):
         updated = m.get("updated", created)
         tags = list(m.get("tags") or [])
         name = m.get("name") or key
-        files = sorted(f for f in os.listdir(p) if os.path.isfile(os.path.join(p, f))
+        files = sorted(f for f in _storage.names(p) if os.path.isfile(os.path.join(p, f))
                        and not f.endswith(".meta") and not f.endswith(".history")
                        and not f.endswith(".thumb") and not f.endswith(".thumbtmp"))
         out.append({
@@ -1583,7 +1591,10 @@ def sweep(now):
             continue    # retained dirs never expire
         expires = (m or {}).get("expires")
         if expires is None:
-            expires = os.path.getmtime(p) + DEFAULT_AGE
+            mt = _storage.mtime(p)
+            if mt is None:
+                continue
+            expires = mt + DEFAULT_AGE
         if expires < now:
             _storage.remove_tree(p, ROOT)
 
@@ -1613,7 +1624,9 @@ def evict_units():
         if os.path.isdir(p):
             if (_meta(key) or {}).get("retain"):
                 continue
-            yield p, True, os.path.getmtime(p)
+            mt = _storage.mtime(p)
+            if mt is not None:
+                yield p, True, mt
 
 
 HELP_TOPICS = {

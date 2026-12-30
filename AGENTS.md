@@ -102,6 +102,8 @@ Full table: `GET /help/errors`.
   strong `ETag`; send `If-Match: "<etag>"` on PUT/PATCH — a stale tag is
   `412 precondition_failed` with `current_etag` (re-read, merge, retry).
   Without `If-Match` last-write-wins still applies. `If-None-Match` → 304.
+  Since 1.81.0: `PUT` + `If-None-Match: *` = create only (`412` if it exists),
+  `DELETE` + `If-Match` = delete only the version you read (`412` otherwise).
 - **Registered session for scripts (since 1.62.0):** `POST /api/auth/login`
   returns `token`; send it as `X-Throway-Session` or `Authorization: Bearer`
   — unlocks `ttl=` up to 14d without a cookie jar. A session token in the

@@ -118,3 +118,118 @@ def test_412_is_part_of_the_error_contract(srv):
     assert "precondition_failed" in raw.decode() and "412" in raw.decode()
     st, _, raw = srv.get("/api", headers=AGENT)
     assert "precondition_failed" in json.loads(raw)["errors"]
+
+
+# --- 1.81.0: If-None-Match beim Anlegen, If-Match beim Loeschen --------------
+
+@pytest.mark.parametrize("label,path_of", TARGETS)
+@pytest.mark.parametrize("method", ["PUT", "PATCH"])
+def test_if_none_match_star_never_overwrites(files, label, path_of, method):
+    srv, fid = files
+    path = path_of(fid)
+    cur = _get_etag(srv, path)
+    st, _, raw = srv.request(method, path, data=b"v2\n", headers={**AGENT, "If-None-Match": "*"})
+    d = json.loads(raw)
+    assert (st, d["code"], d["current_etag"]) == (412, "precondition_failed", cur)
+    assert srv.get(path, headers=AGENT)[2] == b"v1\n"
+
+
+def test_if_none_match_star_creates_missing_dir_file(files):
+    srv, _ = files
+    st, _, _ = srv.put("/d/conc-dir-1/new.txt", data=b"n", headers={**AGENT, "If-None-Match": "*"})
+    assert st == 201 and srv.get("/d/conc-dir-1/new.txt", headers=AGENT)[2] == b"n"
+
+
+def test_if_none_match_star_on_existing_binary_is_412(files):
+    srv, _ = files
+    body, ctype = multipart([("p.png", b"\x89PNG", "image/png")])
+    srv.post("/d/conc-dir-1", data=body, headers={"Content-Type": ctype})
+    assert srv.put("/d/conc-dir-1/p.png", data=b"x", headers={**AGENT, "If-None-Match": "*"})[0] == 412
+    assert srv.put("/d/conc-dir-1/p.png", data=b"x", headers=AGENT)[0] == 400
+
+
+@pytest.mark.parametrize("label,path_of", TARGETS)
+def test_delete_honours_if_match(files, label, path_of):
+    srv, fid = files
+    path = path_of(fid)
+    stale = _get_etag(srv, path)
+    assert srv.put(path, data=b"v2\n", headers=AGENT)[0] == 200
+    fresh = _get_etag(srv, path)
+    st, _, raw = srv.delete(path, headers={**AGENT, "If-Match": stale})
+    assert st == 412 and json.loads(raw)["current_etag"] == fresh
+    assert srv.get(path, headers=AGENT)[2] == b"v2\n"
+    assert srv.delete(path, headers={**AGENT, "If-Match": fresh})[0] == 200
+    assert srv.get(path, headers=AGENT)[0] == 404
+
+
+@pytest.mark.parametrize("label,path_of", TARGETS)
+def test_delete_without_if_match_unchanged(files, label, path_of):
+    srv, fid = files
+    assert srv.delete(path_of(fid), headers=AGENT)[0] == 200
+
+
+def test_container_delete_with_if_match_is_refused(files):
+    srv, _ = files
+    body, ctype = multipart([("a.txt", b"a", "text/plain"), ("b.txt", b"b", "text/plain")])
+    bundle = json.loads(srv.post("/", data=body, headers={"Content-Type": ctype})[2])["id"]
+    for path in ("/d/conc-dir-1", f"/{bundle}"):
+        assert srv.delete(path, headers={**AGENT, "If-Match": '"x"'})[0] == 412
+        assert srv.get(path, headers=AGENT)[0] == 200
+        assert srv.delete(path, headers=AGENT)[0] == 200
+
+
+def _race(fn, n=16):
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(n) as ex:
+        res = list(ex.map(fn, range(n)))
+    assert len(res) == n
+    return res
+
+
+def test_parallel_creates_have_exactly_one_winner(files):
+    srv, _ = files
+    for r in range(4):
+        path = f"/d/conc-dir-1/race{r}.txt"
+        res = _race(lambda i: srv.put(path, data=b"w%d" % i, headers={**AGENT, "If-None-Match": "*"})[0])
+        assert sorted(res) == [201] + [412] * 15
+        assert srv.get(path, headers=AGENT)[2] == b"w%d" % res.index(201)
+
+
+def test_delete_never_drops_a_parallel_write(files):
+    """Alle halten denselben ETag: genau einer gewinnt, ob PUT oder DELETE."""
+    srv, _ = files
+    for r in range(4):
+        path = f"/d/conc-dir-1/dr{r}.txt"
+        srv.put(path, data=b"v1", headers=AGENT)
+        h = {**AGENT, "If-Match": _get_etag(srv, path)}
+        res = _race(lambda i: srv.delete(path, headers=h)[0] if i % 2 else srv.put(path, data=b"w%d" % i, headers=h)[0])
+        assert res.count(200) == 1, res
+        assert srv.get(path, headers=AGENT)[0] == (404 if res.index(200) % 2 else 200)
+
+
+def test_listings_survive_parallel_writers(files):
+    """Auflisten, waehrend andere schreiben und loeschen: nie ein Abbruch,
+    nie eine interne Zwischendatei (.d.meta.xxxxxxxx.part) in der Antwort."""
+    srv, _ = files
+
+    def step(i):
+        out = []
+        h = {**AGENT, "X-Forwarded-For": f"10.0.0.{i}"}      # Rate-Limit je Client
+        for n in range(12):
+            if i % 3 == 0:
+                out.append(srv.put(f"/d/conc-dir-1/w{i}.txt", data=b"%d" % n, headers=h))
+                out.append(srv.delete(f"/d/conc-dir-1/w{i}.txt", headers=h))
+            else:
+                out.append(srv.get("/d/conc-dir-1" + ("?zip=1" if i % 3 == 1 else ""), headers=h))
+        return out
+    replies = [r for part in _race(step, 12) for r in part]
+    assert {st for st, _, _ in replies} <= {200, 201}
+    assert not [1 for _, _, raw in replies if b".part" in raw]
+
+
+def test_temp_files_of_writers_are_never_units(tmp_path):
+    from throway import storage
+    for n in (".x.meta.ab12_z9k.part", "keep.part", ".env", "a.txt"):
+        (tmp_path / n).write_text("x")
+    assert storage.names(str(tmp_path)) == [".env", "a.txt", "keep.part"]
+    assert storage.size(str(tmp_path / "weg")) is None and storage.mtime(str(tmp_path / "weg")) is None

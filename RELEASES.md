@@ -1,11 +1,27 @@
 # throway — Releases
 
-**Current version:** `1.80.0`
+**Current version:** `1.81.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.81.0 — 2026-12-30 — Bedingtes Anlegen und Löschen (`If-None-Match: *`, `If-Match`)
+
+- **Nur anlegen:** `PUT` mit `If-None-Match: *` überschreibt nie — vorhanden →
+  `412 precondition_failed` + `current_etag`, fehlend → `201`.
+- **Nur löschen, was man gelesen hat:** `DELETE` mit `If-Match` → `412`, wenn
+  sich die Datei geändert hat; sie bleibt. Beides wurde bisher still ignoriert.
+- Gilt für Dir-Dateien und Einzeldateien; Prüfung und Schreiben laufen unter
+  demselben Lock. Dirs/Bundles haben keinen ETag: `If-Match` auf ihr `DELETE`
+  → `412` statt stillem Löschen. Ohne die Header bleibt alles wie bisher.
+- **Bugfix, parallele Uploads:** Schreiben mehrere gleichzeitig in einen Dir,
+  konnte eine Anfrage ohne Antwort abbrechen — die Auflistung stolperte über
+  Zwischendateien anderer Schreiber. Auflistungen, Zip, Pool-Rechnung und
+  Eviction überspringen sie jetzt (`storage.names/size/mtime`).
+- **Beweise:** `tests/test_concurrency.py`, inkl. 16 paralleler Anleger bzw.
+  Schreiber gegen Löscher — genau einer gewinnt.
 
 ## 1.80.0 — 2026-12-30 — Code = Doku: API-Beschreibung kommt aus dem Code
 

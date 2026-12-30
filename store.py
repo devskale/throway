@@ -209,7 +209,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.80.0"
+VERSION = "1.81.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -388,10 +388,10 @@ def _dir_size(p):
     """Total bytes of all files inside a bundle directory (excl. .meta)."""
     total = 0
     try:
-        for f in os.listdir(p):
+        for f in _storage.names(p):
             fp = os.path.join(p, f)
             if os.path.isfile(fp) and not f.endswith(".meta"):
-                total += os.path.getsize(fp)
+                total += _storage.size(fp) or 0
     except OSError:
         pass
     return total
@@ -399,11 +399,11 @@ def _dir_size(p):
 def total_size():
     """Total bytes of all stored data (single files + bundle contents)."""
     total = 0
-    for f in os.listdir(ROOT):
+    for f in _storage.names(ROOT):
         p = os.path.join(ROOT, f)
         if os.path.isfile(p):
             if not f.endswith(".meta"):
-                total += os.path.getsize(p)
+                total += _storage.size(p) or 0
         elif os.path.isdir(p):
             if f == pics.NS:
                 continue    # pics has its own pool (RFQ TR-1), never counted here
@@ -420,7 +420,7 @@ def _units():
     treats each as one atomic thing. Dirs (ROOT/d/<key>) are yielded
     individually (one unit per dir), so eviction can target them
     independently."""
-    for f in os.listdir(ROOT):
+    for f in _storage.names(ROOT):
         if f.endswith(".meta"):
             continue
         p = os.path.join(ROOT, f)
@@ -430,7 +430,9 @@ def _units():
                 continue    # retained units are never eviction candidates
             if media.kind((m or {}).get("ctype")):
                 continue    # media singles sit in their own rings (1.73.0 / 1.75.0)
-            yield p, False, os.path.getmtime(p)
+            mt = _storage.mtime(p)
+            if mt is not None:
+                yield p, False, mt
         elif os.path.isdir(p):
             if f == pics.NS:
                 continue    # pics is never an eviction unit (own pool, RFQ TR-1)
@@ -439,7 +441,9 @@ def _units():
             else:
                 if (_bundle_meta(p, f) or {}).get("retain"):
                     continue
-                yield p, True, os.path.getmtime(p)
+                mt = _storage.mtime(p)
+                if mt is not None:
+                    yield p, True, mt
 
 def _load_meta(mp):
     """The manifest at mp as a dict; None when missing, unreadable or not
@@ -591,7 +595,10 @@ def sweep():
                 except Exception:
                     pass
             if expires is None:
-                expires = os.path.getmtime(p) + TTL_HOURS * 3600
+                mt = _storage.mtime(p)
+                if mt is None:
+                    continue        # gerade verschwunden
+                expires = mt + TTL_HOURS * 3600
             if expires < now:
                 _remove(p)
         elif os.path.isdir(p):
@@ -606,7 +613,10 @@ def sweep():
                 continue    # retained bundles never expire
             expires = (m or {}).get("expires")
             if expires is None:
-                expires = os.path.getmtime(p) + TTL_HOURS * 3600
+                mt = _storage.mtime(p)
+                if mt is None:
+                    continue        # gerade verschwunden
+                expires = mt + TTL_HOURS * 3600
             if expires < now:
                 _storage.remove_tree(p, ROOT)
 
@@ -1082,6 +1092,10 @@ CONCURRENCY (since 1.62.0) — no silent overwrites:
    ETag; otherwise 412 precondition_failed with the current ETag in the body
    (current_etag) -> GET again, merge, retry with the new If-Match. Without
    If-Match the old last-write-wins behaviour applies (compatible).
+   Create only, never overwrite:  PUT with  If-None-Match: *  -> 201, or 412
+   if the file already exists. Delete only what you read:  DELETE with
+   If-Match: "<etag>"  -> 412 if it changed meanwhile, the file stays
+   (since 1.81.0). Dirs/bundles have no ETag: If-Match on their DELETE -> 412.
    If-None-Match on GET -> 304 Not Modified. The browser editor (?edit=1)
    sends If-Match and tells you on 412 that someone else changed the file.
 
@@ -1439,6 +1453,12 @@ class _RequestKit:
 
     def if_match_ok(self, fp):
         return self._h._if_match_ok(fp)
+
+    def if_none_match_ok(self, fp):
+        return self._h._if_none_match_ok(fp)
+
+    def container_if_match_ok(self):
+        return self._h._container_if_match_ok()
 
     def etag_of(self, fp):
         return _etag_of(fp)
@@ -1873,6 +1893,30 @@ class Handler(BaseHTTPRequestHandler):
                   hint="GET the file again (ETag header), merge your changes, retry with "
                        "If-Match: <the new ETag> — see /help/edit",
                   fields={"current_etag": cur})
+        return False
+
+    def _if_none_match_ok(self, fp):
+        """1.81.0: If-None-Match auf Writes — `*` heisst "nur anlegen, nie
+        ueberschreiben". Existiert das Ziel (bzw. passt der ETag): 412."""
+        inm = (self.headers.get("If-None-Match") or "").strip()
+        if not inm or not os.path.isfile(fp):
+            return True
+        cur = _etag_of(fp)
+        if inm != "*" and not _etag_match(inm, cur):
+            return True
+        self._err(412, "precondition failed: the file already exists",
+                  hint="someone created it first — GET it (ETag header), merge, retry with "
+                       "If-Match: <the ETag> instead of If-None-Match — see /help/edit",
+                  fields={"current_etag": cur})
+        return False
+
+    def _container_if_match_ok(self):
+        """1.81.0: Dirs und Bundles haben keinen ETag — ein If-Match auf ihr
+        DELETE kann nie zutreffen und darf nicht still ignoriert werden."""
+        if (self.headers.get("If-Match") or "").strip() in ("", "*"):
+            return True
+        self._err(412, "precondition failed: dirs and bundles have no ETag",
+                  hint="delete without If-Match, or delete single files with their ETag — see /help/edit")
         return False
 
     def _fid_history_view(self, fid):
@@ -2377,10 +2421,13 @@ class Handler(BaseHTTPRequestHandler):
         import tempfile
         tmp = tempfile.NamedTemporaryFile(prefix="throwayzip_", suffix=".zip", delete=True)
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
-            for f in sorted(os.listdir(dirpath)):
+            for f in _storage.names(dirpath):
                 if f.endswith((".meta", ".history", ".thumb", ".thumbtmp")):
                     continue
-                z.write(os.path.join(dirpath, f), arcname=f)
+                try:
+                    z.write(os.path.join(dirpath, f), arcname=f)
+                except FileNotFoundError:
+                    continue        # parallel geloescht
         size = tmp.tell()
         self.send_response(200)
         self.send_header("Content-Type", "application/zip")
@@ -2406,13 +2453,13 @@ class Handler(BaseHTTPRequestHandler):
         (mobile-friendly, with lazy image thumbnails)."""
         m = _bundle_meta(dirpath, fid) or {}
         rows = []
-        for f in sorted(os.listdir(dirpath)):
+        for f in _storage.names(dirpath):
             if f.endswith(".meta") or f.endswith(".thumb") or f.endswith(".thumbtmp"):
                 continue
             fp = os.path.join(dirpath, f)
             if os.path.isfile(fp):
                 ct = m.get("files", {}).get(f) or mimetypes.guess_type(f)[0] or "application/octet-stream"
-                rows.append((f, os.path.getsize(fp), ct))
+                rows.append((f, _storage.size(fp) or 0, ct))
         lis = "\n".join(
             "<li>"
             + (f'<img class=thumb src="{_html_escape(quote(f))}?thumb=1" alt="" loading=lazy decoding=async width=44 height=44>'
@@ -3412,7 +3459,13 @@ class Handler(BaseHTTPRequestHandler):
             denied = retain.write_denied(self, self._meta_of(fid))
             if denied:
                 return self._err(denied[0], denied[1]["error"])
-            _remove(fp); self._send(200, "deleted\n")
+            with _storage.lock_for("files"):      # Pruefung + Loeschen atomar (1.81.0)
+                if not os.path.isfile(fp):
+                    return self._err(404, "not found")
+                if not self._if_match_ok(fp):
+                    return
+                _remove(fp)
+            self._send(200, "deleted\n")
         elif os.path.isdir(fp) and fid not in (DIR_NS, pics.NS):
             # bundle dir: DELETE /<id> removes the whole bundle (documented
             # since 1.0; retained bundles need the retain token — Retro
@@ -3420,6 +3473,8 @@ class Handler(BaseHTTPRequestHandler):
             denied = retain.write_denied(self, _bundle_meta(fp, fid))
             if denied:
                 return self._err(denied[0], denied[1]["error"])
+            if not self._container_if_match_ok():
+                return
             _storage.remove_tree(fp, ROOT)
             self._send(200, "deleted\n")
         else:
@@ -3558,7 +3613,7 @@ class Handler(BaseHTTPRequestHandler):
             if not os.path.isfile(fp):
                 return self._err(404, "not found")
             _old = os.path.getsize(fp)
-            if not self._if_match_ok(fp):      # 1.62.0: kein stilles Ueberschreiben
+            if not self._if_match_ok(fp) or not self._if_none_match_ok(fp):   # 1.62.0/1.81.0
                 return
             with open(fp, "wb") as f:
                 f.write(data)
@@ -3630,7 +3685,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._err(404, "not found")
             if os.path.getsize(fp) + _added > MAX_FILE:
                 return self._err(413, f"too large (max {MAX_FILE // (1024 * 1024)}MB)")
-            if not self._if_match_ok(fp):      # 1.62.0: kein stilles Ueberschreiben
+            if not self._if_match_ok(fp) or not self._if_none_match_ok(fp):   # 1.62.0/1.81.0
                 return
             with open(fp, "rb") as f:
                 _existing = f.read()
@@ -4002,15 +4057,15 @@ function copyDesc() {{
                 "get_dir_file": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>/<file>", "note": "fetch one file from a dir (Range/206 supported); append &thumb=1 for a small cached WebP preview (raster images only; falls back to the original bytes)"},
                 "dir_zip": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>?zip=1", "note": "download the whole dir as a zip"},
                 "get_dir_history": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>/history", "note": "edit history: list of {ts,file,action,bytes} entries, newest first, capped at HISTORY_LIMIT"},
-                "edit_dir_file": {"method": "PUT", "url": PUBLIC_BASE + "/d/<key>/<file>", "body": "new text (text files only)", "note": "replace a file in a dir; a MISSING file is created (201 + Location, type from Content-Type or name); ETag/If-Match; unknown flags -> 400"},
+                "edit_dir_file": {"method": "PUT", "url": PUBLIC_BASE + "/d/<key>/<file>", "body": "new text (text files only)", "note": "replace a file in a dir; a MISSING file is created (201 + Location, type from Content-Type or name); If-Match -> 412 if changed, If-None-Match: * -> 412 if it exists; unknown flags -> 400"},
                 "append_dir_file": {"method": "PATCH", "url": PUBLIC_BASE + "/d/<key>/<file>", "body": "text to append (text files only)", "note": "append to a file in a dir; &mode=prepend puts the text at the top; ETag/If-Match"},
-                "delete_dir_file": {"method": "DELETE", "url": PUBLIC_BASE + "/d/<key>/<file>", "note": "remove one file from a dir, bumps updated_at"},
+                "delete_dir_file": {"method": "DELETE", "url": PUBLIC_BASE + "/d/<key>/<file>", "note": "remove one file from a dir, bumps updated_at; If-Match: <etag> -> 412 if it changed (file stays)"},
                 "delete_dir": {"method": "DELETE", "url": PUBLIC_BASE + "/d/<key>", "note": "delete a whole dir"},
                 "list_dirs": {"method": "GET", "url": PUBLIC_BASE + "/d", "note": "list dirs created with listed=1; filters ?q=<terms> (multi-term AND across name, id, tags, inner filenames), ?tag=<t> (AND), ?created_after/before=<ts>, ?updated_after/before=<ts>; sort ?sort=created|updated|name&order=asc|desc (default created desc). Also included in unified search GET /browse."},
                 "rename_file": {"method": "POST", "url": PUBLIC_BASE + "/<id>?name=<new>", "note": "rename a single file (display/download name, 1-128 chars) — 200 with the updated JSON"},
                 "rename_dir_file": {"method": "POST", "url": PUBLIC_BASE + "/d/<key>/<file>?rename=<new>", "note": "rename a file inside a dir (meta, disk and history follow); collision -> 400"},
                 "render": {"method": "POST", "url": PUBLIC_BASE + "/render", "body": "markdown text (max 256KB)", "response": {"html": "str"}, "note": "render markdown to an HTML fragment with the same renderer the .md pages use (escaped, scheme-guarded) — editor previews, pipelines; nothing is stored"},
-                "delete": {"method": "DELETE", "url": PUBLIC_BASE + "/<id>"},
+                "delete": {"method": "DELETE", "url": PUBLIC_BASE + "/<id>", "note": "delete a file or bundle; If-Match: <etag> -> 412 if the file changed (it stays)"},
                 "show_dir": {"method": "POST", "url": PUBLIC_BASE + "/?dir=1&show=1[&name=<slug>]", "note": "create a SHOW-DIR (retain token): indefinite lifetime AND public write — everyone with the URL can add/edit/delete files (no token), whole-dir delete needs the token, history records everything. Flip an existing dir with POST /d/<key>?show=1 (token, idempotent). See /help/retention.", "response": {"id": "str", "url": "str", "dir": True, "open": True, "persistence": {"type": "dir", "expires_at": None, "extendable_by": "none", "max_age": None, "retention": "indefinite"}}},
                 "retain": {"method": "POST", "url": PUBLIC_BASE + "/<id>?retain=1", "note": "flip an EXISTING file, bundle (/<id>) or dir (/d/<key>?retain=1) to indefinite retention: never expires, exempt from pool eviction, public read, but writes/deletes need the retain token. Requires the token (Authorization: Bearer <token> or ?token=). Idempotent. Token-authenticated uploads and PUT/PATCH writes retain implicitly. See /help/retention.", "response": {"id": "str", "url": "str", "retention": "indefinite", "expires_at": None, "persistence": {"type": "single|dir|bundle", "expires_at": None, "extendable_by": "none", "max_age": None, "retention": "indefinite"}}},
                 "edit_text": {"method": "PUT", "url": PUBLIC_BASE + "/<id>", "body": "new text content (text files only)", "note": "replaces the whole text content (ETag/If-Match; every edit is in GET /<id>/history); bundles are immutable (403 forbidden)"},
@@ -4086,16 +4141,16 @@ function copyDesc() {{
         bytes_now = 0
         media_n = {"video": 0, "audio": 0}
         media_b = {"video": 0, "audio": 0}
-        for f in os.listdir(ROOT):
+        for f in _storage.names(ROOT):
             if f.endswith(".meta") or not os.path.isfile(os.path.join(ROOT, f)):
                 continue
             _k = media.kind_of_file(ROOT, f)      # 1.73.0/1.75.0: eigener Ring je Kind, eigener Meter
             if _k:
                 media_n[_k] += 1
-                media_b[_k] += os.path.getsize(os.path.join(ROOT, f))
+                media_b[_k] += _storage.size(os.path.join(ROOT, f)) or 0
                 continue
             files_now += 1
-            bytes_now += os.path.getsize(os.path.join(ROOT, f))
+            bytes_now += _storage.size(os.path.join(ROOT, f)) or 0
         stats = {
             "files_now": files_now,
             "bytes_now": bytes_now,

@@ -29,6 +29,7 @@ via remove_gallery instead).
 """
 import json
 import os
+import re
 import shutil
 import tempfile
 import threading
@@ -36,6 +37,34 @@ import threading
 _LOCKS = {}
 
 NAMESPACES = ("d", "pics")
+
+
+# Zwischendateien von atomic_json: .<name>.<8 Zeichen>.part
+_TMP = re.compile(r"^\..+\.[a-z0-9_]{8}\.part$")
+
+
+def names(path):
+    """Sortierte Eintraege ohne die Zwischendateien paralleler Schreiber —
+    sie gehoeren keinem Nutzer und verschwinden jederzeit (1.81.0: genau
+    daran brachen parallele Uploads in denselben Dir ab)."""
+    return sorted(f for f in os.listdir(path) if not _TMP.match(f))
+
+
+def size(path):
+    """Dateigroesse; None, wenn die Datei zwischen Auflisten und Lesen
+    verschwunden ist (paralleles DELETE/Eviction)."""
+    try:
+        return os.path.getsize(path)
+    except OSError:
+        return None
+
+
+def mtime(path):
+    """Aenderungszeit; None, wenn das Objekt gerade verschwunden ist."""
+    try:
+        return os.path.getmtime(path)
+    except OSError:
+        return None
 
 
 def remove_tree(path, root):
