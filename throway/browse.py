@@ -886,4 +886,5 @@ def get(kit, query, ttl_hours=4):
         q_raw=q_raw, terms=terms, want_type=want_type, want_tags=want_tags,
         sort=sort, order=order, explicit_sort=explicit_sort,
     )
-    return kit.send(200, html, "text/html")
+    from throway import moderation
+    return kit.send(200, moderation.with_admin_bar(kit, html), "text/html")

@@ -112,7 +112,9 @@ curl "$BASE/browse?q=release+docs&type=all"
     `/pics` until reviewed.
   - `GET $BASE/admin` (HTML login + dashboard for browsers; JSON for agents
     with `Authorization: Bearer <token>` or `X-Throway-Admin`) lists the
-    reported objects (listed or not) and all live public objects. Auth accepts
+    reported objects (listed or not) and all live public objects. While
+    logged in, our overview pages show a small status line with the number of
+    open reports (since 1.83.0). Auth accepts
     `THROWAWAY_ADMIN_TOKEN` or `THROWAWAY_RETAIN_TOKEN`.
   - `POST $BASE/admin/action` (`action=delete|unlist|dismiss`, `kind`, `id`)
     deletes permanently, sets `listed=false`, or clears flags & restores.

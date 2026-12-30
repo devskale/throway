@@ -211,7 +211,7 @@ def test_admin_auth_browser_cookie_xss_noindex_and_post_guard(srv):
                            headers={"Content-Type": "application/x-www-form-urlencoded", **BROWSER})
     assert st == 303
     sc = {k.lower(): v for k, v in hdrs.items()}.get("set-cookie", "")
-    assert "ta_admin=" in sc and "HttpOnly" in sc and "admintok" not in sc
+    assert "ta_admin_session=" in sc and "HttpOnly" in sc and "admintok" not in sc
     cookie = sc.split(";", 1)[0]
 
     # Dashboard renders escaped name & reason
@@ -234,6 +234,31 @@ def test_admin_auth_browser_cookie_xss_noindex_and_post_guard(srv):
     # Logout clears cookie
     st, hdrs, _ = srv.post("/admin/logout", data=b"", headers={"Cookie": cookie, **BROWSER})
     assert st == 303 and "Max-Age=0" in {k.lower(): v for k, v in hdrs.items()}.get("set-cookie", "")
+
+
+def test_admin_status_line_only_for_the_admin(srv):
+    """1.83.0: small status on our overview pages, never on uploads."""
+    body, ct = multipart([("a.txt", b"<main>mine</main>", "text/plain")])
+    srv.jpost("/?dir=1&name=bar-dir", data=body, headers={"Content-Type": ct, **AGENT})
+    page = srv.jpost("/?name=p.html", data=b"<html><body><main>x</main></body></html>", headers=RETAIN)[1]["id"]
+    nav = {**BROWSER, "Accept": "text/html"}
+    st, hd, _ = srv.post("/admin/login", data=b"token=admintok",
+                         headers={"Content-Type": "application/x-www-form-urlencoded", **BROWSER})
+    sc = {k.lower(): v for k, v in hd.items()}["set-cookie"]
+    assert "Path=/throway;" in sc and "SameSite=Lax" in sc
+    adm = {**nav, "Cookie": sc.split(";", 1)[0]}
+    ours = ("/", "/browse", "/d", "/pics", "/d/bar-dir")
+    for path in ours:
+        assert b"adminbar" not in srv.get(path, headers=nav)[2], path
+        assert b"adminbar" not in srv.get(path, headers={**nav, "Cookie": "ta_admin_session=nope"})[2]
+        assert "currently 0 items flagged for review" in srv.get(path, headers=adm)[2].decode(), path
+    assert b"adminbar" not in srv.get(f"/{page}", headers=adm)[2]
+    f = srv.jpost("/?name=x.txt", data=b"x")[1]["id"]
+    assert _flag(srv, "file", f)[0] == 200
+    for path in (*ours, "/admin"):
+        assert "Logged in as admin · currently 1 item flagged for review" in srv.get(path, headers=adm)[2].decode()
+    srv.delete(f"/{f}")
+    assert "currently 0 items" in srv.get("/", headers=adm)[2].decode()
 
 
 def test_api_help_and_js_syntax(srv):

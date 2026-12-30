@@ -14,7 +14,7 @@ The operator moderates via /admin (HTML dashboard for browsers, JSON for agents)
     ?token=, or HttpOnly admin session cookie set via POST /admin/login.
   - GET  /admin        flagged queue + all live public objects
   - POST /admin/action action=delete|unlist|dismiss, kind=..., id=...
-  - POST /admin/login  browser login (sets HttpOnly ta_admin cookie)
+  - POST /admin/login  browser login (sets HttpOnly ta_admin_session cookie)
   - POST /admin/logout browser logout (clears cookie)
 
 Persistence: <ROOT>/.flags.meta (suffix .meta -> ignored by sweep, _units,
@@ -26,6 +26,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import time
 from urllib.parse import parse_qs, quote, unquote, unquote_plus
 
@@ -43,7 +44,7 @@ ADMIN_TOKENS = tuple(
     t.strip() for t in os.environ.get("THROWAWAY_ADMIN_TOKEN", "").split(",") if t.strip()
 )
 HIDE_THRESHOLD = _env_int("THROWAWAY_SPAM_HIDE_THRESHOLD", 3)
-ADMIN_COOKIE = "ta_admin"
+ADMIN_COOKIE = "ta_admin_session"   # 1.83.0: gilt auf allen Seiten, nicht nur /admin
 _FLAGS_FILE = ".flags.meta"
 _LOCK = _storage.lock_for("moderation")
 _VALID_KINDS = ("file", "bundle", "dir", "gallery")
@@ -434,7 +435,24 @@ def _clear_flag(root, kind, obj_id):
 
 
 def _cookie_path(kit):
-    return (kit.prefix + "/admin") if kit.prefix else "/admin"
+    return kit.prefix or "/"
+
+
+def flagged_text(n):
+    return f"Logged in as admin · currently {n} {'item' if n == 1 else 'items'} flagged for review"
+
+
+def with_admin_bar(kit, page):
+    """1.83.0: put a small admin status line on top of one of OUR pages — never on
+    uploaded content. Without a valid admin cookie the page stays as it is."""
+    if not _valid_cookie(_cookie_from(kit)):
+        return page
+    n = sum(1 for r in _load_flags(kit.root).values()
+            if _lookup(kit, r.get("kind"), r.get("id")))
+    bar = (f"<a id=adminbar href='{kit.prefix}/admin' style='display:block;margin:0 0 .6rem;"
+           f"font:{'600' if n else '400'} .78rem system-ui,sans-serif;text-align:right;"
+           f"text-decoration:none;color:{'#d97706' if n else 'var(--muted)'}'>{flagged_text(n)}</a>")
+    return re.sub(r"<main[^>]*>", lambda m: m.group(0) + bar, page, count=1)
 
 
 def post_admin_login(kit):
@@ -635,7 +653,8 @@ def _admin_page(kit, flagged, public_items, msg=""):
         f"<h1>Admin moderation</h1>"
         f"<form method='post' action='{prefix}/admin/logout'><button type='submit' class='abtn'>Log out</button></form>"
         "</div>"
-        f"<p class='sub' style='margin-top:-.2rem'>Auto-hide threshold: <b>{HIDE_THRESHOLD}</b> distinct reporters (retained objects exempt).</p>"
+        f"<p id='adminstatus' style='margin:-.2rem 0 .3rem'><b>{flagged_text(len(flagged))}</b></p>"
+        f"<p class='sub'>Auto-hide threshold: <b>{HIDE_THRESHOLD}</b> distinct reporters (retained objects exempt).</p>"
         f"{msg_html}"
         f"<h2>Flagged queue <small>{len(flagged)}</small></h2>"
         + (f"<ul class='mod' id='flaggedQueue'>{''.join(flag_rows)}</ul>" if flag_rows
@@ -777,7 +796,9 @@ REPORT ANY LINK (anyone — web or agent):
 ADMIN MODERATION & TAKEDOWN (operator):
    Auth: THROWAWAY_ADMIN_TOKEN (comma-list) or THROWAWAY_RETAIN_TOKEN via
          Authorization: Bearer <token>, X-Throway-Admin: <token>, or
-         browser login at GET {PUBLIC_BASE}/admin (HttpOnly cookie).
+         browser login at GET {PUBLIC_BASE}/admin (HttpOnly cookie). While
+         logged in, the homepage, /browse, /d, dir listings and galleries show
+         "Logged in as admin · currently X items flagged for review" (1.83.0).
 
    GET  {PUBLIC_BASE}/admin          flagged queue + all live public items (JSON / HTML)
    POST {PUBLIC_BASE}/admin/action   action=delete|unlist|dismiss, kind=..., id=...

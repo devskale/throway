@@ -1,11 +1,19 @@
 # throway — Releases
 
-**Current version:** `1.82.0`
+**Current version:** `1.83.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.83.0 — 2026-12-30 — Kleine Admin-Statuszeile im Frontend
+
+- Nach dem Login unter `/admin` zeigen Startseite, `/browse`, `/d`, Dirs,
+  `/pics` und Galerien „Logged in as admin · currently X items flagged for
+  review“, verlinkt auf `/admin`. Ohne Login und auf Uploads: nichts.
+- Der Admin-Cookie gilt dafür auf allen Seiten und heißt `ta_admin_session` —
+  einmal neu anmelden. Damit kann der Admin auch Kommentare direkt moderieren.
 
 ## 1.82.0 — 2026-12-30 — Warnseite vor anonymem HTML, Abschottung, Melden für jeden Link
 

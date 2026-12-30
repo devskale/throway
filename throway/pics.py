@@ -616,6 +616,11 @@ def reorder(root, pid, delta, gid=None):
 # --- domain: galleries ------------------------------------------------------
 
 # files in g/ that are engagement sidecars, never gallery metas
+def _moderation():
+    from throway import moderation      # moderation importiert pics — hier lazy
+    return moderation
+
+
 _SIDECAR_SUFFIXES = (".likes.json", ".comments.json")
 
 
@@ -2036,7 +2041,7 @@ def _get_index(kit, root, query):
     for gid, g in gals[:200]:
         n = len([1 for _, m in all_pics(root, gid) if not m.get("hidden")])
         gals_html.append((gid, g, n))
-    kit.send(200, index_html(kit, gals_html), "text/html")
+    kit.send(200, _moderation().with_admin_bar(kit, index_html(kit, gals_html)), "text/html")
 
 
 def _create(kit, root, qp):
@@ -2158,9 +2163,9 @@ def _get_gallery(kit, root, gid, query):
     pages = max(1, (total + PICS_PAGE - 1) // PICS_PAGE)
     page = min(_page_of(query), pages)
     chunk = items[(page - 1) * PICS_PAGE: page * PICS_PAGE]
-    kit.send(200, gallery_html(kit, gid, g, chunk, page, pages, total,
-                              likes=lm, comments=cmts,
-                              sort_likes=sort_likes, stars=stars), "text/html")
+    html = gallery_html(kit, gid, g, chunk, page, pages, total, likes=lm, comments=cmts,
+                        sort_likes=sort_likes, stars=stars)
+    kit.send(200, _moderation().with_admin_bar(kit, html), "text/html")
 
 
 def _get_admin(kit, root, gid, secret, query):

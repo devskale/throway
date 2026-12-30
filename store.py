@@ -209,7 +209,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.82.0"
+VERSION = "1.83.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -4247,7 +4247,7 @@ function copyDesc() {{
         stats["latest_public"] = _pub["latest"]
         stats["popular_public"] = _pub["popular"]
         stats["public_total"] = _pub["total"]
-        self._send(200, index.page(stats), "text/html; charset=utf-8", {"Vary": "User-Agent"})
+        self._send(200, moderation.with_admin_bar(self._kit(), index.page(stats)), "text/html; charset=utf-8", {"Vary": "User-Agent"})
 
 def _fmt_size(n):
     """Format bytes with a sensible unit: B, kB, MB, GB."""

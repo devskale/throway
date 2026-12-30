@@ -879,7 +879,8 @@ def listing(kit, key, dirpath, meta):
          "if(cp&&navigator.clipboard){cp.onclick=function(){navigator.clipboard.writeText(W.dir).then(function(){cp.textContent='copied ✓'},function(){cp.textContent=W.dir})}}"
          "</script>"
          "</main></body></html>")
-    kit.send(200, h, "text/html")
+    from throway import moderation
+    kit.send(200, moderation.with_admin_bar(kit, h), "text/html")
 
 
 def _not_text_page(kit, fname, back_url):
@@ -1580,7 +1581,8 @@ def listing_browse(kit):
          f"{ahint}"
          f"<a class=back href='{kit.prefix}/'>← throway</a>"
          "</main></body></html>")
-    kit.send(200, h, "text/html")
+    from throway import moderation
+    kit.send(200, moderation.with_admin_bar(kit, h), "text/html")
 
 
 # --- engine hooks (pool accounting, sweep) ------------------------------------
