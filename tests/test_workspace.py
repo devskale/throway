@@ -239,7 +239,7 @@ def test_polish_161(srv):
     import re as _re
     human = _re.sub(r"<details class='agents'>.*?</details>", "", h, flags=_re.S)
     assert "ttl=" not in human                                        # kein Jargon in Menschen-Text
-    assert h.count("class='version'") == 1 and h.index("class='version'") > h.index("<nav class='links'>")
+    assert h.count("class='version'") == 1 and h.index("class='version'") > h.index("<nav class='links'")
     assert "Choose files — or drop them here" in h and "class='pastehint'" in h
     assert "browse galleries" in h
     srv.post("/?dir=1&name=polish-1")

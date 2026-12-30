@@ -52,7 +52,6 @@ import mimetypes
 import os
 import re
 import secrets
-import shutil
 
 from throway import storage as _storage
 import time
@@ -374,7 +373,7 @@ def create(kit, key, qp, initial_files=None, retained=False, generated=False):
     if existing is not None or not generated:
         if existing is not None:
             if kit.meta_expired(existing, now):
-                shutil.rmtree(dirpath, ignore_errors=True)
+                _storage.remove_tree(dirpath, ROOT)
                 existing = None
             else:
                 if initial_files:
@@ -481,7 +480,7 @@ def post_add(kit, key):
         return None
     now = time.time()
     if kit.meta_expired(m, now):
-        shutil.rmtree(dirpath, ignore_errors=True)
+        _storage.remove_tree(dirpath, ROOT)
         return kit.err(404, "expired")
     files = kit.parse_multipart(payload, ctype)
     named = [(n, d, c) for (n, d, c) in files if n]
@@ -528,7 +527,7 @@ def share_store(kit, data, name_hint, ctype, share, ttl_seconds=None,
     now = time.time()
     meta = _meta(key)
     if kit.meta_expired(meta, now):
-        shutil.rmtree(dirpath, ignore_errors=True)
+        _storage.remove_tree(dirpath, ROOT)
         meta = None
     if meta is not None:
         if _write_guard(kit, key):
@@ -575,7 +574,7 @@ def get(kit, key, parts, query):
     if not m or m.get("type") != "dir":
         return kit.err(404, "not found")
     if kit.meta_expired(m, now):
-        shutil.rmtree(dirpath, ignore_errors=True)
+        _storage.remove_tree(dirpath, ROOT)
         return kit.gone("expired")
     force_dl = "download=1" in query
     # /d/<key>/history
@@ -1069,7 +1068,7 @@ def edit(kit, key, parts, append):
     if not m or m.get("type") != "dir":
         return kit.err(404, "not found")
     if kit.meta_expired(m, now):
-        shutil.rmtree(dirpath, ignore_errors=True)
+        _storage.remove_tree(dirpath, ROOT)
         return kit.gone("expired")
     fpath = os.path.join(dirpath, fname)
     if fname.endswith(".meta") or fname.endswith(".history") or fname.endswith(".thumb") or fname.endswith(".thumbtmp"):
@@ -1167,7 +1166,7 @@ def rename(kit, key, old, new):
     if not m or m.get("type") != "dir":
         return kit.err(404, "not found")
     if kit.meta_expired(m, now):
-        shutil.rmtree(dirpath, ignore_errors=True)
+        _storage.remove_tree(dirpath, ROOT)
         return kit.gone("expired")
     fname = os.path.basename(unquote(old))
     src = os.path.join(dirpath, fname)
@@ -1220,7 +1219,7 @@ def delete(kit, key, parts):
         kit.atomic_json(_meta_path(key), m)
         _append_history(kit, key, {"ts": now, "action": "delete", "file": fname})
         return kit.send(200, "deleted\n")
-    shutil.rmtree(dirpath, ignore_errors=True)
+    _storage.remove_tree(dirpath, ROOT)
     return kit.send(200, "deleted\n")
 
 
@@ -1337,7 +1336,7 @@ def admin_delete(key):
     p = _path(key)
     if not os.path.isdir(p):
         return False
-    shutil.rmtree(p, ignore_errors=True)
+    _storage.remove_tree(p, ROOT)
     return True
 
 
@@ -1586,7 +1585,7 @@ def sweep(now):
         if expires is None:
             expires = os.path.getmtime(p) + DEFAULT_AGE
         if expires < now:
-            shutil.rmtree(p, ignore_errors=True)
+            _storage.remove_tree(p, ROOT)
 
 
 def ns_total():

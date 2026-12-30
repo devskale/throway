@@ -1,11 +1,32 @@
 # throway — Releases
 
-**Current version:** `1.79.8`
+**Current version:** `1.79.9`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.79.9 — 2026-12-30 — Security: Pfad-Angriffe konnten den Speicher löschen und Interna lesen
+
+- **Lücken (alle ohne Token, bis 1.79.8):**
+  - `DELETE /`, `DELETE /.`, `GET /.`, `HEAD /.` löschten den ganzen Speicher
+    (leere bzw. Punkt-Id ergab `THROWAWAY_ROOT` selbst; bei GET/HEAD über den
+    Ablauf-Zweig für Bundles).
+  - `GET|HEAD|DELETE /..` löschten sogar den Ordner **über** `THROWAWAY_ROOT`.
+  - `GET /.users-auth.json` lieferte die Nutzerdatei aus, `DELETE` entfernte sie;
+    `DELETE /<id>.meta` nahm retained Objekten ihren Schutz.
+- **Fix, zwei unabhängige Schichten:**
+  - `store.py:_path_forbidden` prüft in `parse_request` jede Methode vor dem
+    Routing: `.`/`..`-Segmente (auch kodiert), NUL, Ids mit führendem Punkt und
+    interne Endungen (`.meta`, `.history`, `.thumb`) → `404 not_found`.
+  - `throway/storage.py:remove_tree` ist der einzige Weg, Objekt-Ordner zu
+    löschen, und verweigert Root, alles außerhalb davon und `d`/`pics`.
+- **Vorfall 2026-12-30, 12:34 Uhr:** Ein `DELETE /` mit leerer Id löschte so den
+  Live-Speicher. Der Dienst startet mit leerem Speicher neu.
+- **Beweise:** `tests/test_attack.py` (Angriffsmatrix über 6 Methoden mit Köder-
+  dateien im, neben und über dem Speicher), `tests/test_hardening.py` +8;
+  veralteter Footer-Marker in `test_polish_161` nachgezogen (seit 1.79.7 rot).
 
 ## 1.79.8 — 2026-12-30 — Google Search & Web-Findability (Crawler-HTML, JSON-LD, Help-SEO, Sitemap)
 

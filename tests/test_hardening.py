@@ -487,3 +487,27 @@ def test_411_error_code_parity_between_store_and_contract():
     from throway import contract
     c411 = [e["code"] for e in contract.errors() if e["http"] == 411]
     assert c411 == [store._ERR_CODES[411]] == ["length_required"]
+
+
+@pytest.mark.parametrize("target", ["/", "//", "/?x=1", "/.", "/..", "/./", "/../"])
+def test_delete_without_id_never_wipes_storage_root(tmp_path, target):
+    """DELETE / hatte fid == "" -> rmtree(ROOT): der ganze Speicher war weg."""
+    s = Server(str(tmp_path))
+    try:
+        host = f"Host: localhost:{s.port}\r\nUser-Agent: curl/8.0\r\nConnection: close\r\n"
+        up = _raw_http(s.port, f"POST /?name=keep.txt HTTP/1.1\r\n{host}Content-Length: 4\r\n\r\nkeep".encode())
+        fid = json.loads(up.split(b"\r\n\r\n", 1)[1])["id"]
+        res = _raw_http(s.port, f"DELETE {target} HTTP/1.1\r\n{host}\r\n".encode())
+        assert b" 404 " in res.split(b"\r\n", 1)[0]
+        got = _raw_http(s.port, f"GET /{fid} HTTP/1.1\r\n{host}\r\n".encode())
+        assert got.split(b"\r\n", 1)[0].split()[1] == b"200" and got.endswith(b"keep")
+    finally:
+        s.stop()
+
+
+def test_admin_delete_rejects_root_ids(tmp_path):
+    from throway import moderation
+    (tmp_path / "keep").write_text("x")
+    for bad in ("", ".", "..", "../x", ".users-auth.json"):
+        assert moderation._apply_delete(str(tmp_path), "bundle", bad) is False
+    assert (tmp_path / "keep").exists()

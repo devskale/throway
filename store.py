@@ -22,7 +22,6 @@ import re
 import json
 import secrets
 import time
-import shutil
 import socket
 import ssl
 import sys
@@ -210,7 +209,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.79.8"
+VERSION = "1.79.9"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -335,6 +334,23 @@ def _idem_put(key, resp):
         _atomic_json(_idem_map_path(), m)
     except Exception:
         pass
+
+
+_INTERNAL_SUFFIXES = (".meta", ".history", ".thumb", ".thumbtmp")
+
+
+def _path_forbidden(raw_path):
+    """1.79.9: zentrale Pfad-Schranke vor JEDER Methode. True fuer Pfade, die
+    nie ein Objekt meinen: "."/".."-Segmente (auch kodiert), NUL, Backslash-
+    Traversal sowie Ids, die auf interne Dateien zeigen (.users-auth.json,
+    .idem.json, <id>.meta …). Vorher loeschte GET /.. den Ordner ueber ROOT."""
+    segs = [unquote(x) for x in raw_path.split("?", 1)[0].split("/")]
+    for seg in segs:
+        if "\0" in seg or any(p in (".", "..") for p in re.split(r"[/\\]", seg)):
+            return True
+    segs = [x for x in segs if x]
+    ids = segs[:2] if segs and segs[0] in (DIR_NS, pics.NS) else segs[:1]
+    return any(i.startswith(".") or i.endswith(_INTERNAL_SUFFIXES) for i in ids)
 
 
 def _id_path(fid):
@@ -530,7 +546,7 @@ _EDIT_FLAGS = {"ttl", "mode", "write", "token", "_"}   # 1.64.0: alles andere au
 
 def _remove_unit(path, is_dir):
     if is_dir:
-        shutil.rmtree(path, ignore_errors=True)
+        _storage.remove_tree(path, ROOT)
     else:
         _remove(path)
 
@@ -592,7 +608,7 @@ def sweep():
             if expires is None:
                 expires = os.path.getmtime(p) + TTL_HOURS * 3600
             if expires < now:
-                shutil.rmtree(p, ignore_errors=True)
+                _storage.remove_tree(p, ROOT)
 
 
 def _safe_name(name):
@@ -1580,6 +1596,16 @@ class Handler(BaseHTTPRequestHandler):
                 self._big_slot = False
                 media.release_big()
 
+    def parse_request(self):
+        """1.79.9: Pfad-Schranke fuer alle Methoden, vor jedem Routing."""
+        if not super().parse_request():
+            return False
+        if _path_forbidden(self.path):
+            self.close_connection = True      # Body bleibt ungelesen
+            self._err(404, "not found")
+            return False
+        return True
+
     def send_response(self, code, message=None):
         self._responded = True
         self._last_status = code
@@ -2508,7 +2534,7 @@ class Handler(BaseHTTPRequestHandler):
                 if expires is None:
                     expires = os.path.getmtime(dirpath) + TTL_HOURS * 3600
                 if expires < now:
-                    shutil.rmtree(dirpath, ignore_errors=True)
+                    _storage.remove_tree(dirpath, ROOT)
                     return self._gone("expired")
             is_dir = (m or {}).get("type") == "dir"
             # /<fid>/<file>
@@ -3379,6 +3405,8 @@ class Handler(BaseHTTPRequestHandler):
         if len(parts) == 3 and parts[1] == "comments" and parts[0] not in (DIR_NS, pics.NS):
             return comments.delete(self._kit(), parts[0], parts[2], scope="file", ttl_hours=TTL_HOURS)
         fid = parts[0]
+        if not fid:                 # DELETE / — kein Objekt genannt (1.79.9)
+            return self._err(404, "not found")
         fp = _id_path(fid)
         if os.path.isfile(fp):
             denied = retain.write_denied(self, self._meta_of(fid))
@@ -3392,7 +3420,7 @@ class Handler(BaseHTTPRequestHandler):
             denied = retain.write_denied(self, _bundle_meta(fp, fid))
             if denied:
                 return self._err(denied[0], denied[1]["error"])
-            shutil.rmtree(fp, ignore_errors=True)
+            _storage.remove_tree(fp, ROOT)
             self._send(200, "deleted\n")
         else:
             self._err(404, "not found")

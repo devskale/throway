@@ -29,10 +29,27 @@ via remove_gallery instead).
 """
 import json
 import os
+import shutil
 import tempfile
 import threading
 
 _LOCKS = {}
+
+NAMESPACES = ("d", "pics")
+
+
+def remove_tree(path, root):
+    """Einziger Weg, einen Objekt-Ordner zu loeschen (1.79.9). Loescht nur
+    ECHTE Kinder von root — nie root selbst, nie etwas darueber oder daneben,
+    nie einen Namespace-Container (d, pics). Vorfall 2026-12-30: eine leere
+    Id ergab path == root, und der ganze Speicher war weg."""
+    r, p = os.path.realpath(root), os.path.realpath(path)
+    rel = os.path.relpath(p, r)
+    if rel == os.curdir or rel.split(os.sep)[0] == os.pardir or rel in NAMESPACES:
+        print(f"[storage] rmtree verweigert: {path!r}", flush=True)
+        return False
+    shutil.rmtree(p, ignore_errors=True)
+    return True
 
 
 def lock_for(ns):

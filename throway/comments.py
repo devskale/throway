@@ -42,7 +42,6 @@ import json
 import os
 import re
 import secrets
-import shutil
 import threading
 import time
 
@@ -230,7 +229,7 @@ def _load(kit, key, scope="dir", ttl_hours=4):
                          f"— see {kit.public_base}/help/comments")
             return None
         if kit.meta_expired(m, now):
-            shutil.rmtree(_dirs._path(key), ignore_errors=True)
+            _storage.remove_tree(_dirs._path(key), kit.root)
             kit.gone("expired")
             return None
         return m, _dirs._meta_path(key), _dirs._path(key), False
@@ -256,7 +255,7 @@ def _load(kit, key, scope="dir", ttl_hours=4):
                 exp = 0
         if exp is not None and exp < now:
             if is_bundle:
-                shutil.rmtree(obj_path, ignore_errors=True)
+                _storage.remove_tree(obj_path, kit.root)
             else:
                 for fp in (obj_path, mp, obj_path + ".thumb", obj_path + ".history"):
                     try:

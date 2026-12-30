@@ -26,7 +26,6 @@ import hashlib
 import hmac
 import json
 import os
-import shutil
 import time
 from urllib.parse import parse_qs, quote, unquote, unquote_plus
 
@@ -367,6 +366,8 @@ def _apply_unlist(root, kind, obj_id):
 
 def _apply_delete(root, kind, obj_id):
     """Permanently delete any of the 4 object types from disk. Returns True if existed."""
+    if not obj_id or obj_id.startswith(".") or os.path.basename(obj_id) != obj_id:
+        return False    # zeigt auf Root, Interna oder aus dem Speicher heraus
     if kind == "file":
         p = os.path.join(root, obj_id)
         if not os.path.isfile(p):
@@ -384,7 +385,7 @@ def _apply_delete(root, kind, obj_id):
         if not os.path.isdir(p) or obj_id in (dirs.NS, pics.NS):
             return False
         with _storage.lock_for("files"):
-            shutil.rmtree(p, ignore_errors=True)
+            _storage.remove_tree(p, root)
         return True
 
     if kind == "dir":
