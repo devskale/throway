@@ -1,11 +1,20 @@
 # throway — Releases
 
-**Current version:** `1.86.0`
+**Current version:** `1.86.1`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.86.1 — 2026-12-30 — Lesen während des Schreibens
+
+- Wer eine Datei genau während eines Schreibvorgangs las, konnte sie leer oder
+  abgeschnitten bekommen. Dateien werden jetzt in einem Schritt ersetzt; Größe,
+  `ETag` und Inhalt einer Antwort stammen immer aus demselben Stand.
+- Der `ETag` nach PUT/PATCH und im Editor gehört immer zum eigenen Text. Vorher
+  konnte er von einem gleichzeitigen Schreiber stammen, und `If-Match` hätte
+  dessen Änderung durchgelassen.
 
 ## 1.86.0 — 2026-12-30 — Sicherheit: Login-Bremse, strenge CSP, nichts mehr vom CDN
 

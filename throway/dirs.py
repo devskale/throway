@@ -332,8 +332,7 @@ def _write_files(kit, key, dirpath, meta, files, create=False):
         if not safe:
             continue
         name = kit.dedupe_names([safe] + [x for x in existing if x != safe])[0]
-        with open(os.path.join(dirpath, name), "wb") as f:
-            f.write(d)
+        _storage.atomic_bytes(os.path.join(dirpath, name), d)
         files_map[name] = mimetypes.guess_type(name)[0] or c or "application/octet-stream"
         existing.add(name)
         written.append((name, len(d)))
@@ -613,7 +612,7 @@ def get(kit, key, parts, query):
                                back_url=base, raw_url=f"{base}/{quote(fname)}",
                                history_url=f"{base}/history",
                                protected=bool(m.get("write_token")) and not m.get("open"),
-                               etag=kit.etag_of(fpath), markdown=ctype == "text/markdown")
+                               etag=kit.etag_bytes(content), markdown=ctype == "text/markdown")
         if (guard.is_document_html(ctype) and not force_dl
                 and warnpage.gate(kit, "dir", key, m, fname)):
             return
@@ -1133,16 +1132,9 @@ def edit(kit, key, parts, append):
     if reason:
         return kit.err(403, f"{fname}: {reason}",
                        hint="sign in with a free account (/help/account) or upload as plain text")
+    _storage.atomic_bytes(fpath, _new)
     if mode == "prepend":
-        with open(fpath, "wb") as f:
-            f.write(_new)
         data = _new
-    elif mode == "append":
-        with open(fpath, "ab") as f:
-            f.write(data)
-    else:
-        with open(fpath, "wb") as f:
-            f.write(data)
     if not exists:
         m.setdefault("files", {})[fname] = ctype
     guard.mark_renderable(m, kit.is_authenticated())   # 1.71.0: write implies
@@ -1161,7 +1153,7 @@ def edit(kit, key, parts, append):
         entry["via"] = "put"
     _append_history(kit, key, entry)
     kit.evict_pool()
-    return response(kit, key, dirpath, m, etag=kit.etag_of(fpath),
+    return response(kit, key, dirpath, m, etag=kit.etag_bytes(_new),
                     status=200 if exists else 201,
                     location=f"{kit.public_base}/{NS}/{key}/{quote(fname)}" if not exists else None)
 

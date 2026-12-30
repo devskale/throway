@@ -96,33 +96,37 @@ _ERR_CODES = {400: "bad_request", 401: "write_denied", 403: "forbidden",
 _ETAG_CACHE = {}   # path -> (st_mtime_ns, st_size, etag)
 
 
-def _etag_of(fp):
-    """1.62.0: starker ETag (sha256 der Bytes, 20 hex) — If-Match auf
-    PUT/PATCH (412 statt stillem Ueberschreiben), If-None-Match -> 304.
-    1.75.0: cached by (mtime_ns, size). Ein 64-MB-Hoerbuch kostete auf
-    lubu 621 ms sha256 pro GET/HEAD/Range-Request — jedes Seeken einer;
-    Medien sind nach dem Upload unveraenderlich, jeder Rewrite (PUT,
-    PATCH) aendert mtime_ns. Stat VOR dem Lesen: aendert sich die Datei
-    waehrend des Hashens, passt der Cache-Eintrag beim naechsten Mal
-    nicht mehr und wird neu gerechnet."""
-    try:
-        st = os.stat(fp)
-    except OSError:
-        st = None
-    if st is not None:
-        hit = _ETAG_CACHE.get(fp)
-        if hit and hit[0] == st.st_mtime_ns and hit[1] == st.st_size:
-            return hit[2]
+def _etag_bytes(data):
+    """The strong ETag of content at hand (sha256, 20 hex)."""
+    return '"' + hashlib.sha256(data).hexdigest()[:20] + '"'
+
+
+def _etag_open(f, fp):
+    """ETag of an open file, i.e. of exactly the bytes this handle will
+    deliver. 1.62.0: If-Match on PUT/PATCH, If-None-Match -> 304. 1.75.0: cached
+    — a 64 MB audiobook cost 621 ms sha256 on lubu per request, and every seek
+    is one. Writes replace the file (1.86.1), so inode + mtime + size name a
+    version. Leaves the handle at position 0."""
+    st = os.fstat(f.fileno())
+    ver = (st.st_ino, st.st_mtime_ns, st.st_size)
+    hit = _ETAG_CACHE.get(fp)
+    if hit and hit[0] == ver:
+        return hit[1]
     h = hashlib.sha256()
-    with open(fp, "rb") as f:
-        while chunk := f.read(1 << 16):
-            h.update(chunk)
+    f.seek(0)
+    while chunk := f.read(1 << 16):
+        h.update(chunk)
+    f.seek(0)
     etag = '"' + h.hexdigest()[:20] + '"'
-    if st is not None:
-        if len(_ETAG_CACHE) > 1024:
-            _ETAG_CACHE.clear()
-        _ETAG_CACHE[fp] = (st.st_mtime_ns, st.st_size, etag)
+    if len(_ETAG_CACHE) > 1024:
+        _ETAG_CACHE.clear()
+    _ETAG_CACHE[fp] = (ver, etag)
     return etag
+
+
+def _etag_of(fp):
+    with open(fp, "rb") as f:
+        return _etag_open(f, fp)
 
 
 def _etag_match(client, etag):
@@ -209,7 +213,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.86.0"
+VERSION = "1.86.1"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -1483,8 +1487,8 @@ class _RequestKit:
     def container_if_match_ok(self):
         return self._h._container_if_match_ok()
 
-    def etag_of(self, fp):
-        return _etag_of(fp)
+    def etag_bytes(self, data):
+        return _etag_bytes(data)
 
     def gone(self, msg="expired"):
         return self._h._gone(msg)
@@ -2274,8 +2278,18 @@ class Handler(BaseHTTPRequestHandler):
     def _serve_file(self, fp, ctype, orig, force_dl, fid, cache=None, renderable=True,
                     meta=None, scope=None, key=None):
         """Serve a single stored file (inline or attachment). Agents also get
-        a Link hint pointing at the machine-readable contract."""
-        size = os.path.getsize(fp)
+        a Link hint pointing at the machine-readable contract. One handle for
+        size, ETag and body: a write in between cannot mix versions (1.86.1)."""
+        try:
+            f = open(fp, "rb")
+        except OSError:
+            return self._err(404, "not found")
+        with f:
+            return self._serve_open(f, fp, ctype, orig, force_dl, fid, cache, renderable,
+                                    meta, scope, key)
+
+    def _serve_open(self, f, fp, ctype, orig, force_dl, fid, cache, renderable, meta, scope, key):
+        size = os.fstat(f.fileno()).st_size
         is_inline = any(ctype.startswith(p) for p in INLINE_TYPES)
         # 1.71.0: HTML ohne Identitaet im Manifest ist ein Download, keine Seite
         if not renderable and guard.is_document_html(ctype):
@@ -2300,7 +2314,7 @@ class Handler(BaseHTTPRequestHandler):
             and meta is not None and comments.enabled_for(meta)
         )
         # 1.62.0: starker ETag + If-None-Match -> 304 (Bedingungale GETs)
-        raw_etag = _etag_of(fp)
+        raw_etag = _etag_open(f, fp)
         etag = f'"{raw_etag.strip(chr(34))}-cmt"' if _inject_cmt else raw_etag
         inm = (self.headers.get("If-None-Match") or "").strip()
         if inm and _etag_match(inm, etag):
@@ -2320,9 +2334,9 @@ class Handler(BaseHTTPRequestHandler):
         if (not force_dl and is_inline and ctype == "text/html"
                 and "raw=1" not in _q
                 and _is_crawler):
-            return self._serve_html_card(fp, orig, fid, meta=meta)
+            return self._serve_html_card(f.read(), orig, fid, meta=meta)
         if _inject_cmt:
-            return self._serve_html_comments(fp, etag, cache, key=key, meta=meta)
+            return self._serve_html_comments(f.read(), etag, cache, key=key, meta=meta)
         # 1.74.0: Range -> 206. Ein Video im Browser seekt (und Safari
         # spielt ueberhaupt) nur mit Byte-Ranges. Gilt fuer jeden File-Serve
         # (Single, Bundle-Datei, Dir-Datei — ein Pfad). If-Range mit
@@ -2368,20 +2382,16 @@ class Handler(BaseHTTPRequestHandler):
         if rng:
             self.send_header("Content-Range", f"bytes {rng[0]}-{rng[1]}/{size}")
         self.end_headers()
-        with open(fp, "rb") as f:
-            if self.command != "HEAD":
-                if rng:
-                    f.seek(rng[0])
-                remaining = length
-                while remaining > 0 and (c := f.read(min(65536, remaining))):
-                    self.wfile.write(c)
-                    remaining -= len(c)
+        if self.command != "HEAD":
+            f.seek(rng[0] if rng else 0)
+            remaining = length
+            while remaining > 0 and (c := f.read(min(65536, remaining))):
+                self.wfile.write(c)
+                remaining -= len(c)
 
-    def _serve_html_comments(self, fp, etag, cache, key=None, meta=None):
+    def _serve_html_comments(self, html, etag, cache, key=None, meta=None):
         """Browser variant of an inline dir text/html serve (1.79.0): appends
         comments.js before </body> when comments are enabled on the dir."""
-        with open(fp, "rb") as f:
-            html = f.read()
         api_path = f"{PREFIX}/{DIR_NS}/{key}/comments" if key else None
         html = comments.inject_client(html, PREFIX, api_path=api_path)
         self.send_response(200)
@@ -2398,14 +2408,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(html)
 
-    def _serve_html_card(self, fp, orig, fid, meta=None):
+    def _serve_html_card(self, html, orig, fid, meta=None):
         """Crawler variant of an inline text/html serve (1.54.0): the file's
         own bytes with og:/twitter: meta injected into <head> — unless the
         page carries its own card tags (the uploader's og: wins). Title and
         description come from the page's own <title>/<meta description>
         when present. Browsers and agents never take this path."""
-        with open(fp, "rb") as f:
-            html = f.read()
         if not og.has_card(html):
             fname = _safe_name(orig) or fid
             title = og.page_title(html, fallback=fname)
@@ -2800,7 +2808,7 @@ class Handler(BaseHTTPRequestHandler):
                 return dirs.editor_page(self._kit(), title=orig or fid, content=content,
                                         put_url=url, patch_url=url,
                                         back_url=url if is_md else url + "?download=1",
-                                        raw_url=url, etag=_etag_of(fp),
+                                        raw_url=url, etag=_etag_bytes(content),
                                         history_url=f"{PREFIX}/{fid}/history",
                                         markdown=is_md)
             return self._not_text_page(orig or fid, f"{PREFIX}/")
@@ -3420,8 +3428,7 @@ class Handler(BaseHTTPRequestHandler):
                                  hint="sign in with a free account (/help/account) or upload as plain text")
         fid = slugid.new_id(exists=lambda k: os.path.exists(_id_path(k)), slug=slug)
         fp = _id_path(fid)
-        with open(fp, "wb") as f:
-            f.write(data)
+        _storage.atomic_bytes(fp, data)
         lifetime = ttl_seconds or TTL_HOURS * 3600  # default 4h; ttl= override (clamped 4h..14d)
         meta = {
             "ctype": ctype or "application/octet-stream",
@@ -3504,8 +3511,7 @@ class Handler(BaseHTTPRequestHandler):
         os.makedirs(dirpath, exist_ok=True)
         files_map = {}
         for (_, d, c), name in zip(clean, names):
-            with open(os.path.join(dirpath, name), "wb") as f:
-                f.write(d)
+            _storage.atomic_bytes(os.path.join(dirpath, name), d)
             # sniff from extension first (like the single-file path), then
             # fall back to the multipart-provided type, then octet-stream
             files_map[name] = mimetypes.guess_type(name)[0] or c or "application/octet-stream"
@@ -3732,8 +3738,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if not self._is_authenticated():
                 self._drop_generated(fid)
-            with open(fp, "wb") as f:
-                f.write(data)
+            _storage.atomic_bytes(fp, data)
             if retain.valid(retain.token_from(self)):
                 self._retain_meta(fid)     # token write implies retention
             if self._is_authenticated():
@@ -3741,7 +3746,7 @@ class Handler(BaseHTTPRequestHandler):
             _append_fid_history(fid, {"ts": time.time(), "action": "put", "old_bytes": _old, "new_bytes": len(data)})
         evict(THROW_POOL_SIZE)
         self._send(200, self._text_result(fid), "application/json",
-                   {"ETag": _etag_of(fp), "Link": f'<{PUBLIC_BASE}/help/edit>; rel="help"'})
+                   {"ETag": _etag_bytes(data), "Link": f'<{PUBLIC_BASE}/help/edit>; rel="help"'})
 
     def do_PATCH(self):
         """Append text to existing content."""
@@ -3814,12 +3819,7 @@ class Handler(BaseHTTPRequestHandler):
                                  hint="sign in with a free account (/help/account) or upload as plain text")
             if not self._is_authenticated():
                 self._drop_generated(fid)
-            if _mode == "prepend":
-                with open(fp, "wb") as f:
-                    f.write(_combined)
-            else:
-                with open(fp, "ab") as f:
-                    f.write(data)
+            _storage.atomic_bytes(fp, _combined)
             if retain.valid(retain.token_from(self)):
                 self._retain_meta(fid)     # token write implies retention
             if self._is_authenticated():
@@ -3827,7 +3827,7 @@ class Handler(BaseHTTPRequestHandler):
             _append_fid_history(fid, {"ts": time.time(), "action": _mode, "added_bytes": _added})
         evict(THROW_POOL_SIZE)
         self._send(200, self._text_result(fid), "application/json",
-                   {"ETag": _etag_of(fp), "Link": f'<{PUBLIC_BASE}/help/edit>; rel="help"'})
+                   {"ETag": _etag_bytes(_combined), "Link": f'<{PUBLIC_BASE}/help/edit>; rel="help"'})
 
     def _home_help(self):
         """GET / (agent curl). A structured --help style summary: a compact

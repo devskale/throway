@@ -9,6 +9,7 @@ atomar schreiben, read-modify-write serialisieren.
 Interface (klein & tief, Q1a):
     atomic_json(path, obj)   write JSON via tmp + os.replace — concurrent
                              readers never see a partial file (1.45.2 retro)
+    atomic_bytes(path, data) the same for file content (1.86.1)
     locked(ns)               decorator serializing a namespace's mutations:
                              load -> mutate -> save holds the namespace lock
                              for the whole body, so parallel requests can't
@@ -100,6 +101,26 @@ def locked(ns):
                 return fn(*a, **kw)
         return wrapper
     return deco
+
+
+def atomic_bytes(path, data):
+    """Replace a stored file in one step (1.86.1). Readers hold no lock: with
+    open(path, "wb") a GET between truncate and write saw an empty file. Now it
+    sees the old bytes or the new ones. An open handle keeps its version."""
+    d = os.path.dirname(os.path.abspath(path))
+    # names may be 255 bytes long — the temp name must stay below that
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=f".{os.path.basename(path)[:40]}.", suffix=".part")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            os.fchmod(f.fileno(), 0o644)
+            f.write(data)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def atomic_json(path, obj):
