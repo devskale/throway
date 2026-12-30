@@ -1,11 +1,43 @@
 # throway — Releases
 
-**Current version:** `1.79.7`
+**Current version:** `1.79.8`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.79.8 — 2026-12-30 — Google Search & Web-Findability (Crawler-HTML, JSON-LD, Help-SEO, Sitemap)
+
+- **Bugfix: Search-Crawler bekamen `text/plain` statt HTML (`store.py:_is_agent`):**
+  - `Googlebot/2.1`, `Bingbot`, `DuckDuckBot`, `Applebot`, `OAI-SearchBot`,
+    `PerplexityBot`, `ClaudeBot` u. a. enthalten kein `"mozilla"` und erhielten
+    auf `/`, `/help` und `/help/<topic>` bisher reinen Klartext ohne `<title>`,
+    `<meta description>`, Canonical, OG, JSON-LD oder interne Links.
+  - Web-, Search- & Social-Crawler erhalten jetzt die vollständige HTML-Seite;
+    alle UA-gesplitteten Routen (`/`, `/help`, `/help/<topic>`, `/releases`)
+    senden `Vary: User-Agent`. `curl`/Skripte bleiben unverändert Klartext/JSON.
+- **Homepage-SEO & Strukturierte Daten (`throway/index.py`, `store.py`):**
+  - Dynamisches `<link rel=canonical>` / `og:url` aus `PUBLIC_BASE`,
+    geschärftes `<title>` & `<meta name=description>`, `twitter:*` &
+    `og:image:alt`, `<link rel=sitemap>` und `<link rel=alternate>` (`/api`,
+    `/write_for_agents`).
+  - `schema.org` JSON-LD (`WebApplication` + `FAQPage`) für Google Rich
+    Results & AI-Overviews.
+- **Dokumentations-SEO (`/help` & alle `/help/<topic>`-Seiten, `store.py`):**
+  - Jede Topic-Seite trägt jetzt `<h1>`, Summary-Lead, `<meta name=description>`,
+    `<link rel=canonical>`, Open Graph / Twitter Cards, Breadcrumb-Navigation,
+    interne Querverlinkung zu allen Schwester-Topics sowie `TechArticle` +
+    `BreadcrumbList` JSON-LD.
+- **Sitemap & Robots (`GET /sitemap.xml`, `GET /robots.txt`, `store.py`):**
+  - Dynamische XML-Sitemap listet **ausschließlich** die statischen,
+    allowlisteten Produkt- und Doku-Seiten (`/`, `/help`, alle `/help/<topic>`,
+    `/write_for_agents`) — **niemals** User-Uploads, Dirs, Bundles oder Pics.
+  - `X-Robots-Tag: noindex, nofollow` für alle User-Inhalte bleibt strikt
+    erhalten (`tests/test_noindex.py` + `tests/test_seo.py`).
+- **Beweise:** `tests/test_seo.py` (+10 Tests), `test_noindex.py`,
+  `test_index.py`, `test_og.py`, `test_render_gate.py`, `ruff` 0,
+  `release-check.sh` grün; live `Googlebot/2.1`-Check bestätigt.
 
 ## 1.79.7 — 2026-12-30 — Homepage-Feinschliff: `.gsearch` & `nav.links`
 

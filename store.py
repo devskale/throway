@@ -210,7 +210,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.79.7"
+VERSION = "1.79.8"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -1561,10 +1561,10 @@ class Handler(BaseHTTPRequestHandler):
     timeout = SOCKET_TIMEOUT
     def log_message(self, *a): pass
 
-    # 1.69.2: Allowlist der indexierbaren Hauptseiten — alles andere (Uploads,
-    # Bundles, Dirs, Pics-Galerien, 404, Query-Varianten) bekommt zentral
-    # X-Robots-Tag: noindex, nofollow.
-    _INDEXABLE_EXACT = frozenset(("/", "/help", "/api", "/write_for_agents"))
+    # 1.69.2 / 1.79.8: Allowlist der indexierbaren Hauptseiten — alles andere
+    # (Uploads, Bundles, Dirs, Pics-Galerien, 404, Query-Varianten) bekommt
+    # zentral X-Robots-Tag: noindex, nofollow.
+    _INDEXABLE_EXACT = frozenset(("/", "/help", "/api", "/write_for_agents", "/sitemap.xml", "/robots.txt"))
     _INDEXABLE_PREFIXES = ("/help/", "/assets/")
 
     def handle_one_request(self):
@@ -1998,14 +1998,25 @@ class Handler(BaseHTTPRequestHandler):
                 return ips[-1]
         return peer
 
+    _WEB_CRAWLERS = (
+        "googlebot", "bingbot", "duckduckbot", "applebot", "yandex",
+        "baiduspider", "slurp", "oai-searchbot", "perplexitybot",
+        "claudebot", "gptbot", "chatgpt-user", "ahrefsbot", "semrushbot",
+    ) + og.CRAWLER_UAS
+
     def _is_agent(self):
-        """True if the requester looks like a non-browser client (curl/wget/python/agent)."""
+        """True if the requester looks like a non-browser CLI/script client
+        (curl/wget/python/agent). Browsers AND web/search/social crawlers
+        receive HTML (with canonical, meta description, OG, JSON-LD)."""
         ua = self.headers.get("User-Agent", "").lower()
         if not ua:
             return True
-        # browsers -> False (show HTML); everything else -> True (show agent info)
         browsers = ("mozilla", "chrome", "safari", "firefox", "edge", "opera")
-        return not any(b in ua for b in browsers)
+        if any(b in ua for b in browsers):
+            return False
+        if any(c in ua for c in self._WEB_CRAWLERS):
+            return False
+        return True
 
 
     def _want_slug(self, qp):
@@ -2439,6 +2450,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._index()
         if path == "/api":
             return self._api()
+        if path == "/sitemap.xml":
+            return self._sitemap()
+        if path == "/robots.txt":
+            return self._robots()
         if path == "/write_for_agents":
             return self._write_for_agents()
         if path == "/copy_for_agents":
@@ -3644,7 +3659,44 @@ WHERE TO GET MORE
   Topics available : {topics}
   Release notes    : GET {PUBLIC_BASE}/releases
 """
-        self._send(200, body, "text/plain; charset=utf-8")
+        self._send(200, body, "text/plain; charset=utf-8", {"Vary": "User-Agent"})
+
+    def _sitemap(self):
+        """GET /sitemap.xml — XML sitemap of ONLY the static, allowlisted
+        documentation & product pages (never user uploads, dirs, or pics)."""
+        base = PUBLIC_BASE.rstrip("/")
+        entries = [(base + "/", "1.0", "weekly"), (base + "/help", "0.8", "weekly")]
+        for k in HELP_ORDER:
+            entries.append((f"{base}/help/{quote(k)}", "0.7", "monthly"))
+        entries.append((base + "/write_for_agents", "0.6", "monthly"))
+        items = "".join(
+            f"  <url><loc>{_html_escape(loc)}</loc><changefreq>{cf}</changefreq><priority>{pr}</priority></url>\n"
+            for loc, pr, cf in entries
+        )
+        xml = ('<?xml version="1.0" encoding="UTF-8"?>\n'
+               '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+               f"{items}</urlset>\n")
+        self._send(200, xml, "application/xml; charset=utf-8",
+                   {"Cache-Control": "public, max-age=3600"})
+
+    def _robots(self):
+        """GET /robots.txt — standalone/self-hosted crawler policy mirroring
+        the indexable allowlist (main pages indexable, user content disallowed)."""
+        pfx = PREFIX
+        base = PUBLIC_BASE.rstrip("/")
+        body = (
+            "User-agent: *\n"
+            f"Allow: {pfx}/$\n"
+            f"Allow: {pfx}/help\n"
+            f"Allow: {pfx}/api$\n"
+            f"Allow: {pfx}/write_for_agents$\n"
+            f"Allow: {pfx}/sitemap.xml$\n"
+            f"Allow: {pfx}/assets/\n"
+            f"Disallow: {pfx}/\n\n"
+            f"Sitemap: {base}/sitemap.xml\n"
+        )
+        self._send(200, body, "text/plain; charset=utf-8",
+                   {"Cache-Control": "public, max-age=3600"})
 
     def _agent_description(self):
         """Full plain-text description, assembled from the same topics served
@@ -3673,7 +3725,21 @@ WHERE TO GET MORE
                 "version": VERSION,
                 "help": topics,
                 "fetch": PUBLIC_BASE + "/help/<topic>",
-            }, indent=2), "application/json")
+            }, indent=2), "application/json", {"Vary": "User-Agent"})
+        base = PUBLIC_BASE.rstrip("/")
+        canon = f"{base}/help"
+        desc = ("Complete documentation for throway: disposable file uploads, bundles, "
+                "workspace dirs, Markdown rendering, pinned comments, media rings, "
+                "event photo galleries, and the agent API.")
+        card = og.meta(title="throway Help & Documentation", description=desc, url=canon)
+        ld = json.dumps({
+            "@context": "https://schema.org",
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+                {"@type": "ListItem", "position": 1, "name": "throway", "item": base + "/"},
+                {"@type": "ListItem", "position": 2, "name": "Help", "item": canon},
+            ],
+        }).replace("<", "\\u003c")
         rows = "".join(
             f'<li><a href="{PREFIX}/help/{_html_escape(k)}">{_html_escape(HELP[k]["title"])}</a>'
             f'<span class=m>{_html_escape(HELP[k]["summary"])}</span></li>'
@@ -3684,45 +3750,96 @@ WHERE TO GET MORE
         )
         h = ("<!doctype html><html lang=en><head><meta charset=utf-8>"
              f"{_META_MOBILE}"
-             f"<title>throway — help</title>"
+             "<title>throway Documentation &amp; Help — Disposable File Store &amp; API</title>"
+             f"<meta name=description content='{_html_escape(desc)}'>"
+             f"<link rel=canonical href='{_html_escape(canon)}'>"
+             f"{card}"
+             f"<script type='application/ld+json'>{ld}</script>"
              f"<style>{_BASE_CSS}"
              "li{flex-wrap:wrap}"
              "li .m{color:var(--muted);font-size:.8rem;width:100%}"
+             "p.lead{color:var(--muted);margin:.25rem 0 1.2rem}"
              "</style></head><body><main>"
-             f"<h1>throway help</h1><ul>{rows}</ul>"
+             f"<h1>throway Documentation &amp; Help</h1>"
+             f"<p class=lead>{_html_escape(desc)}</p>"
+             f"<ul>{rows}</ul>"
              f"{ahint}"
              f"<a class=back href='{PREFIX}/'>← throway</a>"
              "</main></body></html>")
-        self._send(200, h, "text/html")
+        self._send(200, h, "text/html; charset=utf-8", {"Vary": "User-Agent"})
 
     def _help_topic(self, key):
         """GET /help/<topic> — one help topic. Agents get plain text; browsers
-        get a simple HTML page. 404 for unknown topics."""
+        and search crawlers get a semantic HTML page with canonical, OG & JSON-LD."""
         t = HELP.get(key)
         if not t:
             return self._err(404, "unknown help topic")
         body = _render_help_body(key)
         if self._is_agent():
-            return self._send(200, body, "text/plain; charset=utf-8")
+            return self._send(200, body, "text/plain; charset=utf-8", {"Vary": "User-Agent"})
+        base = PUBLIC_BASE.rstrip("/")
+        canon = f"{base}/help/{quote(key)}"
+        title = t["title"]
+        summary = t["summary"]
+        desc = f"{summary} — throway disposable file store documentation."
+        card = og.meta(title=f"{title} — throway Docs", description=desc, url=canon)
+        ld = json.dumps({
+            "@context": "https://schema.org",
+            "@graph": [
+                {
+                    "@type": "TechArticle",
+                    "headline": f"{title} — throway",
+                    "description": summary,
+                    "url": canon,
+                    "inLanguage": "en",
+                    "publisher": {"@type": "Organization", "name": "skale.dev", "url": "https://skale.dev/"},
+                },
+                {
+                    "@type": "BreadcrumbList",
+                    "itemListElement": [
+                        {"@type": "ListItem", "position": 1, "name": "throway", "item": base + "/"},
+                        {"@type": "ListItem", "position": 2, "name": "Help", "item": base + "/help"},
+                        {"@type": "ListItem", "position": 3, "name": title, "item": canon},
+                    ],
+                },
+            ],
+        }).replace("<", "\\u003c")
         esc = _html_escape(body)
+        siblings = "".join(
+            f'<a class="chip{" cur" if k == key else ""}" href="{PREFIX}/help/{_html_escape(k)}">{_html_escape(k)}</a>'
+            for k in HELP_ORDER
+        )
         ahint = _agent_hint(
             f"curl -A curl {PUBLIC_BASE}/help/{key}             # this topic as plain text",
         )
         h = ("<!doctype html><html lang=en><head><meta charset=utf-8>"
              f"{_META_MOBILE}"
-             f"<title>throway help — {_html_escape(t['title'])}</title>"
+             f"<title>{_html_escape(title)} — throway Help &amp; Docs</title>"
+             f"<meta name=description content='{_html_escape(desc)}'>"
+             f"<link rel=canonical href='{_html_escape(canon)}'>"
+             f"{card}"
+             f"<script type='application/ld+json'>{ld}</script>"
              f"<style>{_BASE_CSS}"
-             "body{font-family:ui-monospace,monospace;line-height:1.6}"
              "main{max-width:820px}"
-             "pre{white-space:pre-wrap;overflow-x:auto;font-family:ui-monospace,monospace;font-size:13px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:1rem}"
-             "a.back{margin-top:0;margin-bottom:1rem}"
+             ".crumb{font-size:.85rem;color:var(--muted);margin-bottom:.8rem;display:flex;gap:.4rem;align-items:center;flex-wrap:wrap}"
+             ".crumb a{color:var(--muted);text-decoration:none}.crumb a:hover{color:var(--accent)}"
+             "h1{margin:.2rem 0 .35rem}"
+             "p.lead{color:var(--muted);margin:0 0 1.1rem;font-size:.95rem}"
+             "pre{white-space:pre-wrap;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;line-height:1.6;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:1rem}"
+             "nav.topics{display:flex;flex-wrap:wrap;gap:.35rem;margin-top:1.4rem;padding-top:1rem;border-top:1px solid var(--line)}"
+             "nav.topics .chip{font-size:.78rem;padding:.22rem .58rem;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--muted);text-decoration:none}"
+             "nav.topics .chip:hover,nav.topics .chip.cur{border-color:var(--accent);color:var(--accent)}"
              ".agenthint{margin-top:.8rem}"
              "</style></head><body><main>"
-             f"<a class=back href='{PREFIX}/help'>← all help</a>"
+             f"<nav class=crumb aria-label='Breadcrumb'><a href='{PREFIX}/'>throway</a><span>/</span>"
+             f"<a href='{PREFIX}/help'>help</a><span>/</span><span>{_html_escape(key)}</span></nav>"
+             f"<h1>{_html_escape(title)}</h1>"
+             f"<p class=lead>{_html_escape(summary)}</p>"
              f"<pre>{esc}</pre>"
              f"{ahint}"
+             f"<nav class=topics aria-label='All help topics'>{siblings}</nav>"
              "</main></body></html>")
-        self._send(200, h, "text/html; charset=utf-8")
+        self._send(200, h, "text/html; charset=utf-8", {"Vary": "User-Agent"})
 
     def _write_for_agents(self):
         """A description of this service written for agents."""
@@ -3741,7 +3858,7 @@ WHERE TO GET MORE
         # "Current version" line in RELEASES.md so it can never drift.
         md = re.sub(r'(?m)^\*\*Current version:\*\*.*$', f'**Current version:** `{VERSION}`', md, count=1)
         if self._is_agent():
-            return self._send(200, md, "text/markdown; charset=utf-8")
+            return self._send(200, md, "text/markdown; charset=utf-8", {"Vary": "User-Agent"})
         # browsers: render as an HTML page (escape + minimal md-ish styling)
         esc = _html_escape(md)
         h = f"""<!doctype html><html lang=en><head><meta charset=utf-8>
@@ -3766,7 +3883,7 @@ WHERE TO GET MORE
 <pre>{esc}</pre>
 <p class=raw>raw: <a href="{PREFIX}/releases?raw=1">markdown</a></p>
 </main></body></html>"""
-        self._send(200, h, "text/html; charset=utf-8")
+        self._send(200, h, "text/html; charset=utf-8", {"Vary": "User-Agent"})
 
     def _copy_for_agents(self):
         """HTML page with a copy-pasteable agent description."""
@@ -3950,6 +4067,7 @@ function copyDesc() {{
             "version": VERSION,
             "ttl_hours": TTL_HOURS,
             "prefix": PREFIX,
+            "public_base": PUBLIC_BASE,
             "max_mb": MAX_FILE // (1024 * 1024),
             "agent_description": self._agent_description(),
         }
@@ -3957,7 +4075,7 @@ function copyDesc() {{
         stats["latest_public"] = _pub["latest"]
         stats["popular_public"] = _pub["popular"]
         stats["public_total"] = _pub["total"]
-        self._send(200, index.page(stats), "text/html")
+        self._send(200, index.page(stats), "text/html; charset=utf-8", {"Vary": "User-Agent"})
 
 def _fmt_size(n):
     """Format bytes with a sensible unit: B, kB, MB, GB."""

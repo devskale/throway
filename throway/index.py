@@ -26,6 +26,9 @@ Everything below the interface is implementation; unit tests drive
 page() directly (tests/test_index.py), behavior tests stay on HTTP.
 """
 import html as _html
+import json as _json
+
+from throway import og as _og
 
 DROPZONE_VERSION = "5.9.3"
 DROPZONE_CSS = f"https://cdn.jsdelivr.net/npm/dropzone@{DROPZONE_VERSION}/dist/min/dropzone.min.css"
@@ -139,23 +142,92 @@ def page(stats):
     version = stats["version"]
     ttl_hours = stats["ttl_hours"]
     prefix = stats["prefix"]
+    public_base = (stats.get("public_base") or "https://skale.dev/throway").rstrip("/")
+    canonical = public_base + "/"
+    og_image = _og.OG_IMAGE
+    seo_title = "throway — Disposable File Sharing, Temp URLs & Agent API"
+    seo_desc = (
+        f"Free disposable file sharing without signup. Upload files, folders, Markdown docs, "
+        f"or event photo galleries for a {ttl_hours}h temp URL — with a plain curl & AI agent API."
+    )
+    ld_json = _json.dumps({
+        "@context": "https://schema.org",
+        "@graph": [
+            {
+                "@type": "WebApplication",
+                "name": "throway",
+                "url": canonical,
+                "description": seo_desc,
+                "applicationCategory": "UtilitiesApplication",
+                "operatingSystem": "Any",
+                "softwareVersion": version,
+                "isAccessibleForFree": True,
+                "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+                "featureList": [
+                    f"Disposable file uploads ({ttl_hours}h default, up to 14d with free account)",
+                    "Multi-file static web bundles under one URL",
+                    "Collaborative workspace dirs with 7-day sliding lifetime and edit history",
+                    "Markdown rendering, split editor, and element-bound review comments",
+                    "Inline video and 64 MB audiobook playback with HTTP Range/206 seeking",
+                    "Event photo galleries with lossless EXIF stripping, likes, and stars",
+                    "Self-describing JSON API and plain-text curl guide for AI agents",
+                ],
+                "sameAs": ["https://github.com/devskale/throway"],
+                "publisher": {"@type": "Organization", "name": "skale.dev", "url": "https://skale.dev/"},
+            },
+            {
+                "@type": "FAQPage",
+                "mainEntity": [
+                    {
+                        "@type": "Question",
+                        "name": "Do I need an account to upload files to throway?",
+                        "acceptedAnswer": {
+                            "@type": "Answer",
+                            "text": f"No. Anyone can upload files, bundles, folders, or photo galleries without signup. Files expire after {ttl_hours} hours and folders after 7 days; a free email account unlocks lifetimes up to 14 days.",
+                        },
+                    },
+                    {
+                        "@type": "Question",
+                        "name": "Are uploaded files public or indexed by search engines?",
+                        "acceptedAnswer": {
+                            "@type": "Answer",
+                            "text": "Uploads are unlisted by default and excluded from search engines so user files are never crawled or indexed. Only items explicitly marked public appear in the internal /browse search.",
+                        },
+                    },
+                    {
+                        "@type": "Question",
+                        "name": "Can curl scripts and AI agents use throway?",
+                        "acceptedAnswer": {
+                            "@type": "Answer",
+                            "text": "Yes. Non-browser clients receive a plain-text guide at /, a live machine-readable contract at /api, modular /help/<topic> docs, ETag/If-Match optimistic concurrency, and stable error codes.",
+                        },
+                    },
+                ],
+            },
+        ],
+    }).replace("<", "\\u003c")
     pct = 100.0 * bytes_now / pool_size
     audio_note = f" &#183; audio up to {stats['max_audio_mb']} MB" if stats.get("max_audio_mb") else ""
     h = ("<!doctype html><html lang=en><head><meta charset=utf-8>"
          f"{_META_MOBILE}"
-         "<title>throway — share files, gone in 4 hours | skale.dev</title>"
-         "<meta name=description content='Disposable file sharing: upload a file or bundle, "
-         "get a short URL, everything auto-expires after 4 hours. No signup, no tracking. "
-         "With a plain API for agents.'>"
-         "<link rel=canonical href='https://skale.dev/throway/'>"
+         f"<title>{_html.escape(seo_title)}</title>"
+         f"<meta name=description content='{_html.escape(seo_desc, quote=True)}'>"
+         f"<link rel=canonical href='{_html.escape(canonical, quote=True)}'>"
+         f"<link rel=sitemap type='application/xml' href='{prefix}/sitemap.xml'>"
+         f"<link rel=alternate type='application/json' title='Machine-readable API contract' href='{_html.escape(public_base + '/api', quote=True)}'>"
+         f"<link rel=alternate type='text/plain' title='Agent usage guide' href='{_html.escape(public_base + '/write_for_agents', quote=True)}'>"
          "<meta property=og:type content=website>"
          "<meta property=og:site_name content='skale.dev Apps'>"
-         "<meta property=og:title content='throway — share files, gone in 4 hours'>"
-         "<meta property=og:description content='No signup, no tracking — files and bundles "
-         "auto-expire after 4 hours. Plain API for agents.'>"
-         "<meta property=og:url content='https://skale.dev/throway/'>"
-         "<meta property=og:image content='https://skale.dev/og-throway.png'>"
+         f"<meta property=og:title content='{_html.escape(seo_title, quote=True)}'>"
+         f"<meta property=og:description content='{_html.escape(seo_desc, quote=True)}'>"
+         f"<meta property=og:url content='{_html.escape(canonical, quote=True)}'>"
+         f"<meta property=og:image content='{_html.escape(og_image, quote=True)}'>"
+         "<meta property=og:image:alt content='throway disposable file sharing and agent workspace'>"
          "<meta name=twitter:card content=summary_large_image>"
+         f"<meta name=twitter:title content='{_html.escape(seo_title, quote=True)}'>"
+         f"<meta name=twitter:description content='{_html.escape(seo_desc, quote=True)}'>"
+         f"<meta name=twitter:image content='{_html.escape(og_image, quote=True)}'>"
+         f"<script type='application/ld+json'>{ld_json}</script>"
          f"<link rel=stylesheet href='{DROPZONE_CSS}'>"
          f"<link rel=stylesheet href='{prefix}/assets/{_INDEX_CSS_URL}?v={version}'>"
          f"</head><body><main data-max-mb={stats['max_mb']} data-max-audio-mb={stats.get('max_audio_mb') or 0}>"
