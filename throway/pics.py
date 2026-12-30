@@ -2606,6 +2606,11 @@ def api_endpoints(store_base):
                     "cdel (delete a comment). Wrong "
                     "secret -> 404.",
         },
+        "pics_admin_json": {
+            "method": "GET",
+            "url": store_base + "/pics/g/<gid>/<secret>/json",
+            "note": "the admin listing as JSON, incl. hidden images",
+        },
     }
 
 

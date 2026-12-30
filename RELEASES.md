@@ -1,11 +1,27 @@
 # throway — Releases
 
-**Current version:** `1.79.10`
+**Current version:** `1.80.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.80.0 — 2026-12-30 — Code = Doku: API-Beschreibung kommt aus dem Code
+
+- **Eine Quelle:** `Handler.api_spec()` speist `GET /api` und die Tabellen in
+  `API.md`. `scripts/gen-api-md.py` erzeugt jetzt Limits, Endpunkt-Tabelle
+  (Methode, Pfad, Help-Topic) und Topic-Liste; vorher war nur die Limit-Tabelle
+  generiert.
+- **Automatisch:** `scripts/hooks/pre-commit` aktualisiert `API.md` bei jedem
+  Commit; CI schlägt fehl, wenn sie trotzdem veraltet ist.
+- **Beispiele geprüft:** `tests/test_docs.py` gleicht jeden `curl`-Aufruf in
+  `API.md`, `README.md`, `AGENTS.md` und den HELP-Topics mit der Spec ab
+  (Methode, Pfad, Flags) und findet tote interne Links.
+- **Dabei gefundene Lücken geschlossen:** `/api` kennt jetzt alle Konto-Routen
+  (`auth_verify`, `auth_resend`, `auth_reset_request`, `auth_reset`,
+  `auth_logout`, `auth_config`), `pics_admin_json` und `?ns=`;
+  `ttl_max_registered` steht in `whoami`, nicht in `config`.
 
 ## 1.79.10 — 2026-12-30 — Bugfix: Upload-Beispiele mit `curl -T` scheiterten
 

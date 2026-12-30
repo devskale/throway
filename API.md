@@ -22,7 +22,7 @@ are deleted. No auth required.
 | Video pool | 2 GB ring buffer for `video/*` single files — round robin: the oldest upload is evicted first when full, retained videos never; bundle parts and dir files stay in the throwaway pool; links play inline in the browser (Range/206, since 1.74.0) (see [Videos](#videos--ring-buffer-since-1730)) |
 | Audio pool | own 2 GB ring buffer for `audio/*` single files (mp3, m4a/m4b, ogg, flac, wav …) — 64 MB per file, same round robin; links play inline in the native audio player (since 1.75.0; see [Audio](#audio--audiobooks-since-1750)) |
 | Rate limit | 100 req/min per IP |
-| Retention | token-gated (server-side `THROWAWAY_RETAIN_TOKEN`): token uploads **never expire**, exempt from pool eviction; public read, token-gated write (see [Retention](#retention-indefinite-objects-token-gated-since-1440)) |
+| Retention | token-gated (server-side `THROWAWAY_RETAIN_TOKEN`): token uploads **never expire**, exempt from pool eviction; public read, token-gated write (see [Retention](#retention--indefinite-objects-token-gated-since-1440)) |
 | pics gallery | own 20 GB pool (full → 507 reject, never evicts), fixed 90-day lifetime, 30 MB max/image; ≤ 2048 px stored byte-identical (JPEG metadata stripped losslessly), larger downscaled to 2048 px WebP q90 (≤ 1 MB) |
 <!-- /gen:limits -->
 
@@ -691,7 +691,7 @@ clamp. **Scripts (since 1.62.0):** the `login`/`verify`/`reset` JSON includes
 a retain token). Also: `POST /api/auth/verify` `{token}`, `/api/auth/resend`
 `{email}`, `/api/auth/reset-request` `{email}`, `/api/auth/reset`
 `{token, passphrase}`, `POST /api/auth/logout`, `GET /api/auth/config`
-(registration mode, `ttl_max_registered`). Details: `GET /help/account`.
+(registration mode, `mail_configured`). Details: `GET /help/account`.
 
 ## Error hints (since 1.57.0 / 1.59.0)
 
@@ -702,69 +702,77 @@ file inside, `412` If-Match conflict → re-read and merge, `current_etag`
 in the body). JSON responses carry `Link: <…/help/<topic>>; rel="help"`
 pointing at their own topic (`files`, `bundles`, `dirs`, `errors`).
 
-## Endpoint-Index (Namen aus `/api`)
+## Endpoint index
 
-Agenten können `/api` nach diesen Schlüsseln fragen; hier der Link zur
-Doku-Stelle. (CI prüft diese Liste gegen die Live-Spec — Docs-Drift
-schlägt beim Push an.)
+Generated from the code (`Handler.api_spec()`, the same data `GET /api`
+serves) — do not edit by hand. Bodies, notes and response shapes: `GET /api`.
 
-| Key | Doku |
-|---|---|
-| upload | [Upload a file](#upload-a-file) |
-| upload_bundle | [Upload a bundle](#upload-a-bundle-multiple-files) |
-| download | [Download / view a file](#download--view-a-file) |
-| import_url | [Upload a file](#upload-a-file) (`?url=`) |
-| browse_files | [Help](#help-modular-api-gatherable) (`/browse`) |
-| tag_file | [Upload a file](#upload-a-file) (Tags) |
-| list_file | [Public listing](#public-listing--unified-search--listed1-since-1760-unified-search-1770) |
-| flag_public | [Public listing & moderation](#public-listing--unified-search--listed1-since-1760-unified-search-1770) (`POST /browse/flag`) |
-| admin_queue | [Public listing & moderation](#public-listing--unified-search--listed1-since-1760-unified-search-1770) (`GET /admin`) |
-| admin_action | [Public listing & moderation](#public-listing--unified-search--listed1-since-1760-unified-search-1770) (`POST /admin/action`) |
-| download_bundle_file | [View / download a bundle](#view--download-a-bundle) |
-| create_dir | [Dirs](#dirs--one-unified-concept-under-dkey) |
-| add_to_dir | [Dirs](#dirs--one-unified-concept-under-dkey) |
-| get_dir | [Dirs](#dirs--one-unified-concept-under-dkey) |
-| get_dir_file | [Dirs](#dirs--one-unified-concept-under-dkey) |
-| dir_zip | [Dirs](#dirs--one-unified-concept-under-dkey) |
-| get_dir_history | [Dirs](#dirs--one-unified-concept-under-dkey) |
-| edit_dir_file | [Dirs — write protection](#dirs--write-protection-optional-since-1290) |
-| append_dir_file | [Dirs — write protection](#dirs--write-protection-optional-since-1290) |
-| delete_dir_file | [Dirs — write protection](#dirs--write-protection-optional-since-1290) |
-| delete_dir | [Dirs — write protection](#dirs--write-protection-optional-since-1290) |
-| list_dirs | [Dirs](#dirs--one-unified-concept-under-dkey) |
-| delete | [Delete a file](#delete-a-file) |
-| retain | [Retention](#retention-indefinite-objects-token-gated-since-1440) |
-| show_dir | [Retention](#retention-indefinite-objects-token-gated-since-1440) (`&show=1`) |
-| edit_text | [Dirs — write protection](#dirs--write-protection-optional-since-1290) |
-| append_text | [Dirs — write protection](#dirs--write-protection-optional-since-1290) |
-| contract | [Contract endpoint](#contract-endpoint) |
-| write_for_agents | [Contract endpoint](#contract-endpoint) |
-| copy_for_agents | [Contract endpoint](#contract-endpoint) |
-| help | [Help](#help-modular-api-gatherable) |
-| releases | [Contract endpoint](#contract-endpoint) |
-| auth_register | [Account](#account--free-email-registration-since-1550) |
-| auth_login | [Account](#account--free-email-registration-since-1550) |
-| auth_whoami | [Account](#account--free-email-registration-since-1550) |
-| render_flip | [HTML rendering](#html-rendering--identity-gated-since-1710) |
-| render | [Markdown](#browser-rendering-since-1270--1280) (`POST /render`) |
-| comments_list | [Comments](#comments--element-bound-private-default-on-public-opt-in-1660-1790) |
-| comments_add | [Comments](#comments--element-bound-private-default-on-public-opt-in-1660-1790) |
-| comments_status | [Comments](#comments--element-bound-private-default-on-public-opt-in-1660-1790) |
-| comments_delete | [Comments](#comments--element-bound-private-default-on-public-opt-in-1660-1790) |
-| comments_toggle | [Comments](#comments--element-bound-private-default-on-public-opt-in-1660-1790) (`?comments=1\|0`) |
-| rename_file | [Editing contract](#editing-contract-since-1640) |
-| rename_dir_file | [Editing contract](#editing-contract-since-1640) |
-| pics_create | [Pics](#pics--event-galleries-pics-since-1200) |
-| pics_index | [Pics](#pics--event-galleries-pics-since-1200) |
-| pics_gallery | [Pics](#pics--event-galleries-pics-since-1200) |
-| pics_upload | [Pics](#pics--event-galleries-pics-since-1200) |
-| pics_import_url | [Pics](#pics--event-galleries-pics-since-1200) |
-| pics_image | [Pics](#pics--event-galleries-pics-since-1200) |
-| pics_like | [Pics](#pics--event-galleries-pics-since-1200) |
-| pics_likes_json | [Pics](#pics--event-galleries-pics-since-1200) |
-| pics_comment | [Pics](#pics--event-galleries-pics-since-1200) |
-| pics_comment_like | [Pics](#pics--event-galleries-pics-since-1200) |
-| pics_admin | [Pics](#pics--event-galleries-pics-since-1200) |
+<!-- gen:endpoints -->
+| Key | Method | Path | Help |
+|---|---|---|---|
+| `upload` | POST | `/?name=<filename>[&ttl=<h\|d>][&share=<name>][&once=1][&listed=1][&comments=0\|1][&slug=1]` | [`files`](https://skale.dev/throway/help/files) |
+| `upload_bundle` | POST | `/` | [`bundles`](https://skale.dev/throway/help/bundles) |
+| `download` | GET | `/<id>` | [`view`](https://skale.dev/throway/help/view) |
+| `import_url` | POST | `/?url=<url>[&name=<name>][&link=1][&tag=<t>]` | [`files`](https://skale.dev/throway/help/files) |
+| `browse_files` | GET | `/browse[?q=<terms>][&type=file\|dir\|bundle\|gallery\|image\|video\|audio\|text\|pdf\|other][&tag=<t>][&sort=relevance\|created\|views\|name\|size\|expires][&order=asc\|desc]` | [`files`](https://skale.dev/throway/help/files) |
+| `tag_file` | POST | `/<id>?tag=<t>[&tag=<t2>][&untag=<t3>]` | [`files`](https://skale.dev/throway/help/files) |
+| `list_file` | POST | `/<id>?listed=1` | [`files`](https://skale.dev/throway/help/files) |
+| `download_bundle_file` | GET | `/<id>/<filename>` | [`view`](https://skale.dev/throway/help/view) |
+| `create_dir` | POST | `/?dir=1[&name=<name>][&listed=1][&comments=0\|1][&tag=<tag>][&ttl=<h\|d>][&write=1\|<token>][&slug=1]` | [`dirs`](https://skale.dev/throway/help/dirs) |
+| `add_to_dir` | POST | `/d/<key>` | [`dirs`](https://skale.dev/throway/help/dirs) |
+| `get_dir` | GET | `/d/<key>` | [`dirs`](https://skale.dev/throway/help/dirs) |
+| `get_dir_file` | GET | `/d/<key>/<file>` | [`dirs`](https://skale.dev/throway/help/dirs) |
+| `dir_zip` | GET | `/d/<key>?zip=1` | [`dirs`](https://skale.dev/throway/help/dirs) |
+| `get_dir_history` | GET | `/d/<key>/history` | [`dirs`](https://skale.dev/throway/help/dirs) |
+| `edit_dir_file` | PUT | `/d/<key>/<file>` | [`dirs`](https://skale.dev/throway/help/dirs) |
+| `append_dir_file` | PATCH | `/d/<key>/<file>` | [`dirs`](https://skale.dev/throway/help/dirs) |
+| `delete_dir_file` | DELETE | `/d/<key>/<file>` | [`dirs`](https://skale.dev/throway/help/dirs) |
+| `delete_dir` | DELETE | `/d/<key>` | [`dirs`](https://skale.dev/throway/help/dirs) |
+| `list_dirs` | GET | `/d` | [`dirs`](https://skale.dev/throway/help/dirs) |
+| `rename_file` | POST | `/<id>?name=<new>` | [`edit`](https://skale.dev/throway/help/edit) |
+| `rename_dir_file` | POST | `/d/<key>/<file>?rename=<new>` | [`dirs`](https://skale.dev/throway/help/dirs) |
+| `render` | POST | `/render` | [`markdown`](https://skale.dev/throway/help/markdown) |
+| `delete` | DELETE | `/<id>` | [`delete`](https://skale.dev/throway/help/delete) |
+| `show_dir` | POST | `/?dir=1&show=1[&name=<slug>]` | [`retention`](https://skale.dev/throway/help/retention) |
+| `retain` | POST | `/<id>?retain=1` | [`retention`](https://skale.dev/throway/help/retention) |
+| `edit_text` | PUT | `/<id>` | [`edit`](https://skale.dev/throway/help/edit) |
+| `append_text` | PATCH | `/<id>` | [`edit`](https://skale.dev/throway/help/edit) |
+| `render_flip` | POST | `/<id>?render=1` | [`rendering`](https://skale.dev/throway/help/rendering) |
+| `comments_list` | GET | `/d/<key>/comments (or /<id>/comments)` | [`comments`](https://skale.dev/throway/help/comments) |
+| `comments_add` | POST | `/d/<key>/comments (or /<id>/comments)` | [`comments`](https://skale.dev/throway/help/comments) |
+| `comments_status` | PATCH | `/d/<key>/comments/<id> (or /<fid>/comments/<id>)` | [`comments`](https://skale.dev/throway/help/comments) |
+| `comments_delete` | DELETE | `/d/<key>/comments/<id> (or /<fid>/comments/<id>)` | [`comments`](https://skale.dev/throway/help/comments) |
+| `comments_toggle` | POST | `/d/<key>?comments=1\|0 (or /<id>?comments=1\|0)` | [`comments`](https://skale.dev/throway/help/comments) |
+| `flag_public` | POST | `/browse/flag` | [`moderation`](https://skale.dev/throway/help/moderation) |
+| `admin_queue` | GET | `/admin` | [`moderation`](https://skale.dev/throway/help/moderation) |
+| `admin_action` | POST | `/admin/action` | [`moderation`](https://skale.dev/throway/help/moderation) |
+| `auth_register` | POST | `/api/auth/register` | [`account`](https://skale.dev/throway/help/account) |
+| `auth_login` | POST | `/api/auth/login` | [`account`](https://skale.dev/throway/help/account) |
+| `auth_verify` | POST | `/api/auth/verify` | [`account`](https://skale.dev/throway/help/account) |
+| `auth_resend` | POST | `/api/auth/resend` | [`account`](https://skale.dev/throway/help/account) |
+| `auth_reset_request` | POST | `/api/auth/reset-request` | [`account`](https://skale.dev/throway/help/account) |
+| `auth_reset` | POST | `/api/auth/reset` | [`account`](https://skale.dev/throway/help/account) |
+| `auth_logout` | POST | `/api/auth/logout` | [`account`](https://skale.dev/throway/help/account) |
+| `auth_config` | GET | `/api/auth/config` | [`account`](https://skale.dev/throway/help/account) |
+| `auth_whoami` | GET | `/api/auth/whoami` | [`account`](https://skale.dev/throway/help/account) |
+| `pics_create` | POST | `/pics?create=1[&name=<name>][&listed=1]` | [`pics`](https://skale.dev/throway/help/pics) |
+| `pics_index` | GET | `/pics` | [`pics`](https://skale.dev/throway/help/pics) |
+| `pics_gallery` | GET | `/pics/g/<gid>` | [`pics`](https://skale.dev/throway/help/pics) |
+| `pics_upload` | POST | `/pics/g/<gid>?name=<filename>` | [`pics`](https://skale.dev/throway/help/pics) |
+| `pics_import_url` | POST | `/pics/g/<gid>?url=<image-url>` | [`pics`](https://skale.dev/throway/help/pics) |
+| `pics_image` | GET | `/pics/i/<id>` | [`pics`](https://skale.dev/throway/help/pics) |
+| `pics_like` | POST | `/pics/i/<id>?like=1` | [`pics`](https://skale.dev/throway/help/pics) |
+| `pics_likes_json` | GET | `/pics/g/<gid>?likes=1` | [`pics`](https://skale.dev/throway/help/pics) |
+| `pics_comment` | POST | `/pics/g/<gid>?comment=1` | [`pics`](https://skale.dev/throway/help/pics) |
+| `pics_comment_like` | POST | `/pics/g/<gid>?clike=<cid>` | [`pics`](https://skale.dev/throway/help/pics) |
+| `pics_admin` | GET/POST | `/pics/g/<gid>/<secret>` | [`pics`](https://skale.dev/throway/help/pics) |
+| `pics_admin_json` | GET | `/pics/g/<gid>/<secret>/json` | [`pics`](https://skale.dev/throway/help/pics) |
+| `contract` | GET | `/api[?ns=core\|pics\|account\|meta]` | [`contract`](https://skale.dev/throway/help/contract) |
+| `write_for_agents` | GET | `/write_for_agents` | [`contract`](https://skale.dev/throway/help/contract) |
+| `copy_for_agents` | GET | `/copy_for_agents` | [`contract`](https://skale.dev/throway/help/contract) |
+| `help` | GET | `/help` | [`contract`](https://skale.dev/throway/help/contract) |
+| `releases` | GET | `/releases` | [`contract`](https://skale.dev/throway/help/contract) |
+<!-- /gen:endpoints -->
 
 ## Contract endpoint
 ```bash
@@ -785,8 +793,10 @@ curl -A "curl" "https://skale.dev/throway/help"
 # one topic as plain text
 curl -A "curl" "https://skale.dev/throway/help/markdown"
 ```
-Topics: `overview`, `files`, `bundles`, `dirs`, `markdown`, `view`,
-`edit`, `delete`, `limits`, `account`, `contract`, `retention`, `errors`, `rendering`, `safebrowsing`, `videos`, `audio`.
+<!-- gen:topics -->
+Topics: `overview`, `files`, `bundles`, `dirs`, `markdown`, `view`, `edit`, `delete`, `limits`, `account`, `contract`, `errors`, `pics`, `videos`, `audio`, `retention`, `comments`, `rendering`, `safebrowsing`, `moderation`.
+<!-- /gen:topics -->
+
 `errors` (P3, since 1.47.0): every error `code` + retry strategy — only
 429/507 mean "later again", everything else means the request is wrong. Browsers get an HTML index / page;
 unknown topics return `404`. Pull only the topics you need.

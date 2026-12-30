@@ -14,6 +14,12 @@ Read before changing code; the checklist at the end gates every release.
    needs no per-release API sync. API.md once silently lost
    whole sections in a rewrite; the validation only caught it weeks
    later in review.
+   **Code = Doku (seit 1.80.0):** Limits, Endpunkt-Tabelle und Help-Topics in
+   `API.md` erzeugt `scripts/gen-api-md.py` aus dem Code (`Handler.api_spec()`);
+   der Hook `scripts/hooks/pre-commit` macht das bei jedem Commit (einmalig
+   `git config core.hooksPath scripts/hooks`). Nie in `gen:`-Regionen tippen.
+   `tests/test_docs.py` prueft jedes `curl`-Beispiel (API.md, README, AGENTS,
+   HELP) gegen die Spec: neue Route oder neues Flag → zuerst in die Spec.
 3. Commit subject carries the version: `1.30.0: …`. Push before deploy.
 
 Done = version bumped, note written, the doc surfaces current (AGENTS.md

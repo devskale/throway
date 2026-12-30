@@ -209,7 +209,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.79.10"
+VERSION = "1.80.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -1195,8 +1195,8 @@ HELP["account"] = {
               Resend: POST /api/auth/resend with "email".
    LOGIN      POST /api/auth/login   JSON "email" + "passphrase" -> session cookie
               (HttpOnly; agents keep the Set-Cookie). POST /api/auth/logout ends it.
-   WHOAMI     GET  /api/auth/whoami -> "user": email or null
-              GET  /api/auth/config -> registration mode + ttl_max_registered
+   WHOAMI     GET  /api/auth/whoami -> "user": email or null, ttl_max_registered
+              GET  /api/auth/config -> registration mode, mail_configured
    RESET      POST /api/auth/reset-request with "email" -> mailed link;
               POST /api/auth/reset with "token" + "passphrase".
 
@@ -3949,8 +3949,11 @@ function copyDesc() {{
 </body></html>"""
         self._send(200, h, "text/html")
 
-    def _api(self):
-        """Machine-readable contract for agents."""
+    @staticmethod
+    def api_spec():
+        """Machine-readable contract for agents — DIE Quelle der API-Doku
+        (1.80.0): /api liefert sie aus, scripts/gen-api-md.py schreibt daraus
+        die Tabellen in API.md, tests/test_docs.py prueft jedes Beispiel."""
         lim = contract.limits()
         spec = {
             "service": "throwaway-store",
@@ -4012,15 +4015,21 @@ function copyDesc() {{
                 "retain": {"method": "POST", "url": PUBLIC_BASE + "/<id>?retain=1", "note": "flip an EXISTING file, bundle (/<id>) or dir (/d/<key>?retain=1) to indefinite retention: never expires, exempt from pool eviction, public read, but writes/deletes need the retain token. Requires the token (Authorization: Bearer <token> or ?token=). Idempotent. Token-authenticated uploads and PUT/PATCH writes retain implicitly. See /help/retention.", "response": {"id": "str", "url": "str", "retention": "indefinite", "expires_at": None, "persistence": {"type": "single|dir|bundle", "expires_at": None, "extendable_by": "none", "max_age": None, "retention": "indefinite"}}},
                 "edit_text": {"method": "PUT", "url": PUBLIC_BASE + "/<id>", "body": "new text content (text files only)", "note": "replaces the whole text content (ETag/If-Match; every edit is in GET /<id>/history); bundles are immutable (403 forbidden)"},
                 "append_text": {"method": "PATCH", "url": PUBLIC_BASE + "/<id>", "body": "text to append (text files only)", "note": "append text; &mode=prepend puts it at the top; unknown flags -> 400; bundles are immutable (403 forbidden)"},
-                "contract": {"method": "GET", "url": PUBLIC_BASE + "/api"},
+                "contract": {"method": "GET", "url": PUBLIC_BASE + "/api[?ns=core|pics|account|meta]", "note": "this spec: limits, errors and every endpoint as JSON; ns= filters by namespace"},
                 "write_for_agents": {"method": "GET", "url": PUBLIC_BASE + "/write_for_agents", "note": "human-readable description of this service for agents"},
                 "copy_for_agents": {"method": "GET", "url": PUBLIC_BASE + "/copy_for_agents", "note": "HTML page with a copy-pasteable agent description"},
                 "help": {"method": "GET", "url": PUBLIC_BASE + "/help", "note": "modular help index (JSON for agents, HTML for browsers); each topic fetched separately at /help/<topic> so agents gather only what they need"},
                 "releases": {"method": "GET", "url": PUBLIC_BASE + "/releases", "note": "release notes; raw markdown for agents, rendered HTML for browsers"},
-                "auth_register": {"method": "POST", "url": PUBLIC_BASE + "/api/auth/register", "body": "JSON: email, passphrase (>= 8 chars)", "note": "free email account — unlocks lifetimes up to 14d for files and dirs (and PUT /<id>?ttl= extension); a verify link is mailed (30 min). Same prefix: POST /api/auth/verify (token), /api/auth/resend (email), /api/auth/reset-request (email), /api/auth/reset (token, passphrase). Anonymous ttl= beyond the cap -> 403 with hint. See /help/account."},
+                "auth_register": {"method": "POST", "url": PUBLIC_BASE + "/api/auth/register", "body": "JSON: email, passphrase (>= 8 chars)", "note": "free email account — unlocks lifetimes up to 14d for files and dirs (and PUT /<id>?ttl= extension); a verify link is mailed (30 min). Anonymous ttl= beyond the cap -> 403 with hint. See /help/account."},
                 "render_flip": {"method": "POST", "url": PUBLIC_BASE + "/<id>?render=1", "note": "HTML opens as a page only with identity (retain token or account session); anonymous HTML is delivered as a download. POST /<id>?render=1 (file or bundle) or POST /d/<key>?render=1 (dir) flips an EXISTING object to renderable — idempotent, 401 without identity; responses carry renderable: true|false"},
-                "auth_login": {"method": "POST", "url": PUBLIC_BASE + "/api/auth/login", "body": "JSON: email, passphrase", "note": "returns the session token (JSON token) — scripts send it as X-Throway-Session or Authorization: Bearer; browsers get an HttpOnly cookie; 401 on bad credentials; POST /api/auth/logout ends the session"},
-                "auth_whoami": {"method": "GET", "url": PUBLIC_BASE + "/api/auth/whoami", "note": "current session as JSON with a user key (email or null); GET /api/auth/config has the registration mode (open, invite or closed) and ttl_max_registered"},
+                "auth_login": {"method": "POST", "url": PUBLIC_BASE + "/api/auth/login", "body": "JSON: email, passphrase", "note": "returns the session token (JSON token) — scripts send it as X-Throway-Session or Authorization: Bearer; browsers get an HttpOnly cookie; 401 on bad credentials"},
+                "auth_verify": {"method": "POST", "url": PUBLIC_BASE + "/api/auth/verify", "body": "JSON: token (from the mailed link)", "note": "confirms the address and returns the session token; the mailed link itself is a GET on the same path"},
+                "auth_resend": {"method": "POST", "url": PUBLIC_BASE + "/api/auth/resend", "body": "JSON: email", "note": "mails a new verify link"},
+                "auth_reset_request": {"method": "POST", "url": PUBLIC_BASE + "/api/auth/reset-request", "body": "JSON: email", "note": "mails a passphrase reset link"},
+                "auth_reset": {"method": "POST", "url": PUBLIC_BASE + "/api/auth/reset", "body": "JSON: token, passphrase (>= 8 chars)", "note": "sets the new passphrase, ends all other sessions and returns a session token"},
+                "auth_logout": {"method": "POST", "url": PUBLIC_BASE + "/api/auth/logout", "note": "ends the session of the cookie"},
+                "auth_config": {"method": "GET", "url": PUBLIC_BASE + "/api/auth/config", "note": "registration mode (open, invite or closed) and mail_configured"},
+                "auth_whoami": {"method": "GET", "url": PUBLIC_BASE + "/api/auth/whoami", "note": "current session as JSON with a user key (email or null), ttl_max_anonymous and ttl_max_registered"},
             },
         }
         spec["endpoints"].update(pics.api_endpoints(PUBLIC_BASE))
@@ -4054,14 +4063,18 @@ function copyDesc() {{
                 _ep["help"] = f"{PUBLIC_BASE}/help/{_topic}"
         spec["namespaces"] = {_ns: sum(1 for e in spec["endpoints"].values() if e.get("ns") == _ns)
                               for _ns in ("core", "pics", "account", "meta")}
+        for _ep in spec["endpoints"].values():
+            if isinstance(_ep.get("note"), str):
+                _ep["note"] = contract.substitute(_ep["note"], lim)
+        return spec
+
+    def _api(self):
+        spec = self.api_spec()
         _q = self.path.split("?", 1)[1] if "?" in self.path else ""
         _nsq = next((kv.partition("=")[2] for kv in _q.split("&") if kv.startswith("ns=")), "")
         if _nsq in spec["namespaces"]:
             spec["endpoints"] = {_k: e for _k, e in spec["endpoints"].items() if e.get("ns") == _nsq}
             spec["ns"] = _nsq
-        for _ep in spec["endpoints"].values():
-            if isinstance(_ep.get("note"), str):
-                _ep["note"] = contract.substitute(_ep["note"], lim)
         self._send(200, json.dumps(spec, indent=2), "application/json")
 
     def _index(self):

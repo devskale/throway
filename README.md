@@ -12,7 +12,7 @@ Upload a file, folder, mini-website, audiobook, or photo gallery — get a short
 [![Docker](https://img.shields.io/badge/docker-ready-2496ed?style=flat-square&logo=docker&logoColor=white)](Dockerfile)
 [![License: MIT](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)](LICENSE)
 
-[Live Demo](https://skale.dev/throway/) · [Screenshots](#-see-it-in-action) · [Quick Start](#-quick-start) · [For AI Agents](#-built-for-ai-agents) · [Architecture](#-architecture--storage-pools) · [Security](#-security--privacy) · [Self-Hosting](#️-self-hosting)
+[Live Demo](https://skale.dev/throway/) · [Screenshots](#-see-it-in-action) · [Quick Start](#-quick-start) · [For AI Agents](#-built-for-ai-agents) · [Architecture](#️-architecture--storage-pools) · [Security](#-security--privacy) · [Self-Hosting](#️-self-hosting)
 
 <br>
 

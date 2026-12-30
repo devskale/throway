@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Code = Doku (1.80.0): API.md bei jedem Commit aus dem Code erzeugen.
+# Einmalig aktivieren:  git config core.hooksPath scripts/hooks
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+git diff --cached --quiet -- store.py throway scripts/gen-api-md.py API.md && exit 0
+python3 scripts/gen-api-md.py --check >/dev/null 2>&1 && exit 0
+if ! git diff --quiet -- API.md; then
+  echo "pre-commit: API.md ist veraltet und hat ungestagte Aenderungen — erst stagen oder verwerfen" >&2
+  exit 1
+fi
+python3 scripts/gen-api-md.py
+git add API.md
+echo "pre-commit: API.md aus dem Code aktualisiert"
