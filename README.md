@@ -2,16 +2,17 @@
 
 # 🗑️ throway
 
-**A disposable file store, collaborative workspace, and agent scratchpad.**<br>
-Upload a file, folder, mini-site, or photo gallery — get a short-lived URL.<br>
-**No auth required. No database. Nothing permanent.**
+**A disposable file store, collaborative workspace, and AI-agent scratchpad.**<br>
+Upload a file, folder, mini-website, audiobook, or photo gallery — get a short-lived URL back.<br>
+**No auth required. No database. Zero JS build step. Nothing permanent.**
 
 [![Live Instance](https://img.shields.io/badge/live-skale.dev%2Fthroway-2563eb?style=flat-square)](https://skale.dev/throway/)
 [![Tests](https://github.com/devskale/throway/actions/workflows/test.yml/badge.svg)](https://github.com/devskale/throway/actions/workflows/test.yml)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
+[![Docker](https://img.shields.io/badge/docker-ready-2496ed?style=flat-square&logo=docker&logoColor=white)](Dockerfile)
 [![License: MIT](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)](LICENSE)
 
-[Live Demo](https://skale.dev/throway/) · [Screenshots](#-see-it-in-action) · [Quick Start](#-quick-start) · [For Agents](#-built-for-ai-agents) · [Limits](#-limits--storage-pools) · [API](#-endpoints) · [Self-Hosting](#️-self-hosting--development)
+[Live Demo](https://skale.dev/throway/) · [Screenshots](#-see-it-in-action) · [Quick Start](#-quick-start) · [For AI Agents](#-built-for-ai-agents) · [Architecture](#-architecture--storage-pools) · [Security](#-security--privacy) · [Self-Hosting](#️-self-hosting)
 
 <br>
 
@@ -19,11 +20,11 @@ Upload a file, folder, mini-site, or photo gallery — get a short-lived URL.<br
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screens/home-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/screens/home.png">
-    <img alt="throway homepage with unified public search, latest uploads, most accessed docs, and drag-and-drop upload" src="docs/screens/home.png" width="100%">
+    <img alt="throway homepage in light and dark mode with unified public search, latest uploads, most accessed docs, and drag-and-drop upload" src="docs/screens/home.png" width="100%">
   </picture>
 </a>
 
-<sub>Homepage adapts automatically to Light &amp; Dark mode — Google-style public search, latest &amp; most accessed docs, and drag-and-drop / paste upload.</sub>
+<sub>Adapts automatically to GitHub Light &amp; Dark mode — Google-style public search, latest &amp; most accessed docs, and drag-and-drop / clipboard paste upload.</sub>
 
 </div>
 
@@ -31,38 +32,45 @@ Upload a file, folder, mini-site, or photo gallery — get a short-lived URL.<br
 
 ## ✨ Why throway?
 
-- **Disposable by design** — files and bundles auto-delete after **4 hours**, workspace dirs slide for **7 days** (up to **14 days** with a free email account), and optional token-gated **retention** pins objects indefinitely.
-- **Unlisted by default, searchable when you want** — every upload starts as a secret URL. Opt into public visibility (`listed=1`) to appear in the unified Google-style search [`/browse`](https://skale.dev/throway/browse) with spam flagging and admin moderation.
-- **Built for humans *and* AI agents** — browsers get rich HTML, Markdown rendering, dark mode, QR codes, and a live editor; agents get JSON, plain-text `/help/<topic>`, strong `ETag`/`If-Match` concurrency, and a live `/api` contract.
-- **Element-bound review comments** — private dir HTML pages and rendered Markdown docs ship with Figma-style pinned comments **ON by default** (pass `&comments=0` to opt out). Agents read comments via JSON and mark them `done`.
-- **Media-ready** — dedicated 2 GB round-robin ring buffers for inline **video** (5 MB) and **audio / audiobooks** (up to **64 MB**) with HTTP `Range/206` seeking, plus a 20 GB **event photo gallery** (`/pics`) with likes, stars, and comments.
-- **Minimal footprint** — pure Python stdlib HTTP server (`store.py` + `throway/`), flat filesystem storage with atomic JSON writes, zero JS build step, and only `Pillow` (+ optional `pillow-heif`) for image thumbnails & galleries.
+Most file-sharing tools force accounts, databases, or opaque web UIs that break scripts. **throway** treats **humans and AI agents as first-class citizens** on top of one tiny, auditable Python stdlib HTTP server and a flat filesystem:
+
+| Primitive | Route | Default Lifetime | What it's great for |
+|---|---|---|---|
+| **Single File** | `/<id>` | **4 h** *(14 d w/ free account)* | One-shot drops, burn-after-reading (`?once=1`), inline Markdown, video clips & 64 MB audiobooks (`Range/206`) |
+| **Bundle** | `/<id>/` | **4 h** | Multi-file static mini-websites (`index.html` renders inline; agents get a `.zip`) |
+| **Workspace Dir** | `/d/<key>` | **7 d sliding** *(max 30 d)* | Collaborative folders with memorable names, in-browser split editor, `ETag` concurrency & 50-edit history |
+| **Pinned Comments** | `/<id>/comments` · `/d/<key>/comments` | *Tied to object* | Figma-style review pins ON by default on private links (`&comments=0` opt-out); agents read JSON & mark `done` |
+| **Event Gallery** | `/pics/g/<gid>` | **90 d** *(20 GB pool)* | Phone-friendly photo albums (JPG/PNG/WebP/GIF/HEIC), lossless metadata strip, likes, stars & per-gallery admin |
+
+- **Unlisted by default, searchable on request** — every upload starts as a secret URL. Add `listed=1` to publish into the unified full-text search [`/browse`](https://skale.dev/throway/browse) with spam flagging & `/admin` moderation.
+- **Self-describing API** — agents never need pre-loaded docs: `GET /api`, `GET /help/<topic>`, `Link: <…/api>; rel="help"`, `editable`/`writable`/`persistence` flags, and stable machine-readable error `code`s with `hint`s.
+- **Hardened out of the box** — strict CSP sandboxes + nonce-based Markdown CSP, identity-gated HTML rendering, DNS-rebinding-safe SSRF IP pinning, lossless JPEG/PNG/WebP EXIF stripping, Safe Browsing watchdog, and 512 HTTP behavior tests.
 
 ---
 
 ## 📸 See it in action
 
-### Rendered Markdown, Quick Edit Bar & Pinned Comments
-Private Markdown files render with clean typography, a top action bar (`✎ Edit` / `e` shortcut, `History`, `Raw`, `Copy MD`), and **element-bound comments** pinned directly to headings, tables, paragraphs, or code blocks — readable and actionable by agents via `/comments`.
+### 1. Rendered Markdown, Quick Edit Bar & Element-Bound Comments
+Private `.md` files render with clean typography, a top action bar (`✎ Edit` / `e` shortcut, `History`, `Raw`, `Copy MD`), and **Figma-style pinned comments** anchored directly to headings, tables, paragraphs, or code blocks — readable and resolvable by agents over JSON.
 
 <p align="center">
   <img src="docs/screens/markdown-comments.png" alt="Rendered Markdown document with Quick Edit bar and Figma-style element-bound comments dock" width="100%">
 </p>
 
-### Built-in Split Markdown Editor (`?edit=1`)
-Edit any text or Markdown file directly in the browser with formatting shortcuts, `⌘S` save, `Save & view`, draft autosave, `ETag` conflict detection, and side-by-side live preview rendered by the exact same server renderer.
+### 2. Split Markdown Editor (`?edit=1`)
+Edit any text or Markdown file right in the browser with formatting shortcuts, `⌘S` save, `Save & view`, draft autosave, `ETag` / `If-Match` conflict detection, and side-by-side live preview rendered by the exact same server renderer.
 
 <p align="center">
-  <img src="docs/screens/editor.png" alt="Split Markdown editor with live rendered preview and toolbar" width="100%">
+  <img src="docs/screens/editor.png" alt="Split Markdown editor with live rendered preview and formatting toolbar" width="100%">
 </p>
 
-### Unified Public Search (`/browse`) & Workspace Dirs (`/d/<key>`)
+### 3. Instant Share Link + QR Code & Collaborative Workspace Dirs
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/screens/browse.png"><img src="docs/screens/browse.png" alt="Unified Google-style public search across files, bundles, dirs and galleries" width="100%"></a>
-      <br><sub><b>Unified Public Search (<code>/browse</code>)</b> — multi-term full-text search across public files, bundles, dirs &amp; galleries with highlighted matches, kind/tag facets, view counts, and spam flagging.</sub>
+      <a href="docs/screens/upload-qr.png"><img src="docs/screens/upload-qr.png" alt="Completed upload card with memorable slug URL, copy button, QR code, and live storage ring meters" width="100%"></a>
+      <br><sub><b>Instant Share Card &amp; QR Code</b> — memorable <code>adjective-scene-animal</code> slug URLs, one-click copy/open/edit/delete, desktop-to-phone QR code, and live pool &amp; media-ring meters.</sub>
     </td>
     <td width="50%" valign="top">
       <a href="docs/screens/dir.png"><img src="docs/screens/dir.png" alt="Collaborative workspace dir with files, thumbnails, upload dropzone, history and zip download" width="100%"></a>
@@ -71,11 +79,26 @@ Edit any text or Markdown file directly in the browser with formatting shortcuts
   </tr>
 </table>
 
-### Event Photo Galleries (`/pics`)
-Create a shareable photo album in one click — guests upload batches straight from their phones (JPG, PNG, WebP, GIF, HEIC up to 30 MB/image), like and star favorites into shareable sets, and leave comments.
+### 4. Unified Public Search (`/browse`) & Admin Moderation (`/admin`)
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/screens/browse.png"><img src="docs/screens/browse.png" alt="Unified Google-style public search across files, bundles, dirs and galleries" width="100%"></a>
+      <br><sub><b>Unified Public Search (<code>/browse</code>)</b> — multi-term AND full-text search across public files, bundles, dirs &amp; galleries with highlighted matches, kind/tag facets, view counts, and spam flagging.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/screens/admin.png"><img src="docs/screens/admin.png" alt="Admin moderation dashboard with flagged spam queue and live public items takedown controls" width="100%"></a>
+      <br><sub><b>Admin Moderation (<code>/admin</code>)</b> — community spam-flagging queue (auto-hides at 3 distinct reporters) with one-click <code>Dismiss</code>, <code>Unlist</code>, <code>Delete</code>, and <code>Clear comments</code>.</sub>
+    </td>
+  </tr>
+</table>
+
+### 5. Event Photo Galleries (`/pics`)
+Create a shareable photo album in one click — guests upload batches straight from their phones (JPG, PNG, WebP, GIF, HEIC up to 30 MB/image, EXIF/GPS stripped losslessly), like and star favorites into shareable sets, and leave guestbook comments.
 
 <p align="center">
-  <img src="docs/screens/pics.png" alt="Event photo gallery grid with image likes, stars, upload dropzone and comments" width="100%">
+  <img src="docs/screens/pics.png" alt="Event photo gallery grid with image likes, stars, upload dropzone and guestbook comments" width="100%">
 </p>
 
 ---
@@ -84,10 +107,10 @@ Create a shareable photo album in one click — guests upload batches straight f
 
 > **Live instance:** [`https://skale.dev/throway/`](https://skale.dev/throway/) — try any command below immediately.
 
-### Upload, share & edit files
+### Upload, share & publish files
 
 ```bash
-# 1. Upload a file → get a short-lived URL (4h default, unlisted)
+# 1. Upload a file → short-lived unlisted URL (4h default)
 curl -X POST --data-binary @photo.png \
   "https://skale.dev/throway/?name=photo.png"
 # → {"id":"4f2a…","url":"https://skale.dev/throway/4f2a…","editable":false,"comments_enabled":true,…}
@@ -118,7 +141,8 @@ curl -X POST -F "f=@architecture.md" -F "f=@openapi.json" \
   "https://skale.dev/throway/?dir=1&name=api-rfc&tag=rfc"
 
 # Edit safely without silent overwrites using ETag / If-Match
-ETAG=$(curl -sI "https://skale.dev/throway/d/api-rfc/architecture.md" | awk -F': ' 'tolower($1)=="etag"{print $2}' | tr -d '\r')
+ETAG=$(curl -sI "https://skale.dev/throway/d/api-rfc/architecture.md" \
+  | awk -F': ' 'tolower($1)=="etag"{print $2}' | tr -d '\r')
 curl -X PATCH -H "If-Match: $ETAG" \
   --data-binary $'\n## Follow-up\n- Ready to ship.\n' \
   "https://skale.dev/throway/d/api-rfc/architecture.md"
@@ -151,36 +175,65 @@ curl -X POST -H "Authorization: Bearer <retain-token>" \
 
 ## 🤖 Built for AI agents
 
-Throway is designed around **PRIO 1 self-service**: an agent needs zero hardcoded documentation — it discovers limits, endpoints, and capabilities directly from the live server.
+Throway is designed around **PRIO 1 self-service**: an agent needs zero hardcoded documentation — it discovers live limits, endpoints, and semantics directly from the server.
 
 ```bash
 curl "https://skale.dev/throway/api"                 # Live machine-readable contract (JSON)
-curl "https://skale.dev/throway/api?ns=core"         # Filter contract by namespace (core|pics|account|meta)
+curl "https://skale.dev/throway/api?ns=core"         # Filter by namespace (core|pics|account|meta)
 curl -A "curl" "https://skale.dev/throway/help"      # Modular plain-text help topic index
 curl -A "curl" "https://skale.dev/throway/help/dirs" # Pull only the topic you need
 curl "https://skale.dev/throway/write_for_agents"    # Compact all-in-one agent primer
 ```
 
-**Key agent semantics:**
-- **Trust response fields, never guess:** every object declares `editable` (content capability), `writable` (permission), `listed`, `comments_enabled`, `renderable`, and `persistence`.
-- **Comments default ON for private objects:** pass `&comments=0` on upload/create if you deliberately want a private file or dir without comments. Public (`listed=1`) objects default OFF (`&comments=1` to allow).
-- **Identity implies HTML rendering:** anonymous HTML uploads download safely; uploads authenticated with an account session or retain token render inline as web pages (`renderable: true`).
-- **Stable error codes:** every error JSON includes a machine-readable `code` (`bad_request`, `write_denied`, `precondition_failed`, `rate_limited`, `pool_full`, …). Only `429` and `507` (with `Retry-After`) should be retried blindly.
+**Agent contract highlights:**
+- **Feature discovery from responses:** trust `editable` (content), `writable` (permission), `listed`, `comments_enabled`, `renderable`, and `persistence` over any static doc.
+- **No silent overwrites:** send `If-Match: "<etag>"` on `PUT`/`PATCH`; stale tags return `412 precondition_failed` with `current_etag`. Use `Idempotency-Key` on retries.
+- **Comments default ON for private objects:** pass `&comments=0` at upload/create to opt out; public (`listed=1`) objects default OFF (`&comments=1` to allow).
+- **Stable error codes:** every error JSON includes a machine-readable `code` (`bad_request`, `write_denied`, `precondition_failed`, `length_required`, `too_large`, `rate_limited`, `pool_full`, …) + actionable `hint`. Only `429` and `507` (with `Retry-After`) should be retried unchanged.
 
 See **[`AGENTS.md`](AGENTS.md)** for the full semantics guide and **[`API.md`](API.md)** for the complete reference.
+
+---
+
+## 🏗️ Architecture & storage pools
+
+Everything runs in a single Python process with isolated per-namespace locks (`throway/storage.py`), unique-temp atomic JSON writes, and four independent storage budgets so heavy media or galleries never evict text notes:
+
+```mermaid
+flowchart LR
+    Client["Browser / Agent / Phone"] --> HTTP["store.py (ThreadingHTTPServer + _RequestKit)"]
+    HTTP --> Guard["guard.py · retain.py · authreg.py"]
+    HTTP --> Core["Files · Bundles · /d Dirs\n100 MB LRU Pool (4h / 7d sliding)"]
+    HTTP --> Video["media.py (video/*)\n2 GB FIFO Ring · 5 MB/file · Range/206"]
+    HTTP --> Audio["media.py (audio/*)\n2 GB FIFO Ring · 64 MB/file · Range/206"]
+    HTTP --> Pics["pics.py (/pics)\n20 GB Pool · 90d · 507 on full"]
+    HTTP --> Social["comments.py · browse.py · moderation.py · safebrowse.py"]
+```
+
+---
+
+## 🔒 Security & privacy
+
+Throway is built for open, zero-auth links while defending operators and browsers against real-world abuse (see **[`SECURITY.md`](SECURITY.md)** for full details):
+
+- **Strict CSP & XSS isolation:** Single-file & bundle HTML runs inside an opaque-origin `CSP sandbox` (`form-action 'none'; frame-ancestors 'none'`). Rendered Markdown enforces attribute/tag escaping plus a per-request **nonce-based CSP** (`default-src 'none'`). SVGs run scriptless.
+- **Identity-gated HTML rendering:** Anonymous HTML uploads download as attachments (`renderable: false`), defeating drive-by phishing/quishing lures; authenticated uploads render inline.
+- **SSRF & DNS-rebinding protection:** `?url=` imports validate every redirect hop against `not ip.is_global` (blocking loopback, RFC 1918, link-local, CGNAT `100.64.0.0/10`, and IPv4-mapped private IPv6) and pin each HTTP/TLS connection to the validated IP (with proper `Host` + SNI/certificate verification).
+- **Zero metadata leaks in `/pics`:** Lossless EXIF/GPS/XMP/comment stripping for **JPEG, PNG, and WebP** before storage, plus Pillow pixel-count decompression limits.
+- **Runtime hardening:** Strict non-negative `Content-Length` validation, per-connection socket timeouts, proxy-safe `X-Forwarded-For` / `X-Real-IP` parsing, `HttpOnly; SameSite=Lax; Secure` cookies over HTTPS, constant-time token checks, `scrypt` login timing parity, and an automatic Google Safe Browsing watchdog.
 
 ---
 
 ## 📊 Limits & storage pools
 
 | Resource | Default / Limit | Notes |
-|----------|----------------|-------|
+|---|---|---|
 | **Files & Bundles** | **4 h** TTL · **5 MB** max · **100 MB** pool | Oldest evicted first; free account unlocks `ttl=` up to **14 d** |
-| **Workspace Dirs** | **7 d** sliding TTL (max **14 d**) · **50** edits history | Every add/edit/delete slides expiry forward; optional `&write=1` protection |
-| **Videos** (`video/*`) | **5 MB** / clip · **2 GB** ring buffer | Round-robin eviction (oldest upload first); plays inline with `Range/206` seeking |
+| **Workspace Dirs** | **7 d** sliding TTL (max **14 d**) · **50** edits history | Every add/edit/delete slides expiry forward; optional `&write=1` token |
+| **Videos** (`video/*`) | **5 MB** / clip · **2 GB** ring buffer | Round-robin eviction (oldest upload first); plays inline with `Range/206` |
 | **Audio** (`audio/*`) | **64 MB** / file · **2 GB** ring buffer | Audiobooks (`mp3`, `m4a`/`m4b`, `ogg`, `flac`, `wav`); plays inline with `Range/206` |
-| **Pics Galleries** (`/pics`) | **30 MB** / image · **90 d** · **20 GB** pool | Recompressed to ≤ 2048 px WebP (EXIF/GPS stripped, GIF/HEIC supported); 507 when full, never evicts |
-| **Retention** | **Indefinite** (never expires, never evicted) | Server-side `THROWAWAY_RETAIN_TOKEN`; `&show=1` creates public-write retained dirs |
+| **Pics Galleries** (`/pics`) | **30 MB** / image · **90 d** · **20 GB** pool | ≤ 2048 px kept lossless (metadata stripped); larger → WebP; 507 when full |
+| **Retention** | **Indefinite** (never expires, never evicted) | Server-side `THROWAWAY_RETAIN_TOKEN`; `&show=1` for public-write retained dirs |
 | **Rate limit** | **100 req/min** per IP | Public comments & spam flags carry separate stricter per-IP limits |
 
 ---
@@ -192,7 +245,7 @@ See **[`AGENTS.md`](AGENTS.md)** for the full semantics guide and **[`API.md`](A
 
 ### Files & Bundles
 | Method | Path | Action |
-|--------|------|--------|
+|---|---|---|
 | `POST` | `/?name=<file>[&ttl=][&share=][&once=1][&listed=1][&comments=0\|1][&slug=1]` | Upload a single file (raw body, multipart, or `?url=` remote import) |
 | `POST` | `/` | Upload a bundle (multipart, 2+ files under one URL) |
 | `GET` | `/<id>` · `/<id>/<file>` | Download / view inline (`?download=1`, `?raw=1`, `?thumb=1`, `Range/206`) |
@@ -203,7 +256,7 @@ See **[`AGENTS.md`](AGENTS.md)** for the full semantics guide and **[`API.md`](A
 
 ### Workspace Dirs & Element-Bound Comments
 | Method | Path | Action |
-|--------|------|--------|
+|---|---|---|
 | `POST` | `/?dir=1[&name=][&listed=1][&comments=0\|1][&tag=][&ttl=][&write=1][&show=1]` | Create (or add multipart files to) a dir |
 | `GET` | `/d` | List public (`listed=1`) dirs (`?q=`, `?tag=`, `?sort=`) |
 | `GET` | `/d/<key>` · `/d/<key>/<file>` | View dir listing (HTML/JSON), download `?zip=1`, or open a file (`?edit=1`, `?raw=1`) |
@@ -216,7 +269,7 @@ See **[`AGENTS.md`](AGENTS.md)** for the full semantics guide and **[`API.md`](A
 
 ### Public Search, Moderation & Pics Galleries
 | Method | Path | Action |
-|--------|------|--------|
+|---|---|---|
 | `GET` | `/browse[?q=&type=&tag=&sort=]` | Unified public search across files, bundles, dirs & galleries (HTML / JSON) |
 | `POST` | `/browse/flag` | Flag public spam (`kind`, `id`, `reason?`); auto-hides at 3 distinct reporters |
 | `GET` / `POST` | `/admin` · `/admin/action` | Admin moderation dashboard & API (`delete`, `unlist`, `dismiss`, `clear_comments`) |
@@ -226,7 +279,7 @@ See **[`AGENTS.md`](AGENTS.md)** for the full semantics guide and **[`API.md`](A
 
 ### Accounts, Discovery & Utilities
 | Method | Path | Action |
-|--------|------|--------|
+|---|---|---|
 | `POST` | `/api/auth/register` · `/api/auth/login` | Free email account — unlocks `ttl=` up to 14d (cookie or Bearer token) |
 | `POST` | `/render` | Render Markdown to HTML without storing |
 | `GET` | `/api` · `/help` · `/help/<topic>` · `/write_for_agents` | Live contract (incl. `safe_browsing` status), modular help & agent primer |
@@ -235,55 +288,75 @@ See **[`AGENTS.md`](AGENTS.md)** for the full semantics guide and **[`API.md`](A
 
 ---
 
-## 🛠️ Self-hosting & development
+## 🛠️ Self-hosting
 
-### Run locally in 10 seconds
+### Option A — Docker Compose (fastest)
+
+```bash
+git clone https://github.com/devskale/throway.git
+cd throway
+docker compose up -d
+# → http://localhost:8111/
+```
+
+### Option B — Local Python (stdlib + Pillow)
 
 ```bash
 git clone https://github.com/devskale/throway.git
 cd throway
 python3 -m venv .venv
-.venv/bin/pip install pillow        # optional: pillow-heif for HEIC galleries
+.venv/bin/pip install -r requirements.txt   # optional: server boots without Pillow too
 
-# Run locally on http://127.0.0.1:8111/ (THROWAWAY_PREFIX="" serves at root without nginx)
-THROWAWAY_PREFIX="" THROWAWAY_ROOT=./data STORE_PORT=8111 .venv/bin/python store.py
+# Serve at http://127.0.0.1:8111/ (THROWAWAY_PREFIX="" runs at root without nginx)
+THROWAWAY_PREFIX="" THROWAWAY_PUBLIC_BASE="http://127.0.0.1:8111" \
+  THROWAWAY_ROOT=./data STORE_PORT=8111 .venv/bin/python store.py
 ```
 
 ### Key environment variables
 
 | Variable | Default | Purpose |
-|----------|---------|---------|
+|---|---|---|
 | `THROWAWAY_ROOT` | `/srv/storage2/throway` | Storage root directory on disk |
 | `STORE_PORT` | `8111` | HTTP listen port |
 | `THROWAWAY_PREFIX` | `/throway` | External mount prefix (`""` for root) |
 | `THROWAWAY_PUBLIC_BASE` | `https://skale.dev/throway` | Canonical public base URL for links & `/api` |
 | `THROWAWAY_RETAIN_TOKEN` | *(unset)* | Comma-separated token(s) enabling indefinite retention & admin fallback |
-| `THROWAWAY_ADMIN_TOKEN` | *(unset)* | Dedicated token for `/admin` moderation |
-| `THROWAWAY_DEFAULT_PRIVATE_COMMENTS` | `1` | Default-on comments for private links (`0` to invert) |
-| `THROWAWAY_DEFAULT_PUBLIC_COMMENTS` | `0` | Default-off comments for `listed=1` links |
+| `THROWAWAY_ADMIN_TOKEN` | *(unset)* | Dedicated token(s) for `/admin` moderation |
+| `THROWAWAY_PRIVATE_COMMENTS_DEFAULT` | `1` | Default-on comments for private links (`0` to invert) |
+| `THROWAWAY_PUBLIC_COMMENTS_DEFAULT` | `0` | Default-off comments for `listed=1` links (`1` to enable) |
+| `THROWAWAY_SOCKET_TIMEOUT` | `30` | Per-connection socket timeout in seconds |
+| `THROWAWAY_TRUSTED_PROXIES` | *(loopback/RFC 1918)* | Extra trusted proxy IPs allowed to supply `X-Real-IP` / `X-Forwarded-For` |
+| `THROWAWAY_TRUSTED_PROXY_HOPS` | `0` *(auto)* | Explicit proxy hop count for rightmost `X-Forwarded-For` extraction |
+| `THROWAWAY_PICS_MAX_PIXELS` | `50000000` | Max decoded pixels per image upload (decompression-bomb cap) |
 
-> **Reverse proxy note:** Behind nginx, set `client_max_body_size 68m` on every proxy hop so 64 MB audio uploads reach the server's JSON limit handler instead of returning an nginx HTML 413.
+> **Reverse proxy note:** Behind nginx, set `client_max_body_size 68m;` and `proxy_set_header X-Real-IP $remote_addr;` on every proxy hop so 64 MB audio uploads reach the server's JSON limit handler and client IPs stay unspoofable.
 
-### Run the test suite
+### Development & test suite
 
 ```bash
+.venv/bin/pip install -r requirements.txt -r requirements-dev.txt
+
 # 512 behavior & unit tests (spawns real store.py subprocesses against tmp storage)
 .venv/bin/python -m pytest tests/ -q
 
-# Lint & release consistency check
-ruff check store.py throway/
+# Lint, framing/contract validators & release consistency check
+ruff check .
+.venv/bin/python scripts/validate-matrix.py
+.venv/bin/python scripts/validate-gaps.py
+.venv/bin/python scripts/validate-live.py
 bash scripts/release-check.sh
 ```
 
 ---
 
-## 📚 Documentation
+## 📚 Documentation & community
 
 - **[`AGENTS.md`](AGENTS.md)** — semantics & self-service guide for AI agents and scripts
 - **[`API.md`](API.md)** — complete endpoint, limit, and error reference
+- **[`SECURITY.md`](SECURITY.md)** — threat model, built-in protections & vulnerability reporting
+- **[`CONTRIBUTING.md`](CONTRIBUTING.md)** — local setup, test gates & contribution guide
+- **[`CONTEXT.md`](CONTEXT.md)** — architecture & domain glossary
 - **[`RELEASES.md`](RELEASES.md)** — full changelog from `1.0` to current
-- **[`CONTEXT.md`](CONTEXT.md)** — architecture & module map
-- **[`PRD.md`](PRD.md)** — product requirements
 
 ## 📄 License
 

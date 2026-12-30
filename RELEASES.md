@@ -1,11 +1,35 @@
 # throway — Releases
 
-**Current version:** `1.79.5`
+**Current version:** `1.79.6`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.79.6 — 2026-12-30 — Open-Source-GitHub-Polish, neue Screenshots, Docker & Community-Docs
+
+- **Neue Screenshots (`docs/screens/`):**
+  - `admin.png`: `/admin`-Moderations-Dashboard (Flagged Queue + Live Public
+    Items + `Dismiss`/`Unlist`/`Delete`/`Clear comments`).
+  - `upload-qr.png`: Upload-Ergebniskarte mit merkbarem Slug-Link,
+    Copy/Open/Edit/Delete-Aktionen, QR-Code und Live-Pool-/Medienring-Metern.
+- **`README.md` aufgewertet:**
+  - Alle 9 kuratierten Screenshots (Light/Dark-Hero, Markdown+Comments,
+    Split-Editor, Share+QR, Workspace-Dir, Unified Search, Admin-Moderation,
+    Event-Galerien) sauber gegliedert.
+  - Mermaid-Architektur- & Storage-Pool-Diagramm, 5-Primitiven-Übersicht,
+    Security-&-Privacy-Sektion, Docker-Compose-Quickstart und korrigierte
+    Env-Namen (`THROWAWAY_PRIVATE_COMMENTS_DEFAULT` /
+    `THROWAWAY_PUBLIC_COMMENTS_DEFAULT` + neue 1.79.5-Härtungs-Envs).
+- **Standard-GitHub-Repo-Dateien:**
+  - `Dockerfile` (non-root `python:3.12-slim` + `/api`-Healthcheck),
+    `docker-compose.yml`, `.dockerignore`, `requirements.txt`,
+    `requirements-dev.txt`.
+  - `SECURITY.md`, `CONTRIBUTING.md`, `.github/ISSUE_TEMPLATE/` (Bug/Feature),
+    `.github/PULL_REQUEST_TEMPLATE.md`, `.gitignore` erweitert.
+- **Beweise:** Alle 9 Screenshots visuell geprüft, alle README-Links &
+  Bildpfade validiert, `ruff` 0, `release-check.sh` grün.
 
 ## 1.79.5 — 2026-12-30 — Security-, Concurrency- & Runtime-Härtung (SOTA-Review P0–P2)
 

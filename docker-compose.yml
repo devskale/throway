@@ -1,0 +1,19 @@
+services:
+  throway:
+    build: .
+    container_name: throway
+    restart: unless-stopped
+    ports:
+      - "8111:8111"
+    environment:
+      THROWAWAY_ROOT: /data
+      THROWAWAY_PREFIX: ""
+      THROWAWAY_PUBLIC_BASE: "http://localhost:8111"
+      # Optional: enable indefinite retention & /admin moderation
+      # THROWAWAY_RETAIN_TOKEN: "change-me-long-random-token"
+      # THROWAWAY_ADMIN_TOKEN: "change-me-admin-token"
+    volumes:
+      - throway_data:/data
+
+volumes:
+  throway_data:
