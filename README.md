@@ -20,7 +20,7 @@ Upload a file, folder, mini-website, audiobook, or photo gallery — get a short
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screens/home-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/screens/home.png">
-    <img alt="throway homepage in light and dark mode with unified public search, latest uploads, most accessed docs, and drag-and-drop upload" src="docs/screens/home.png" width="100%">
+    <img alt="throway homepage in light and dark mode with drag-and-drop upload first, then public search and latest uploads" src="docs/screens/home.png" width="100%">
   </picture>
 </a>
 

@@ -35,10 +35,10 @@ def test_markers_present():
     for m in (
         "dropzone.min.css", "dropzone.min.js",
         "id=tab-files", "id=tab-text", "id=tab-link", "id=tab-gallery",
-        "v9.9.9", "4h (default)",
+        "v9.9.9", ">4 hours<",
         "'/throway/pics'", "'/throway/api'", "'/throway/help'",
         "id='homeSearchClear'", "class='gkbd'", "https://github.com/devskale/throway",
-        "Choose files — or drop them here", "since start",
+        "Choose files — or drop them here",
     ):
         assert m in h, m
     assert "noindex" not in h
@@ -46,11 +46,19 @@ def test_markers_present():
 
 def test_stats_rendered():
     h = index.page(STATS)
-    assert "<b>3</b>" in h                      # files_now
-    assert "<b>7</b>" in h                      # since_files
-    assert "pool: 2.0 MB of 100.0 MB" in h      # fmt via module formatter
-    assert "width:2%" in h                      # pct 2.1 -> 2
-    assert "since start" in h
+    assert "3 files stored &#183; 2.0 MB of 100.0 MB" in h   # fmt via module formatter
+    assert "class='stat'" not in h                           # 1.84.0: one line, no tiles
+
+
+def test_actions_come_first():
+    """1.84.0: the uploader opens the page; search, lists, status follow;
+    rarely used choices sit in a collapsed block per tab."""
+    h = index.page({**STATS, "latest_public": [{"kind": "file", "id": "x", "name": "n.txt", "url": "/x"}]})
+    order = [h.index(m) for m in ("class='uploader'", "id='up'", "id='onceSel'", "id='result'",
+                                  "id='homeSearchForm'", "id='latestUploads'", "class='links'", "class='status'")]
+    assert order == sorted(order)
+    assert h.count("<details class='opts'>") == 2 and "<details class='opts' open" not in h
+    assert "latestUploads" not in index.page(STATS)          # nothing public: no empty box
 
 
 def test_max_mb_substituted_not_leaked():

@@ -273,8 +273,8 @@ def test_homepage_counts_audio_in_its_own_ring(srv):
     st, _, raw = srv.get("/", headers=BROWSER)
     h = raw.decode()
     assert st == 200
-    assert "2 audio · ring 10 kB / 12 kB" in h and "audio ring: 10 kB of 12 kB" in h
-    assert "1 video · ring 1 kB / 3 kB" in h                            # video line format unchanged (1.73.0)
+    assert "2 audio &#183; 10 kB of 12 kB" in h and "audio ring: 10 kB of 12 kB" in h
+    assert "1 video &#183; 1 kB of 3 kB" in h
 
 
 # --- the ETag cache (in-process: the pure function) --------------------------

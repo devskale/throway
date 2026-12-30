@@ -209,7 +209,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.83.0"
+VERSION = "1.84.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -4234,8 +4234,6 @@ function copyDesc() {{
             "audio_bytes_now": media_b["audio"],
             "audio_pool_size": media.AUDIO_POOL,
             "max_audio_mb": media.AUDIO_MAX_FILE // (1024 * 1024),
-            "since_files": _since_start["files"],
-            "since_bytes": _since_start["bytes"],
             "version": VERSION,
             "ttl_hours": TTL_HOURS,
             "prefix": PREFIX,
@@ -4245,7 +4243,6 @@ function copyDesc() {{
         }
         _pub = browse.home_lists(self._kit(), ttl_hours=TTL_HOURS, limit=5)
         stats["latest_public"] = _pub["latest"]
-        stats["popular_public"] = _pub["popular"]
         stats["public_total"] = _pub["total"]
         self._send(200, moderation.with_admin_bar(self._kit(), index.page(stats)), "text/html; charset=utf-8", {"Vary": "User-Agent"})
 

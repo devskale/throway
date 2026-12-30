@@ -230,18 +230,22 @@ def test_expired_object_gives_html_page_for_browsers(srv, tmp_path):
 
 # ---------------------------------------------------------------- Homepage
 
+def store_version(srv):
+    return json.loads(srv.get("/api")[2])["version"]
+
+
 def test_polish_161(srv):
     """1.61.0: Taxonomie/Copy der Homepage, Dir-Seite (nowrap, File-Button,
     Danger, Icon), Editor (Save/Append, ⌘S, Ungespeichert-Warnung), 404."""
     st, _, body = srv.get("/", headers=NAV)
     h = body.decode()
-    assert ">Pics</button>" in h and "Gallery</button>" not in h       # Tab heisst wie die Karte
+    assert ">Photos</button>" in h                                    # 1.84.0: Alltagswort statt "Pics"
     import re as _re
     human = _re.sub(r"<details class='agents'>.*?</details>", "", h, flags=_re.S)
     assert "ttl=" not in human                                        # kein Jargon in Menschen-Text
-    assert h.count("class='version'") == 1 and h.index("class='version'") > h.index("<nav class='links'")
+    assert h.count(">v" + store_version(srv)) == 1 and h.index("class='status'") > h.index("<nav class='links'")
     assert "Choose files — or drop them here" in h and "class='pastehint'" in h
-    assert "browse galleries" in h
+    assert "all galleries" in h
     srv.post("/?dir=1&name=polish-1")
     body, ctype = multipart([("n.txt", b"hi", "text/plain"), ("p.png", b"\x89PNG", "image/png")])
     srv.post("/d/polish-1", data=body, headers={"Content-Type": ctype})

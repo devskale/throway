@@ -57,32 +57,48 @@ def _fmt_size(n):
     return f"{n / (1024 * 1024 * 1024):.1f} GB"
 
 
-def _media_ring_lines(stats):
-    """1.73.0/1.75.0: one line per media ring (video, audio) under the pool
-    meter — media never counts against the throwaway pool. A ring without
-    a budget in the stats renders no line (tests, older callers)."""
-    out = []
+def _status_line(stats):
+    """1.84.0: one small line instead of the stat tiles — files in the pool,
+    plus one entry per media ring that holds something."""
+    n, b, pool = stats["files_now"], stats["bytes_now"], stats["pool_size"]
+    out = [f"<span title='pool: {_fmt_size(b)} of {_fmt_size(pool)}'>"
+           f"{n} {'file' if n == 1 else 'files'} stored &#183; {_fmt_size(b)} of {_fmt_size(pool)}</span>"]
     for key, singular, plural in (("video", "video", "videos"), ("audio", "audio", "audio")):
-        pool = stats.get(key + "_pool_size") or 0
-        if not pool:
-            continue
+        ring = stats.get(key + "_pool_size") or 0
         n = stats.get(key + "_files_now") or 0
+        if not ring or not n:
+            continue
         b = stats.get(key + "_bytes_now") or 0
-        out.append(f"<div class='sub' title='{key} ring: {_fmt_size(b)} of {_fmt_size(pool)} — "
-                   f"oldest upload evicted first'>{n} {singular if n == 1 else plural} · ring "
-                   f"{_fmt_size(b)} / {_fmt_size(pool)}</div>")
+        out.append(f"<span title='{key} ring: {_fmt_size(b)} of {_fmt_size(ring)} — oldest upload "
+                   f"evicted first'>{n} {singular if n == 1 else plural} &#183; "
+                   f"{_fmt_size(b)} of {_fmt_size(ring)}</span>")
     return "".join(out)
 
 
-def _public_discovery(stats, prefix):
-    """1.77.0: Google-style public search bar + Latest uploads & Most accessed
-    public docs right on the homepage (strictly listed=1 objects only)."""
-    latest = stats.get("latest_public") or []
-    popular = stats.get("popular_public") or []
+def _options(ids, ttl_hours, folder=False, filename=False):
+    """The choices most uploads never need — collapsed under the button."""
+    row = "<label class='mode'><input type='checkbox' id='{}'>{}</label>"
+    return (
+        "<details class='opts'><summary>Options</summary><div class='optgrid'>"
+        + (row.format("dirMode", "Make it a folder I can add to later") if folder else "")
+        + row.format(ids["once"], "Delete after the first download")
+        + row.format(ids["pub"], "List publicly, so anyone can find it")
+        + f"<label class='field'>Keep for <select id='{ids['ttl']}'>"
+        f"<option value=''>{ttl_hours} hours</option>"
+        "<option value='24h'>24 hours</option><option value='7d'>7 days</option>"
+        "<option value='14d'>14 days</option></select></label>"
+        + ("<label class='field'>File name <input id='createName' placeholder='e.g. note.txt'></label>"
+           if filename else "")
+        + f"<label class='field'>Link name <input id='{ids['share']}' placeholder='e.g. my-note' maxlength=32></label>"
+        "</div></details>")
 
-    def _rows(items, show_views=False):
-        if not items:
-            return "<li class='pempty'>No public uploads yet — tick <b>public</b> below to list yours.</li>"
+
+def _public_discovery(stats, prefix):
+    """Public search and the latest public uploads (strictly listed=1 objects).
+    1.84.0: below the uploader, one list; popular items are one link away."""
+    latest = stats.get("latest_public") or []
+
+    def _rows(items):
         out = []
         for e in items:
             kind = _html.escape(e.get("kind") or "file")
@@ -90,11 +106,7 @@ def _public_discovery(stats, prefix):
             lbl = kind if kind in ("dir", "bundle", "gallery") else fam
             name = _html.escape(e.get("name") or e.get("id") or "")
             url = _html.escape(e.get("url") or "#")
-            if show_views:
-                v = int(e.get("views") or 0)
-                meta = f"{v} {'view' if v == 1 else 'views'}"
-            else:
-                meta = _html.escape(e.get("detail") or "")
+            meta = _html.escape(e.get("detail") or "")
             obj_id = _html.escape(e.get("id") or "")
             out.append(
                 f"<li><span class='pbadge pb-{kind}'>{lbl}</span>"
@@ -112,33 +124,23 @@ def _public_discovery(stats, prefix):
         f"stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>"
         f"<circle cx='11' cy='11' r='8'/><path d='m21 21-4.35-4.35'/></svg>"
         f"<input type='search' id='homeSearch' name='q' "
-        f"placeholder='Search public files, dirs, bundles &amp; galleries…' "
+        f"placeholder='Search public uploads…' "
         f"autocomplete='off' spellcheck='false' enterkeyhint='search' aria-label='Search public documents'>"
         f"<button type='button' class='gclear' id='homeSearchClear' aria-label='Clear search' hidden>&times;</button>"
         f"<kbd class='gkbd' aria-hidden='true' title='Press / to search'>/</kbd>"
         f"<button type='submit' class='gsub'>Search</button>"
         f"</form>"
-        f"<div class='pubgrid'>"
-        f"<div class='pubcard' id='latestUploads'>"
-        f"<div class='pubhead'><b>Latest uploads</b><a href='{prefix}/browse'>all &#8594;</a></div>"
-        f"<ul class='publist'>{_rows(latest, show_views=False)}</ul>"
-        f"</div>"
-        f"<div class='pubcard' id='mostAccessed'>"
-        f"<div class='pubhead'><b>Most accessed docs</b><a href='{prefix}/browse?sort=views'>all &#8594;</a></div>"
-        f"<ul class='publist'>{_rows(popular, show_views=True)}</ul>"
-        f"</div>"
-        f"</div>"
-        f"</section>"
+        + (f"<div class='pubcard' id='latestUploads'>"
+           f"<div class='pubhead'><b>Latest public uploads</b><span>"
+           f"<a href='{prefix}/browse?sort=views'>popular</a> &#183; "
+           f"<a href='{prefix}/browse'>all</a></span></div>"
+           f"<ul class='publist'>{_rows(latest)}</ul></div>" if latest else "")
+        + "</section>"
     )
 
 
 def page(stats):
     """Render the homepage as one HTML string (pure — see module docstring)."""
-    files_now = stats["files_now"]
-    bytes_now = stats["bytes_now"]
-    pool_size = stats["pool_size"]
-    since_files = stats["since_files"]
-    since_bytes = stats["since_bytes"]
     version = stats["version"]
     ttl_hours = stats["ttl_hours"]
     prefix = stats["prefix"]
@@ -206,8 +208,7 @@ def page(stats):
             },
         ],
     }).replace("<", "\\u003c")
-    pct = 100.0 * bytes_now / pool_size
-    audio_note = f" &#183; audio up to {stats['max_audio_mb']} MB" if stats.get("max_audio_mb") else ""
+    audio_note = f", audio up to {stats['max_audio_mb']} MB" if stats.get("max_audio_mb") else ""
     h = ("<!doctype html><html lang=en><head><meta charset=utf-8>"
          f"{_META_MOBILE}"
          f"<title>{_html.escape(seo_title)}</title>"
@@ -235,7 +236,7 @@ def page(stats):
          "<div class='hauth'>"
          "<div id='hauthAnon' class='hrow'>"
          "<button type=button class='hbtn ghost' id='hLogin'>Log in</button>"
-         "<button type=button class='hbtn pill' id='hReg'>Register</button>"
+         "<button type=button class='hbtn ghost' id='hReg'>Register</button>"
          "</div>"
          "<button type=button class='chip' id='hauthUser' hidden>"
          "<span class='avatar' id='hAvatar'>?</span><span id='hWho'></span>"
@@ -257,29 +258,19 @@ def page(stats):
          "</div>"
          "</div>"
          "</div></header>"
-         "<p class='lede'>Upload a file, a folder or a photo gallery and share the link — it"
-         " deletes itself afterwards. No account needed; a free one keeps links alive longer."
-         " Nothing here is private or permanent.</p>"
-         + _public_discovery(stats, prefix) +
-         "<ul class='feats'>"
-         "<li><b>Files</b> — one link per upload<small>images and text open right in the browser; several files become one bundle link</small></li>"
-         "<li><b>Bundles</b> — many files, one link<small>a mini website (index.html) just works; everyone else gets a zip</small></li>"
-         "<li><b>Dirs</b> — a folder link you keep adding to<small>lives 7 days, every change extends it; every edit is in the history; free account: up to 14 days</small></li>"
-         "<li><b>Pics</b> — a photo gallery for an event<small>guests upload from their phones, images live 90 days, you get an admin link</small>"
-         "<a class='more' href='" + prefix + "/pics'>browse galleries</a></li>"
-         "</ul>"
+         f"<p class='lede'>Upload something, share the link. It deletes itself after {ttl_hours} hours. No account needed.</p>"
          "<div class='uploader'>"
          "<div class='tabs' role='tablist' aria-label='Upload type'>"
          "<button type=button role=tab id=tab-files data-mode=files aria-controls=panel-files aria-selected=true tabindex=0>Files</button>"
          "<button type=button role=tab id=tab-text data-mode=text aria-controls=panel-text aria-selected=false tabindex=-1>Text</button>"
          "<button type=button role=tab id=tab-link data-mode=link aria-controls=panel-link aria-selected=false tabindex=-1>Link</button>"
-         "<button type=button role=tab id=tab-gallery data-mode=gallery aria-controls=panel-gallery aria-selected=false tabindex=-1>Pics</button>"
+         "<button type=button role=tab id=tab-gallery data-mode=gallery aria-controls=panel-gallery aria-selected=false tabindex=-1>Photos</button>"
          "</div>"
          "<div class='panel' id='panel-files' role='tabpanel' aria-labelledby='tab-files'>"
          "<div id='drop' class='dropzone'>"
          "<div class='dz-message'>"
          "<div class='big'>Choose files — or drop them here</div>"
-         "<div class='sub'>one or many files <span class='pastehint'>&#183; paste an image with &#8984;V / Ctrl+V</span></div>"
+         "<div class='sub'>one file or many <span class='pastehint'>&#183; paste an image with &#8984;V / Ctrl+V</span></div>"
          "</div></div>"
          # 1.60.0: No-JS-Fallback — Dropzone kommt aus einem CDN; ohne JS/CDN
          # blieb der Files-Tab tot. Plain-Formular (Dateien only), per
@@ -291,41 +282,18 @@ def page(stats):
          "</form>"
          "<div class='controls'>"
          "<button id='up'>Upload</button>"
-         "<label class='mode'><input type='checkbox' id='dirMode'>create a <b>dir</b></label>"
-         "<label class='mode'><input type='checkbox' id='onceSel'>download <b>once</b></label>"
-         "<label class='mode' title='list this upload in the public index /browse — anyone can find and open it'><input type='checkbox' id='pubSel'><b>public</b></label>"
-         "<label class='mode'>live <select id='ttlSel'>"
-         "<option value=''>" + str(ttl_hours) + "h (default)</option>"
-         "<option value='24h'>24h</option>"
-         "<option value='7d'>7d</option>"
-         "<option value='14d'>14d (max)</option>"
-         "</select></label>"
          "</div>"
-         "<div class='shareline'><label class='mode'>share name</label>"
-         "<input id='shareSel' placeholder='optional, e.g. my-note' maxlength=32>"
-         "<span class='hint'>a memorable link instead of a random one, e.g. my-note</span>"
-         "</div>"
-         f"<div class='limits'>{stats['max_mb']} MB per file{audio_note} &#183; lives 4 h &#183; <a href='{prefix}/help/account'>free account</a>: up to 14 days</div>"
+         + _options({"once": "onceSel", "pub": "pubSel", "ttl": "ttlSel", "share": "shareSel"},
+                    ttl_hours, folder=True) +
+         f"<div class='limits'>Up to {stats['max_mb']} MB per file{audio_note}. Anyone with the link can open it."
+         f" <a href='{prefix}/help/account'>Free account</a>: keep links up to 14 days.</div>"
          "</div>"
          "<div class='panel' id='panel-text' role='tabpanel' aria-labelledby='tab-text' hidden>"
-         "<textarea id='createText' placeholder='Paste or type text to share…' rows=8></textarea>"
-         "<div class='createbar'>"
-         "<input id='createName' placeholder='filename (optional, e.g. note.txt)' style='flex:1;min-width:180px'>"
-         "<label class='mode' title='the file auto-deletes after the first download'><input type='checkbox' id='createOnce'>download once</label>"
-         "<label class='mode' title='list this text in the public index /browse'><input type='checkbox' id='createPub'>public</label>"
-         "<label class='mode'>live <select id='createTtl'>"
-         "<option value=''>" + str(ttl_hours) + "h (default)</option>"
-         "<option value='24h'>24h</option>"
-         "<option value='7d'>7d</option>"
-         "<option value='14d'>14d (max)</option>"
-         "</select></label>"
-         "<button id='create'>Create</button>"
-         "</div>"
-         "<div class='shareline'><label class='mode'>share name</label>"
-         "<input id='createShare' placeholder='optional, e.g. my-note' maxlength=32>"
-         "<span class='hint'>a memorable link instead of a random one, e.g. my-note</span>"
-         "</div>"
-         f"<div class='limits'>becomes a text file with its own link &#183; lives 4 h &#183; <a href='{prefix}/help/account'>free account</a>: up to 14 days</div>"
+         "<textarea id='createText' placeholder='Paste or type text to share…' rows=6></textarea>"
+         "<div class='controls'><button id='create'>Create link</button></div>"
+         + _options({"once": "createOnce", "pub": "createPub", "ttl": "createTtl", "share": "createShare"},
+                    ttl_hours, filename=True) +
+         "<div class='limits'>Anyone with the link can open it.</div>"
          "</div>"
          "<div class='panel' id='panel-link' role='tabpanel' aria-labelledby='tab-link' hidden>"
          "<div class='linkrow'>"
@@ -333,12 +301,12 @@ def page(stats):
          "<input id='linkName' placeholder='filename (optional)'>"
          "<button id='linkGo'>Import</button>"
          "</div>"
-         "<div class='limits'>the server fetches the URL and hosts it here &#183; &#8804; 5 MB, public http(s) URLs only &#183; lives 4h</div>"
+         f"<div class='limits'>throway fetches the file and gives you a link to the copy. Public addresses only, up to {stats['max_mb']} MB.</div>"
          "</div>"
          "<div class='panel' id='panel-gallery' role='tabpanel' aria-labelledby='tab-gallery' hidden>"
          "<div class='galbar'>"
-         "<input id='galName' type='text' placeholder='gallery name, e.g. hochzeit-2026' maxlength=80>"
-         "<label class='mode'><input type='checkbox' id='galListed'> listed</label>"
+         "<input id='galName' type='text' placeholder='gallery name, e.g. summer-party' maxlength=80>"
+         "<label class='mode'><input type='checkbox' id='galListed'> public</label>"
          "<button type=button id='galCreate' title='create the gallery now — you can add images any time'>Create gallery</button>"
          "<a class='mode' href='" + prefix + "/pics' style='color:var(--accent);text-decoration:none'>all galleries &#8594;</a>"
          "</div>"
@@ -347,38 +315,28 @@ def page(stats):
          "<rect x='3' y='3' width='18' height='18' rx='2'/><circle cx='8.5' cy='8.5' r='1.5'/>"
          "<path d='M21 15l-5-5L5 21'/></svg>"
          "<div class=big>Drop images here, or click to choose</div>"
-         "<div class=sub>JPG · PNG · WebP · GIF · HEIC — max 30 MB, downscaled to 2048 px · or just paste (⌘/Ctrl+V)</div>"
+         "<div class=sub>JPG, PNG, WebP, GIF or HEIC, up to 30 MB each</div>"
          "</div>"
          "<input id='galFile' type='file' accept='image/*' multiple class=srinput>"
          "<div id='galRows'></div>"
          "<div id='galResult'></div>"
-         "<div class='limits'>max 30 MB per image, downscaled in your browser to &#8804; 2048 px &#183; images live 90 days &#183; you get a private admin link (hide / delete / reorder)</div>"
+         "<div class='limits'>Guests can add photos too. Photos stay for 90 days. You get a private admin link to hide, delete or reorder them.</div>"
          "</div>"
          "</div>"
          "<div id='status'></div>"
          "<div id='result'></div>"
-         "<div class='stats'>"
-         f"<div class='stat'><b>{files_now}</b><span>{'file' if files_now == 1 else 'files'}</span>"
-         f"<div class='sub'>{_fmt_size(bytes_now)}</div>"
-         f"<div class='meter' title='pool: {_fmt_size(bytes_now)} of {_fmt_size(pool_size)}'><i style='width:{min(100, pct) if pct >= 2 else (2 if bytes_now > 0 else 0):.0f}%'></i></div>"
-         f"{_media_ring_lines(stats)}"
-         f"<div class='when'>now</div></div>"
-         f"<div class='stat'><b>{since_files}</b><span>{'file' if since_files == 1 else 'files'}</span>"
-         f"<div class='sub'>{_fmt_size(since_bytes)}</div>"
-         f"<div class='when'>since start</div></div>"
-         "</div>"
+         + _public_discovery(stats, prefix) +
          "<nav class='links' aria-label='Footer navigation'>"
-         f"<a href='{prefix}/pics'>pics</a>"
-         f"<a href='{prefix}/browse'>public</a>"
+         f"<a href='{prefix}/browse'>Public uploads</a>"
+         f"<a href='{prefix}/pics'>Galleries</a>"
+         f"<a href='{prefix}/help'>Help</a>"
          f"<a href='{prefix}/api'>API</a>"
-         f"<a href='{prefix}/help'>help</a>"
-         f"<a href='{prefix}/write_for_agents'>for agents</a>"
-         f"<a href='{prefix}/releases'>releases</a>"
-         f"<a href='{prefix}/report'>report abuse</a>"
+         f"<a href='{prefix}/write_for_agents'>For agents</a>"
+         f"<a href='{prefix}/report'>Report abuse</a>"
          "<a href='https://github.com/devskale/throway' target='_blank' rel='noopener noreferrer'>GitHub</a>"
-         f"<span class='version'>v{version}</span>"
          "</nav>"
-         "<details class='agents'><summary>Agent info — this page is machine-readable</summary><pre>" + _html.escape(stats["agent_description"]) + "</pre></details>"
+         f"<div class='status'>{_status_line(stats)}<a href='{prefix}/releases'>v{version}</a></div>"
+         "<details class='agents'><summary>For scripts and AI agents</summary><pre>" + _html.escape(stats["agent_description"]) + "</pre></details>"
          f"<script src='{DROPZONE_JS}'></script>"
          f"<script src='{QR_JS}'></script>"
          f"<script src='{prefix}/assets/{_INDEX_JS_URL}?v={version}' defer></script>"

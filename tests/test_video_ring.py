@@ -87,7 +87,7 @@ def test_api_help_and_homepage_carry_the_ring(srv):
     st, _, body = srv.get("/help/limits")
     assert st == 200 and "- Video pool:" in body.decode()
     st, _, body = srv.get("/", headers={"User-Agent": "Mozilla/5.0"})
-    assert st == 200 and "video ring" in body.decode()
+    assert st == 200 and "video ring" not in body.decode()   # 1.84.0: an empty ring is not news
 
 
 def test_video_is_an_ordinary_file_with_a_delete_path(srv):
@@ -205,7 +205,7 @@ def test_homepage_counts_videos_in_their_own_ring(srv):
     assert st == 200
     h = body.decode()
     # homepage formats with index._fmt_size (2 kB / 3 kB), the help with video.human (2.9 kB)
-    assert "2 videos · ring 2 kB / 3 kB" in h and "video ring: 2 kB of 3 kB" in h
+    assert "2 videos &#183; 2 kB of 3 kB" in h and "video ring: 2 kB of 3 kB" in h
     assert srv.delete(f"/{v1}")[0] == 200
     st, _, body = srv.get("/", headers={"User-Agent": "Mozilla/5.0"})
     assert "1 video" in body.decode()

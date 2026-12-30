@@ -316,15 +316,13 @@ def test_views_tracking_sort_and_homepage_discovery(srv):
     assert views_file.exists()
     assert priv["id"] not in views_file.read_text(encoding="utf-8")
 
-    # Homepage (browser UA) shows Google-style search bar + Latest uploads + Most accessed docs
+    # Homepage (browser UA): search + latest uploads; popular items one link away (1.84.0)
     st, _, raw = srv.get("/", headers=BROWSER)
     assert st == 200
     html = raw.decode("utf-8")
     assert "id='homeSearchForm'" in html and "id='homeSearch'" in html
-    assert "id='latestUploads'" in html and "id='mostAccessed'" in html
-    assert "Latest uploads" in html and "Most accessed docs" in html
-    assert "popular-dir" in html and "3 views" in html
-    assert "first-doc.md" in html and "1 view" in html
+    assert "id='latestUploads'" in html and "/browse?sort=views'" in html
+    assert "popular-dir" in html and "first-doc.md" in html
     assert "second&lt;b&gt;doc.txt" in html and "second<b>doc.txt" not in html
     assert "private-never-shown" not in html
 

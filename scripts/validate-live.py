@@ -161,7 +161,7 @@ def multipart(files):
     return b"".join(out), f"multipart/form-data; boundary={b}"
 
 
-SFX = str(time.time())[-6:]
+SFX = f"{time.time_ns() // 1000 % 10**6:06d}"   # nur Ziffern: str(time()) endete selten auf "5.1234"
 
 
 # --- Check-Gruppen -----------------------------------------------------------

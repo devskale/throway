@@ -88,8 +88,9 @@ curl "$BASE/browse?q=release+docs&type=all"
     Each public item carries a `views` counter (only tracked for `listed=1`
     objects on real `GET` reads; private IDs are never recorded).
 - **Homepage discovery (`GET /`):** browsers see a Google-style search bar
-  submitting to `/browse`, plus **Latest uploads** and **Most accessed docs**
-  cards (strictly `listed=1` objects only).
+  submitting to `/browse` and the **latest public uploads** (strictly
+  `listed=1` objects only), below the uploader. Popular items:
+  `/browse?sort=views`.
 - **Dirs-only index:** `GET $BASE/d` still lists only public dirs (now with
   multi-term `?q=`, `?tag=` AND filter, and a Web search/sort UI).
   `listed=1` with `share=` is a 400 (a share is a dir — create it with
@@ -99,8 +100,8 @@ curl "$BASE/browse?q=release+docs&type=all"
 - **Breaking note for `/browse` consumers:** before 1.76.0 `/browse`
   listed every live single file; it now lists published objects only —
   agents that relied on enumeration must upload with `listed=1`.
-- The homepage has a **public** checkbox on the Files and Text tabs (adds
-  `listed=1`) and a `public` link to the index.
+- The homepage offers **List publicly** under Options on the Files and Text
+  tabs (adds `listed=1`) and links to the index.
 
 - **Spam flagging & admin moderation (since 1.78.0, topic `moderation`):**
   - `POST $BASE/browse/flag` (`kind=file|bundle|dir|gallery`, `id=<id>`,
