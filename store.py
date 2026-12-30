@@ -210,7 +210,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.79.6"
+VERSION = "1.79.7"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)

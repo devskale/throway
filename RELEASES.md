@@ -1,11 +1,29 @@
 # throway — Releases
 
-**Current version:** `1.79.6`
+**Current version:** `1.79.7`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.79.7 — 2026-12-30 — Homepage-Feinschliff: `.gsearch` & `nav.links`
+
+- **`.gsearch` (`throway/index.py`, `throway/static/index.css`, `index.js`):**
+  - `/` Fokus-Shortcut + subtiler `<kbd>/</kbd>`-Hinweis (auf Touch/Mobile &
+    bei Fokus automatisch ausgeblendet), `Escape` zum Leeren/Blur, einheitlicher
+    Clear-Button (`#homeSearchClear`) statt nativem WebKit-`×`, sauberer
+    Leer-Submit direkt auf `/browse`.
+  - Kontraststärkerer Fokus-Ring (Light & Dark), Icon-Tint bei Fokus,
+    `16px` Eingabegröße auf Mobile (kein iOS-Auto-Zoom).
+- **`nav.links` (`throway/index.py`, `throway/static/index.css`):**
+  - Fix: `.version`-Badge wurde auf Desktop durch fehlendes `align-items:center`
+    auf `44px` Höhe und auf Mobile durch `flex-basis:100%` auf volle Breite
+    gezogen — jetzt sauber zentrierte, rechtsbündige Monospace-Pill (`24px`
+    hoch, auf Mobile kompakt), dezente obere Trennlinie + GitHub-Link.
+- **Beweise:** Headless-Chromium Light/Dark/Mobile-Geometrie & JS-Flow-Test
+  (`/` → tippen → Clear), `pytest tests/test_index.py tests/test_public_search.py`
+  grün, `node --check` + `ruff` 0 + `release-check.sh` grün.
 
 ## 1.79.6 — 2026-12-30 — Open-Source-GitHub-Polish, neue Screenshots, Docker & Community-Docs
 

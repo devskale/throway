@@ -664,6 +664,46 @@
   }
   initAuth();
 
+  /* 1.79.7: homepage .gsearch UX — '/' shortcut, clear button, clean empty submit */
+  (function initHomeSearch() {
+    var form = $('homeSearchForm'), inp = $('homeSearch'), clr = $('homeSearchClear');
+    if (!form || !inp) return;
+    function sync() {
+      var has = !!inp.value.trim();
+      form.classList.toggle('has-val', has);
+      if (clr) clr.hidden = !has;
+    }
+    inp.addEventListener('input', sync);
+    sync();
+    if (clr) {
+      clr.addEventListener('click', function () {
+        inp.value = '';
+        sync();
+        inp.focus();
+      });
+    }
+    form.addEventListener('submit', function (ev) {
+      if (!inp.value.trim()) {
+        ev.preventDefault();
+        location.href = form.getAttribute('action') || (PREFIX + '/browse');
+      }
+    });
+    inp.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') {
+        if (inp.value) { inp.value = ''; sync(); }
+        else inp.blur();
+      }
+    });
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key !== '/' || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      var a = document.activeElement, t = a && a.tagName;
+      if (t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT' || (a && a.isContentEditable)) return;
+      ev.preventDefault();
+      inp.focus();
+      inp.select();
+    });
+  })();
+
   /* 1.78.0: spam flag button on homepage public lists */
   document.addEventListener('click', function (ev) {
     var b = ev.target && ev.target.closest ? ev.target.closest('.pflag') : null;
