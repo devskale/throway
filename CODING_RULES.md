@@ -52,6 +52,10 @@ A trailing slash on the package dir flattens its contents into
   `/etc/nginx/lubu.skale.dev.bak-20261216-1750`. Ritual je Hop: Backup →
   Edit mit Eindeutigkeits-Assert → `nginx -t` → `systemctl reload nginx`
   (Restore bei fehlendem Test).
+- **Sandbox auf lubu** (Vorfall 2026-12-30): Drop-in `sandbox.conf`
+  (`ProtectSystem=strict`, `ReadWritePaths=/srv/storage2/throway /var/www/store`).
+  Neue Schreibpfade dort eintragen, sonst `EROFS`. Der Datenordner muss vor dem
+  Start existieren. Schreibende/löschende Tests nur gegen eine lokale Instanz.
 - **Retain-Token-Verlust** (Retro hard-validate): das Token steht
   shuttle-frei im Drop-in — `ssh lubu 'sudo cat
   /etc/systemd/system/throway-store.service.d/retain.conf'`. Die /tmp-Kopie

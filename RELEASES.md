@@ -1,11 +1,23 @@
 # throway — Releases
 
-**Current version:** `1.79.9`
+**Current version:** `1.79.10`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.79.10 — 2026-12-30 — Bugfix: Upload-Beispiele mit `curl -T` scheiterten
+
+- **Doku:** `curl -T` sendet `PUT`, Uploads brauchen aber `POST` — die beiden
+  Beispiele in `API.md` (HTML-Rendering) liefen auf `404`. Jetzt
+  `--data-binary @datei`.
+- **Hint statt Sackgasse:** `PUT` auf ein unbekanntes Ziel nennt im 404 den
+  richtigen Upload-Befehl.
+- **Betrieb (`CODING_RULES.md`):** Der Dienst läuft auf lubu in einer systemd-
+  Sandbox und darf nur `/srv/storage2/throway` und `/var/www/store` schreiben.
+- `.links/` (lokale Symlinks) steht in `.gitignore`.
+- **Beweise:** `tests/test_edit_contract.py` +2.
 
 ## 1.79.9 — 2026-12-30 — Security: Pfad-Angriffe konnten den Speicher löschen und Interna lesen
 

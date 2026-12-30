@@ -389,10 +389,10 @@ useful as a file, useless as a phishing page. `GET /api` shows
 
 ```bash
 # anonymous: a download (the response carries "renderable": false + "render_hint")
-curl -T page.html "https://skale.dev/throway/?name=page.html"
+curl --data-binary @page.html "https://skale.dev/throway/?name=page.html"
 
 # with identity (retain token or account session): a page
-curl -T page.html -H "Authorization: Bearer <token>" "https://skale.dev/throway/?name=page.html"
+curl --data-binary @page.html -H "Authorization: Bearer <token>" "https://skale.dev/throway/?name=page.html"
 
 # flip an existing file / bundle / dir (idempotent; 401 without identity)
 curl -X POST -H "Authorization: Bearer <token>" "https://skale.dev/throway/<id>?render=1"

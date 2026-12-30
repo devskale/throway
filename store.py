@@ -209,7 +209,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.79.9"
+VERSION = "1.79.10"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -3480,8 +3480,12 @@ class Handler(BaseHTTPRequestHandler):
                              hint=f"PUT/PATCH {PUBLIC_BASE}/d/<key>/<file>; add files: "
                                   f"POST {PUBLIC_BASE}/d/<key>; see {PUBLIC_BASE}/help/dirs")
         fid = parts[0]
+        # curl -T sendet PUT: der haeufigste Upload-Fehlversuch (1.79.10)
+        _upload_hint = (f"PUT edits an existing object; to upload a new file use POST: "
+                        f"curl --data-binary @file.txt '{PUBLIC_BASE}/?name=file.txt' "
+                        f"(curl -T sends PUT) — see {PUBLIC_BASE}/help/files")
         if not fid or fid.endswith(".meta"):
-            return self._err(404, "not found")
+            return self._err(404, "not found", hint=_upload_hint)
         fp = _id_path(fid)
         if os.path.isdir(fp) and fid not in (DIR_NS, pics.NS):
             # Bundle: existiert, ist aber nicht editierbar — 403, nicht
@@ -3491,7 +3495,7 @@ class Handler(BaseHTTPRequestHandler):
                              hint=f"need editable files? upload a dir instead: POST {PUBLIC_BASE}/"
                                   f"?dir=1&name=<name> (multipart) — see /help/dirs")
         if not os.path.isfile(fp):
-            return self._err(404, "not found")
+            return self._err(404, "not found", hint=_upload_hint)
         # 1.56.0 — PUT /<id>?ttl=… mit leerem Body: Lifetime verlängern
         # (Dateien; registrierte Session bis 14 d, anonym bis 4 h —
         # dieselbe Stufen-Logik wie beim Upload).

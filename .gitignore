@@ -12,3 +12,6 @@ stats.json
 # issues container link (repo-local)
 .work
 .handoff
+
+# lokale Symlinks auf Nachbarprojekte
+.links

@@ -180,3 +180,14 @@ def test_render_limits_and_spec(srv):
         assert k in eps and eps[k]["ns"] in ("core",) and eps[k]["help"], k
     assert eps["render"]["help"].endswith("/help/markdown")
     assert "201" in eps["edit_dir_file"]["note"] and "prepend" in eps["append_text"]["note"]
+
+
+@pytest.mark.parametrize("path", ["/?name=file.txt", "/file.txt?name=file.txt"])
+def test_put_upload_attempt_names_the_post_command(tmp_path, path):
+    """curl -T sendet PUT (je nach curl-Version mit angehaengtem Dateinamen)."""
+    s = Server(str(tmp_path))
+    try:
+        st, _, body = s.put(path, data=b"x", headers={"User-Agent": "curl/8"})
+        assert st == 404 and "--data-binary @file.txt" in json.loads(body)["hint"]
+    finally:
+        s.stop()
