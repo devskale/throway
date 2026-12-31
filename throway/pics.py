@@ -366,8 +366,9 @@ def pics_size(root):
 
 def remove_pic(root, pid):
     """Delete one image + all its sidecars. Idempotent."""
-    for p in (_path(root, pid), _meta_path(root, pid),
-              _path(root, pid) + ".thumb"):
+    fp = _path(root, pid)
+    for p in (fp, _meta_path(root, pid), fp + ".thumb",
+              *(f"{fp}.thumb{w}" for w in THUMB_WIDTHS)):      # 1.87.8: srcset widths too
         try:
             os.remove(p)
         except OSError:
@@ -399,6 +400,12 @@ def sweep(root, now=None):
         return
     for f in names:
         if not _ID.match(f):
+            # 1.87.8: thumbs whose image is gone (left behind before 1.87.8,
+            # or finished by the warmer during the delete)
+            base, _, width = f.partition(".thumb")
+            if _ID.match(base) and (width.isdigit() or f == base + ".thumb") \
+                    and not os.path.exists(_path(root, base)):
+                remove_pic(root, base)
             continue
         m = load_meta(root, f)
         expires = (m or {}).get("expires")

@@ -1295,3 +1295,25 @@ def test_dropzone_url_hint(srv):
     assert st == 200
     assert "Google-Photos" in p            # Stufe-0-Hinweis
     assert "ziehen" in p and "Strg+V" in p
+
+
+def test_deleting_a_pic_removes_every_thumb_width(tmp_path):
+    """1.87.8: only .thumb went; the srcset widths stayed on disk forever."""
+    from throway import pics
+    root = str(tmp_path)
+    d = os.path.join(root, "pics")
+    os.makedirs(d)
+
+    def put(name):
+        with open(os.path.join(d, name), "wb") as f:
+            f.write(b"x")
+
+    for n in ("a1b2c3d4", "a1b2c3d4.meta", "a1b2c3d4.thumb", "a1b2c3d4.thumb160", "a1b2c3d4.thumb320", "a1b2c3d4.thumb640"):
+        put(n)
+    pics.remove_pic(root, "a1b2c3d4")
+    assert os.listdir(d) == []
+    # leftovers from before the fix go with the sweep; live thumbs stay
+    for n in ("dead0001.thumb320", "dead0001.thumb", "beef0001", "beef0001.thumb320"):
+        put(n)
+    pics.sweep(root, 1)
+    assert sorted(os.listdir(d)) == ["beef0001", "beef0001.thumb320"]

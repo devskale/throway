@@ -1,11 +1,20 @@
 # throway — Releases
 
-**Current version:** `1.87.7`
+**Current version:** `1.87.8`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.87.8 — 2027-01-01 — Gelöschte Galeriebilder hinterlassen keine Vorschauen
+
+- **Bugfix:** Beim Löschen oder Ablaufen eines Bildes blieben `.thumb160`,
+  `.thumb320` und `.thumb640` liegen — verkleinerte Kopien gelöschter Fotos, die
+  nicht zum Budget zählten.
+- **Fix (`throway/pics.py`):** `remove_pic()` löscht alle Breiten; der Sweep räumt
+  Vorschauen ohne Bild weg, auch die alten.
+- **Beweise:** Regressionstest (`tests/test_pics.py`), ohne den Fix rot.
 
 ## 1.87.7 — 2027-01-01 — Konten: fremdes Passwort, Logout für Tokens
 
