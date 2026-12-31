@@ -1,11 +1,22 @@
 # throway — Releases
 
-**Current version:** `1.87.10`
+**Current version:** `1.87.11`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.87.11 — 2027-01-01 — Per PUT angelegte Textdateien bleiben editierbar
+
+- **Bugfix:** `curl -X PUT --data-binary` und `curl -T` legten eine Dir-Datei mit
+  `201` an, jedes weitere `PUT`/`PATCH` scheiterte mit `400 only text files can
+  be edited`. Gespeichert wurde der Standard-Typ des Clients.
+- **Fix:** `_new_file_type()` (`throway/dirs.py`): Sagt der gesendete Typ nichts
+  aus, zählt der Dateiname, dann der Inhalt. Bewusst gesetzte Typen bleiben.
+  Schon angelegte Dateien behalten ihren Typ; löschen und neu anlegen hilft.
+- **Beweise:** Regressionstests (`tests/test_edit_contract.py`), ohne den Fix rot;
+  `pytest` 674/674, `ruff` 0, `validate-matrix` 30/30, `validate-gaps` 37/37.
 
 ## 1.87.10 — 2027-01-01 — Galerien mit reiner Ziffern-ID sind erreichbar
 

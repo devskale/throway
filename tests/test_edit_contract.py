@@ -191,3 +191,26 @@ def test_put_upload_attempt_names_the_post_command(tmp_path, path):
         assert st == 404 and "--data-binary @file.txt" in json.loads(body)["hint"]
     finally:
         s.stop()
+
+
+@pytest.mark.parametrize("sent", ["application/x-www-form-urlencoded", "application/octet-stream", None])
+@pytest.mark.parametrize("name", ["notes.md", "Makefile"])
+def test_put_created_text_stays_editable_with_client_default_type(srv, name, sent):
+    """1.87.11: curl's default type (--data-binary: form, -T: none) was stored
+    as the file's type — created with 201, every later write was a 400."""
+    d = f"ct-{name.split('.')[0].lower()}-{(sent or 'none').rsplit('/')[-1][:5]}"
+    h = {**AGENT, **({"Content-Type": sent} if sent else {})}
+    assert srv.post(f"/?dir=1&name={d}", headers=AGENT)[0] == 200
+    assert srv.put(f"/d/{d}/{name}", b"eins", h)[0] == 201
+    assert srv.put(f"/d/{d}/{name}", b"zwei", h)[0] == 200
+    f = json.loads(srv.get(f"/d/{d}", headers=AGENT)[2])["files"][0]
+    assert f["editable"] is True
+
+
+def test_put_created_binary_and_explicit_types_are_kept(srv):
+    assert srv.post("/?dir=1&name=ct-keep", headers=AGENT)[0] == 200
+    raw = {**AGENT, "Content-Type": "application/octet-stream"}
+    assert srv.put("/d/ct-keep/blob", b"\x00\xff\x01", raw)[0] == 201
+    assert srv.put("/d/ct-keep/blob", b"x", raw)[0] == 400
+    assert srv.put("/d/ct-keep/data", b"{}", {**AGENT, "Content-Type": "application/json"})[0] == 201
+    assert srv.get("/d/ct-keep/data", headers=AGENT)[1]["Content-Type"].startswith("application/json")

@@ -1067,6 +1067,22 @@ def editor_page(kit, *, title, content, put_url, patch_url, back_url, raw_url,
 
 # --- dispatch: edit / delete -------------------------------------------------
 
+def _new_file_type(sent, fname, data):
+    """Type of a file created by PUT. What clients send when nobody chose a
+    type (curl --data-binary / -T) says nothing about the content: use the
+    name, then the bytes (1.87.11)."""
+    sent = (sent or "").partition(";")[0].strip().lower()
+    if sent not in ("", "application/octet-stream", "application/x-www-form-urlencoded"):
+        return sent
+    guessed = mimetypes.guess_type(fname)[0]
+    if guessed:
+        return guessed
+    try:
+        return "application/octet-stream" if "\0" in data.decode("utf-8") else "text/plain"
+    except UnicodeDecodeError:
+        return "application/octet-stream"
+
+
 @_locked
 def edit(kit, key, parts, append):
     if _write_guard(kit, key):
@@ -1120,8 +1136,7 @@ def edit(kit, key, parts, append):
                            hint="create without If-Match (or with If-None-Match: *)")
         if _size(dirpath) + len(data) > kit.pool_size:
             return kit.err(413, "dir too large (pool max 100MB)")
-        ctype = ((kit.content_type or "").partition(";")[0].strip()
-                 or mimetypes.guess_type(fname)[0] or "text/plain")
+        ctype = _new_file_type(kit.content_type, fname, data)
     if (old_size if mode == "append" else 0) + len(data) > kit.max_file:
         return kit.err(413, f"too large (max 5MB): {fname}")
     if exists and not kit.if_match_ok(fpath):     # 1.62.0: If-Match -> 412 statt stillem Ueberschreiben
