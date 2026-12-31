@@ -1,11 +1,23 @@
 # throway — Releases
 
-**Current version:** `1.87.2`
+**Current version:** `1.87.3`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.87.3 — 2027-01-01 — Downloads mit Unicode-Dateinamen
+
+- **Bugfix:** Dateinamen außerhalb von Latin-1 (Gedankenstrich, Emoji,
+  japanische Zeichen) ließen sich hochladen, beim Download brach die Verbindung
+  ohne Antwort ab — der Name passte nicht in die Header-Zeile. Bei `once=1` war
+  die Datei da schon gelöscht, der Inhalt also verloren.
+- **Fix (`store.py`):** `_disposition()` schickt solche Namen als
+  `filename*=UTF-8''…` plus ASCII-Ersatzname (RFC 6266) — Download, Inline-Medien
+  und `once=1`. Header für reine ASCII-Namen bleiben byte-gleich.
+- **Beweise:** `tests/test_download_names.py`, ohne den Fix rot;
+  `pytest` 643/643, `ruff` 0.
 
 ## 1.87.2 — 2026-12-31 — Parallele Dir-Uploads verlieren nichts mehr
 

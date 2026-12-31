@@ -30,6 +30,7 @@ import zipfile
 import http.client
 import ipaddress
 import mimetypes
+import unicodedata
 import urllib.error
 import urllib.request
 import hashlib
@@ -217,7 +218,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.87.2"
+VERSION = "1.87.3"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -733,6 +734,17 @@ def _safe_name(name):
     if any(lower.endswith(s) for s in (".meta", ".history", ".thumb", ".thumbtmp")):
         name += "_"
     return name or None
+
+
+def _disposition(kind, name):
+    """Content-Disposition with a file name (RFC 6266). Header lines are
+    latin-1: any other name broke the connection off (1.87.3), so a non-ASCII
+    name travels as filename*=UTF-8'' next to a plain fallback."""
+    if name.isascii():
+        return f'{kind}; filename="{name}"'
+    plain = "".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c))
+    plain = re.sub(r'[^\x20-\x7e]|["\\\\]', "_", plain)
+    return f"{kind}; filename=\"{plain}\"; filename*=UTF-8''{quote(name, safe='', errors='replace')}"
 
 
 # --- URL import & link docs -------------------------------------------------
@@ -2447,8 +2459,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(length))
             fname = _safe_name(orig) or fid
-            self.send_header("Content-Disposition",
-                             f'attachment; filename="{fname}"')
+            self.send_header("Content-Disposition", _disposition("attachment", fname))
             self.send_header("Referrer-Policy", "no-referrer")
         else:
             ct = ctype
@@ -2460,7 +2471,7 @@ class Handler(BaseHTTPRequestHandler):
             if ctype.startswith(("video/", "audio/")):
                 # 1.74.0/1.75.0: im nativen Player oeffnen, Name fuer "sichern" behalten
                 fname = _safe_name(orig) or fid
-                self.send_header("Content-Disposition", f'inline; filename="{fname}"')
+                self.send_header("Content-Disposition", _disposition("inline", fname))
             else:
                 self.send_header("Content-Disposition", "inline")
             for k, v in guard.security_headers(ctype, scope=self._file_scope()).items():
@@ -2883,7 +2894,7 @@ class Handler(BaseHTTPRequestHandler):
             _remove(fp)
             hdrs = {"X-Once": "1", "X-Expires": "0", **guard.security_headers(ctype)}
             if force_dl or (guard.is_document_html(ctype) and not guard.renderable(f_meta)):
-                hdrs["Content-Disposition"] = f'attachment; filename="{_safe_name(orig) or fid}"'
+                hdrs["Content-Disposition"] = _disposition("attachment", _safe_name(orig) or fid)
             self._send(200, data, ctype, hdrs)
             return
         if "thumb=1" in query:
