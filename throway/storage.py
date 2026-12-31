@@ -28,10 +28,12 @@ serialize; its binary write is atomic, dedupe races only cost a rare
 duplicate image) and the sweeps (long pool scans; they lock per removal
 via remove_gallery instead).
 """
+from collections import OrderedDict
 import json
 import os
 import re
 import shutil
+import stat
 import tempfile
 import threading
 
@@ -42,6 +44,108 @@ NAMESPACES = ("d", "pics")
 
 # Zwischendateien von atomic_json: .<name>.<8 Zeichen>.part
 _TMP = re.compile(r"^\..+\.[a-z0-9_]{8}\.part$")
+
+# Leichtgewichtiger Metadaten-Cache (1.87.0): vermeidet wiederholtes
+# Oeffnen + JSON-Parsen unveraenderter .meta-Dateien in sweep/evict/browse/
+# media/GET /. Jeder Treffer validiert gegen (st_mtime_ns, st_size, st_ino);
+# jede eigene Mutation (atomic_json / remove_tree) invalidiert zusaetzlich
+# sofort. LRU-gedeckelt, damit der Speicher auch bei vielen Objekten klein bleibt.
+_JSON_CACHE_MAX = 8192
+_JSON_CACHE = OrderedDict()
+_JSON_LOCK = threading.Lock()
+
+# Monotone Generationszaehler je Namespace (z.B. fuer den Homepage-Stats-Cache).
+_GENS = {}
+_GEN_LOCK = threading.Lock()
+
+
+def bump_gen(ns="files"):
+    """Increment and return the monotonic mutation counter for a namespace."""
+    with _GEN_LOCK:
+        v = _GENS.get(ns, 0) + 1
+        _GENS[ns] = v
+        return v
+
+
+def gen(ns="files"):
+    """Current mutation generation for a namespace (0 if untouched)."""
+    return _GENS.get(ns, 0)
+
+
+def _clone_json(v):
+    """Fast deep copy for JSON primitives (dict/list/scalar) — keeps
+    read_json() callers isolated from the shared read-only cache."""
+    if isinstance(v, dict):
+        return {k: _clone_json(val) for k, val in v.items()}
+    if isinstance(v, list):
+        return [_clone_json(x) for x in v]
+    return v
+
+
+def invalidate_json(path):
+    """Drop one path from the metadata JSON cache."""
+    key = os.path.abspath(path)
+    with _JSON_LOCK:
+        _JSON_CACHE.pop(key, None)
+
+
+def clear_json_cache():
+    """Drop all entries from the metadata JSON cache (mostly for tests)."""
+    with _JSON_LOCK:
+        _JSON_CACHE.clear()
+
+
+def peek_json(path):
+    """Read-only cached dict loader for JSON manifests. Validates against
+    (st_mtime_ns, st_size, st_ino) on every call so external edits and
+    deletions are seen immediately. Callers MUST NOT mutate the returned
+    dict — use read_json() when mutating."""
+    key = os.path.abspath(path)
+    try:
+        st = os.stat(key)
+    except OSError:
+        with _JSON_LOCK:
+            _JSON_CACHE.pop(key, None)
+        return None
+    if not stat.S_ISREG(st.st_mode):
+        return None
+    sig = (st.st_mtime_ns, st.st_size, st.st_ino)
+    with _JSON_LOCK:
+        hit = _JSON_CACHE.get(key)
+        if hit is not None and hit[0] == sig:
+            _JSON_CACHE.move_to_end(key)
+            return hit[1]
+    try:
+        with open(key, "r", encoding="utf-8") as f:
+            obj = json.load(f)
+    except Exception:
+        return None
+    if not isinstance(obj, dict):
+        return None
+    with _JSON_LOCK:
+        _JSON_CACHE[key] = (sig, obj)
+        _JSON_CACHE.move_to_end(key)
+        while len(_JSON_CACHE) > _JSON_CACHE_MAX:
+            _JSON_CACHE.popitem(last=False)
+    return obj
+
+
+def read_json(path):
+    """Cached dict loader returning a fresh copy safe for mutation."""
+    obj = peek_json(path)
+    return _clone_json(obj) if obj is not None else None
+
+
+def scan_entries(path):
+    """Yield os.DirEntry objects under path, skipping atomic_json/bytes
+    temp files (.part). Uses scandir to avoid redundant stat syscalls."""
+    try:
+        with os.scandir(path) as it:
+            for entry in it:
+                if not _TMP.match(entry.name):
+                    yield entry
+    except OSError:
+        return
 
 
 def names(path):
@@ -79,6 +183,11 @@ def remove_tree(path, root):
         print(f"[storage] rmtree verweigert: {path!r}", flush=True)
         return False
     shutil.rmtree(p, ignore_errors=True)
+    prefix = p + os.sep
+    with _JSON_LOCK:
+        for k in [k for k in _JSON_CACHE if k == p or k.startswith(prefix)]:
+            _JSON_CACHE.pop(k, None)
+    bump_gen("files")
     return True
 
 
@@ -115,6 +224,7 @@ def atomic_bytes(path, data):
             os.fchmod(f.fileno(), 0o644)
             f.write(data)
         os.replace(tmp, path)
+        bump_gen("files")
     except BaseException:
         try:
             os.unlink(tmp)
@@ -134,6 +244,8 @@ def atomic_json(path, obj):
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(obj, f)
         os.replace(tmp, path)
+        invalidate_json(path)
+        bump_gen("files")
     except Exception:
         try:
             os.unlink(tmp)

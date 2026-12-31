@@ -95,3 +95,103 @@ def test_locks_are_reentrant():
 
     outer()
     assert got == ["outer", "inner"]
+
+
+def test_peek_json_caches_and_invalidates_on_write_and_delete(tmp_path, monkeypatch):
+    storage.clear_json_cache()
+    p = str(tmp_path / "a.meta")
+    storage.atomic_json(p, {"name": "first", "tags": ["t1"]})
+
+    loads = 0
+    real_load = json.load
+
+    def counting_load(f, *a, **kw):
+        nonlocal loads
+        loads += 1
+        return real_load(f, *a, **kw)
+
+    monkeypatch.setattr(storage.json, "load", counting_load)
+
+    assert storage.peek_json(p)["name"] == "first"
+    assert loads == 1
+    # Second peek hits the cache — zero disk parses.
+    assert storage.peek_json(p)["name"] == "first"
+    assert loads == 1
+
+    # atomic_json invalidates immediately.
+    storage.atomic_json(p, {"name": "second", "tags": ["t2"]})
+    assert storage.peek_json(p)["name"] == "second"
+    assert loads == 2
+
+    # External replacement (different size/mtime/inode) is also detected.
+    tmp = str(tmp_path / "ext.tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write('{"name": "external-edit"}')
+    os.replace(tmp, p)
+    assert storage.peek_json(p)["name"] == "external-edit"
+    assert loads == 3
+
+    # Deletion returns None and evicts cache entry.
+    os.unlink(p)
+    assert storage.peek_json(p) is None
+
+
+def test_read_json_returns_isolated_clone(tmp_path):
+    storage.clear_json_cache()
+    p = str(tmp_path / "clone.meta")
+    storage.atomic_json(p, {"name": "orig", "tags": ["a"], "nested": {"k": 1}})
+
+    d = storage.read_json(p)
+    d["name"] = "mutated"
+    d["tags"].append("b")
+    d["nested"]["k"] = 99
+
+    fresh = storage.peek_json(p)
+    assert fresh == {"name": "orig", "tags": ["a"], "nested": {"k": 1}}
+
+
+def test_peek_json_bounded_lru_and_non_dict(tmp_path, monkeypatch):
+    storage.clear_json_cache()
+    monkeypatch.setattr(storage, "_JSON_CACHE_MAX", 8)
+
+    # Non-dict and corrupt files return None and never poison the cache.
+    arr = tmp_path / "list.meta"
+    arr.write_text("[1, 2, 3]")
+    bad = tmp_path / "bad.meta"
+    bad.write_text("{not-json")
+    assert storage.peek_json(str(arr)) is None
+    assert storage.peek_json(str(bad)) is None
+
+    paths = []
+    for i in range(20):
+        fp = str(tmp_path / f"f{i}.meta")
+        storage.atomic_json(fp, {"i": i})
+        paths.append(fp)
+        assert storage.peek_json(fp)["i"] == i
+
+    assert len(storage._JSON_CACHE) <= 8
+    # Most recent entries stay resident.
+    assert os.path.abspath(paths[-1]) in storage._JSON_CACHE
+
+
+def test_remove_tree_prunes_cache_and_bumps_gen(tmp_path):
+    storage.clear_json_cache()
+    sub = tmp_path / "bundle1"
+    sub.mkdir()
+    mp = str(sub / "bundle1.meta")
+    storage.atomic_json(mp, {"bundle": True})
+    assert storage.peek_json(mp) == {"bundle": True}
+
+    g0 = storage.gen("files")
+    assert storage.remove_tree(str(sub), str(tmp_path)) is True
+    assert storage.gen("files") > g0
+    assert os.path.abspath(mp) not in storage._JSON_CACHE
+    assert storage.peek_json(mp) is None
+
+
+def test_scan_entries_skips_part_files_and_handles_missing(tmp_path):
+    (tmp_path / "keep.txt").write_text("ok")
+    (tmp_path / ".keep.txt.ab12_z9k.part").write_text("tmp")
+    got = sorted(e.name for e in storage.scan_entries(str(tmp_path)))
+    assert got == ["keep.txt"]
+    assert list(storage.scan_entries(str(tmp_path / "does-not-exist"))) == []

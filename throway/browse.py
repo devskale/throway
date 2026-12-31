@@ -50,8 +50,9 @@ def _views_path(root):
 
 
 def get_views(root):
-    """Read the public-object access counters (`{kind:id -> int}`)."""
-    data = _load_json(_views_path(root))
+    """Read the public-object access counters (`{kind:id -> int}`).
+    Returns a mutable copy safe for record_view() increments."""
+    data = _storage.read_json(_views_path(root))
     return data if isinstance(data, dict) else {}
 
 
@@ -163,11 +164,7 @@ def _family(ctype, kind):
 
 
 def _load_json(path):
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return None
+    return _storage.peek_json(path)
 
 
 def _dir_size(path):
@@ -202,28 +199,31 @@ def _collect_files_and_bundles(kit, now, ttl_hours):
     root = kit.root
     base = kit.public_base
     out = []
-    try:
-        names = os.listdir(root)
-    except OSError:
-        return out
-    for f in names:
+    for e in _storage.scan_entries(root):
+        f = e.name
         if f.endswith(".meta") or f.endswith(".thumb") or f.endswith(".thumbtmp"):
             continue
-        p = os.path.join(root, f)
-        if os.path.isfile(p):
+        p = e.path
+        try:
+            is_file = e.is_file()
+            is_dir = not is_file and e.is_dir()
+        except OSError:
+            continue
+        if is_file:
             m = _load_json(p + ".meta")
             if not m or not m.get("listed"):
+                continue
+            try:
+                st = e.stat()
+            except OSError:
                 continue
             if m.get("retain"):
                 expires = None
             else:
-                expires = m.get("expires", os.path.getmtime(p) + ttl_hours * 3600)
+                expires = m.get("expires", st.st_mtime + ttl_hours * 3600)
                 if expires is None or expires < now:
                     continue
-            try:
-                size = os.path.getsize(p)
-            except OSError:
-                continue
+            size = st.st_size
             created = m.get("created", now)
             ctype = m.get("ctype", "application/octet-stream")
             out.append({
@@ -243,7 +243,7 @@ def _collect_files_and_bundles(kit, now, ttl_hours):
                 "_path": p,
                 "_thumb": f"{base}/{f}?thumb=1" if ctype.startswith("image/") else None,
             })
-        elif os.path.isdir(p) and f not in (dirs.NS, pics.NS):
+        elif is_dir and f not in (dirs.NS, pics.NS):
             m = _load_json(os.path.join(p, f + ".meta"))
             if not m or not m.get("bundle") or not m.get("listed"):
                 continue

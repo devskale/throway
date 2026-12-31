@@ -1,11 +1,32 @@
 # throway — Releases
 
-**Current version:** `1.86.2`
+**Current version:** `1.87.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.87.0 — 2026-12-31 — Metadaten-Cache, Single-Pass-Eviction & gedrosselter Sweep
+
+- **Leichtgewichtiger Metadaten-Cache (`throway/storage.py`):** `peek_json()` /
+  `read_json()` cachen geparste `.meta`-Dateien LRU-gedeckelt (8 192 Einträge)
+  gegen `(st_mtime_ns, st_size, st_ino)` und invalidieren bei `atomic_json()` /
+  `remove_tree()` sofort. `read_json()` liefert eine isolierte Kopie für
+  mutierende Pfade.
+- **Single-Pass-Eviction (`store.py`, `throway/dirs.py`):** `evict()` scannt
+  und sortiert den Pool in einem Durchlauf (`O(N log N)` statt wiederholter
+  Volldurchläufe je gelöschter Einheit); `total_size()`, `_units()`, `sweep()`,
+  `media.py` und `browse.py` nutzen `os.scandir` (`storage.scan_entries()`).
+  Sidecars (`.thumb`, `.history`) werden gemeinsam mit ihrer Stammdatei gezählt
+  und geschützt.
+- **Schnellere Startseite (`GET /`):** `maybe_sweep()` drosselt den
+  Startseiten-Sweep auf `THROWAWAY_SWEEP_INTERVAL` (Default 30 s); die
+  Startseiten-Zähler werden per Generationszähler + `ROOT`-`mtime_ns` gecacht
+  und bleiben bei Upload/Löschen sofort aktuell (500 Dateien: `15,6 ms` kalt →
+  `0,008 ms` gecacht; Eviction von 250 aus 500 Dateien in `35 ms`).
+- **Beweise:** `ruff` 0, `pytest` 629/629, `validate-matrix` 30/30,
+  `validate-gaps` 37/37, `release-check.sh` grün.
 
 ## 1.86.2 — 2026-12-31 — Repo-Hygiene
 

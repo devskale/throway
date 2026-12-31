@@ -113,14 +113,11 @@ def _meta_path(key):
 
 
 def _meta(key):
-    mp = _meta_path(key)
-    if os.path.isfile(mp):
-        try:
-            with open(mp, "r", encoding="utf-8") as _f:
-                return json.load(_f)
-        except Exception:
-            pass
-    return None
+    return _storage.read_json(_meta_path(key))
+
+
+def _peek_meta(key):
+    return _storage.peek_json(_meta_path(key))
 
 
 def _history_path(key):
@@ -168,13 +165,14 @@ def _touch(meta, now):
 def _size(p):
     """Total bytes of all files inside a dir (excl. .meta/.history)."""
     total = 0
-    try:
-        for f in _storage.names(p):
-            fp = os.path.join(p, f)
-            if os.path.isfile(fp) and not f.endswith(".meta"):
-                total += _storage.size(fp) or 0
-    except OSError:
-        pass
+    for e in _storage.scan_entries(p):
+        if e.name.endswith(".meta"):
+            continue
+        try:
+            if e.is_file():
+                total += e.stat().st_size
+        except OSError:
+            pass
     return total
 
 
@@ -1581,35 +1579,36 @@ def listing_browse(kit):
 def sweep(now):
     """Delete expired dirs (sliding lifetime from manifest, absolute cap)."""
     nd = os.path.join(ROOT, NS)
-    if not os.path.isdir(nd):
-        return
-    for key in os.listdir(nd):
-        p = os.path.join(nd, key)
-        if not os.path.isdir(p):
+    for e in _storage.scan_entries(nd):
+        try:
+            if not e.is_dir():
+                continue
+        except OSError:
             continue
-        m = _meta(key)
+        m = _peek_meta(e.name)
         if m and m.get("retain"):
             continue    # retained dirs never expire
         expires = (m or {}).get("expires")
         if expires is None:
-            mt = _storage.mtime(p)
-            if mt is None:
+            try:
+                mt = e.stat().st_mtime
+            except OSError:
                 continue
             expires = mt + DEFAULT_AGE
         if expires < now:
-            _storage.remove_tree(p, ROOT)
+            _storage.remove_tree(e.path, ROOT)
 
 
 def ns_total():
     """Total bytes across all dirs (ROOT/d/<key>) — pool accounting."""
     total = 0
     nd = os.path.join(ROOT, NS)
-    if not os.path.isdir(nd):
-        return 0
-    for key in os.listdir(nd):
-        p = os.path.join(nd, key)
-        if os.path.isdir(p):
-            total += _size(p)
+    for e in _storage.scan_entries(nd):
+        try:
+            if e.is_dir():
+                total += _size(e.path)
+        except OSError:
+            pass
     return total
 
 
@@ -1618,16 +1617,43 @@ def evict_units():
     _units() delegates here so eviction can target dirs individually
     (retained dirs are never eviction candidates)."""
     nd = os.path.join(ROOT, NS)
-    if not os.path.isdir(nd):
-        return
-    for key in os.listdir(nd):
-        p = os.path.join(nd, key)
-        if os.path.isdir(p):
-            if (_meta(key) or {}).get("retain"):
+    for e in _storage.scan_entries(nd):
+        try:
+            if not e.is_dir():
                 continue
-            mt = _storage.mtime(p)
-            if mt is not None:
-                yield p, True, mt
+        except OSError:
+            continue
+        if (_peek_meta(e.name) or {}).get("retain"):
+            continue
+        try:
+            mt = e.stat().st_mtime
+        except OSError:
+            continue
+        yield e.path, True, mt
+
+
+def evict_scan():
+    """Single-pass scan of ROOT/d for store.evict(): returns
+    (total_bytes, [(mtime, path, True, dir_bytes), ...]) for non-retained dirs."""
+    total = 0
+    cands = []
+    nd = os.path.join(ROOT, NS)
+    for e in _storage.scan_entries(nd):
+        try:
+            if not e.is_dir():
+                continue
+        except OSError:
+            continue
+        sz = _size(e.path)
+        total += sz
+        if (_peek_meta(e.name) or {}).get("retain"):
+            continue
+        try:
+            mt = e.stat().st_mtime
+        except OSError:
+            continue
+        cands.append((mt, e.path, True, sz))
+    return total, cands
 
 
 HELP_TOPICS = {

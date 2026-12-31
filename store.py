@@ -60,6 +60,10 @@ THROW_POOL_SIZE = _env_int("THROWAWAY_POOL_BYTES", 100 * 1024 * 1024)   # 100MB 
 MAX_FILE = _env_int("THROWAWAY_MAX_FILE_BYTES", 5 * 1024 * 1024)        # 5MB
 RATE_LIMIT = _env_int("THROWAWAY_RATE_LIMIT", 100)                      # req/min per IP
 TTL_HOURS = _env_int("THROWAWAY_TTL_HOURS", 4)                          # default URL lifetime
+try:
+    SWEEP_INTERVAL = max(0.0, float(os.environ.get("THROWAWAY_SWEEP_INTERVAL", "") or 30))
+except ValueError:
+    SWEEP_INTERVAL = 30.0
 
 # Dirs — one unified concept under /d/<key>. A dir is addressable by an
 # opaque slug id (unnamed, 1.67.0; legacy hex pre-1.67.0) or a memorable
@@ -213,7 +217,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.86.2"
+VERSION = "1.87.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -393,31 +397,37 @@ def allowed(ip, count=True):
 def _dir_size(p):
     """Total bytes of all files inside a bundle directory (excl. .meta)."""
     total = 0
-    try:
-        for f in _storage.names(p):
-            fp = os.path.join(p, f)
-            if os.path.isfile(fp) and not f.endswith(".meta"):
-                total += _storage.size(fp) or 0
-    except OSError:
-        pass
+    for e in _storage.scan_entries(p):
+        if e.name.endswith(".meta"):
+            continue
+        try:
+            if e.is_file():
+                total += e.stat().st_size
+        except OSError:
+            pass
     return total
 
 def total_size():
     """Total bytes of all stored data (single files + bundle contents)."""
     total = 0
-    for f in _storage.names(ROOT):
-        p = os.path.join(ROOT, f)
-        if os.path.isfile(p):
-            if not f.endswith(".meta"):
-                total += _storage.size(p) or 0
-        elif os.path.isdir(p):
-            if f == pics.NS:
-                continue    # pics has its own pool (RFQ TR-1), never counted here
-            if f == DIR_NS:
-                total += dirs.ns_total()
-            else:
-                total += _dir_size(p)
+    for e in _storage.scan_entries(ROOT):
+        try:
+            if e.is_file():
+                if not e.name.endswith(".meta"):
+                    total += e.stat().st_size
+            elif e.is_dir():
+                if e.name == pics.NS:
+                    continue    # pics has its own pool (RFQ TR-1), never counted here
+                if e.name == DIR_NS:
+                    total += dirs.ns_total()
+                else:
+                    total += _dir_size(e.path)
+        except OSError:
+            pass
     return total
+
+
+_SIDECAR_SUFFIXES = (".thumb", ".history", ".thumbtmp")
 
 
 def _units():
@@ -426,47 +436,49 @@ def _units():
     treats each as one atomic thing. Dirs (ROOT/d/<key>) are yielded
     individually (one unit per dir), so eviction can target them
     independently."""
-    for f in _storage.names(ROOT):
-        if f.endswith(".meta"):
+    for e in _storage.scan_entries(ROOT):
+        f = e.name
+        if f.endswith(".meta") or f.endswith(_SIDECAR_SUFFIXES):
             continue
-        p = os.path.join(ROOT, f)
-        if os.path.isfile(p):
-            m = _load_meta(p + ".meta")
+        try:
+            is_file = e.is_file()
+            is_dir = not is_file and e.is_dir()
+        except OSError:
+            continue
+        if is_file:
+            m = _storage.peek_json(e.path + ".meta")
             if (m or {}).get("retain"):
                 continue    # retained units are never eviction candidates
             if media.kind((m or {}).get("ctype")):
                 continue    # media singles sit in their own rings (1.73.0 / 1.75.0)
-            mt = _storage.mtime(p)
-            if mt is not None:
-                yield p, False, mt
-        elif os.path.isdir(p):
+            try:
+                mt = e.stat().st_mtime
+            except OSError:
+                continue
+            yield e.path, False, mt
+        elif is_dir:
             if f == pics.NS:
                 continue    # pics is never an eviction unit (own pool, RFQ TR-1)
             if f == DIR_NS:
                 yield from dirs.evict_units()
             else:
-                if (_bundle_meta(p, f) or {}).get("retain"):
+                if (_storage.peek_json(os.path.join(e.path, f + ".meta")) or {}).get("retain"):
                     continue
-                mt = _storage.mtime(p)
-                if mt is not None:
-                    yield p, True, mt
+                try:
+                    mt = e.stat().st_mtime
+                except OSError:
+                    continue
+                yield e.path, True, mt
 
 def _load_meta(mp):
     """The manifest at mp as a dict; None when missing, unreadable or not
     an object (a corrupt manifest is no manifest)."""
-    if os.path.isfile(mp):
-        try:
-            with open(mp, "r", encoding="utf-8") as _f:
-                m = json.load(_f)
-            return m if isinstance(m, dict) else None
-        except Exception:
-            pass
-    return None
+    return _storage.read_json(mp)
 
 
 def _meta_retained(mp):
     """True when the meta file at mp marks its unit as retained."""
-    return bool((_load_meta(mp) or {}).get("retain"))
+    return bool((_storage.peek_json(mp) or {}).get("retain"))
 
 
 def _meta_expired(m, now):
@@ -496,24 +508,82 @@ def _retain_meta_dict(m):
     return m
 
 
+def _evict_scan():
+    """Single-pass scan of ROOT for evict(): returns (pool_total, candidates)
+    where pool_total excludes pics and media singles, and candidates is a list
+    of (mtime, path, is_dir, unit_bytes) for all evictable (non-retained)
+    throwaway units."""
+    pool_total = 0
+    cands = []
+    for e in _storage.scan_entries(ROOT):
+        f = e.name
+        if f.endswith(".meta"):
+            continue
+        try:
+            is_file = e.is_file()
+            is_dir = not is_file and e.is_dir()
+        except OSError:
+            continue
+        if is_file:
+            try:
+                st = e.stat()
+            except OSError:
+                continue
+            if f.endswith(_SIDECAR_SUFFIXES):
+                pool_total += st.st_size
+                continue
+            m = _storage.peek_json(e.path + ".meta")
+            if m and media.kind(m.get("ctype")):
+                continue    # media singles sit in their own rings (1.73.0 / 1.75.0)
+            pool_total += st.st_size
+            if (m or {}).get("retain"):
+                continue    # retained units are never eviction candidates
+            unit_sz = (st.st_size
+                       + (_storage.size(e.path + ".thumb") or 0)
+                       + (_storage.size(e.path + ".history") or 0))
+            cands.append((st.st_mtime, e.path, False, unit_sz))
+        elif is_dir:
+            if f == pics.NS:
+                continue    # pics is never an eviction unit (own pool, RFQ TR-1)
+            if f == DIR_NS:
+                d_total, d_cands = dirs.evict_scan()
+                pool_total += d_total
+                cands.extend(d_cands)
+            else:
+                bsz = _dir_size(e.path)
+                pool_total += bsz
+                if (_storage.peek_json(os.path.join(e.path, f + ".meta")) or {}).get("retain"):
+                    continue
+                try:
+                    mt = e.stat().st_mtime
+                except OSError:
+                    continue
+                cands.append((mt, e.path, True, bsz))
+    return pool_total, cands
+
+
 def evict(target):
-    """Delete oldest units (by mtime) until total data size <= target.
+    """Delete oldest units (by mtime) until total throwaway data size <= target.
     Media singles are never candidates (own rings per kind,
-    throway/media.py 1.73.0/1.75.0), but total_size() counts their bytes —
-    so the loop measures the pool WITHOUT them. Fast path first: under
-    budget with the media included is under budget without them, and
-    costs no manifest reads."""
-    total = total_size()
-    if total <= target:
+    throway/media.py 1.73.0/1.75.0). Fast path first: under budget with the
+    media included is under budget without them, and costs no manifest reads.
+    Over budget: one single scan + sort (O(N log N) instead of O(k * N))."""
+    if total_size() <= target:
         return
-    total -= media.total_bytes(ROOT)
-    while total > target:
-        units = list(_units())
-        if not units:
-            return
-        oldest = min(units, key=lambda u: u[2])
-        _remove_unit(oldest[0], oldest[1])
-        total = total_size() - media.total_bytes(ROOT)
+    pool_total, cands = _evict_scan()
+    if pool_total <= target or not cands:
+        return
+    cands.sort(key=lambda u: u[0])
+    for _mt, path, is_dir, unit_sz in cands:
+        if pool_total <= target:
+            break
+        # Belt & braces: re-check retain right before deleting so a concurrent
+        # retain flip always wins over eviction.
+        mp = os.path.join(path, os.path.basename(path) + ".meta") if is_dir else (path + ".meta")
+        if _meta_retained(mp):
+            continue
+        _remove_unit(path, is_dir)
+        pool_total -= unit_sz
 
 def _remove(fp):
     try:
@@ -527,6 +597,8 @@ def _remove(fp):
                 os.remove(xp)
             except OSError:
                 pass
+    _storage.invalidate_json(fp + ".meta")
+    _storage.bump_gen("files")
 
 def _fid_history_path(fid):
     return _id_path(fid) + ".history"
@@ -562,65 +634,78 @@ def _remove_unit(path, is_dir):
 
 def _bundle_meta(dirpath, fid):
     """Read a bundle's manifest; None if missing/unreadable."""
-    mp = os.path.join(dirpath, fid + ".meta")
-    if os.path.isfile(mp):
-        try:
-            with open(mp, "r", encoding="utf-8") as _f:
-                return json.load(_f)
-        except Exception:
-            pass
-    return None
+    return _storage.read_json(os.path.join(dirpath, fid + ".meta"))
+
+_SWEEP_LOCK = threading.Lock()
+_LAST_SWEEP = 0.0
+
+
+def maybe_sweep():
+    """Throttled sweep for hot read paths (GET /). Direct GET /<id> checks
+    expiry per object, so background sweeps run at most once per
+    SWEEP_INTERVAL seconds (default 30s, env THROWAWAY_SWEEP_INTERVAL)."""
+    global _LAST_SWEEP
+    if SWEEP_INTERVAL > 0 and time.monotonic() - _LAST_SWEEP < SWEEP_INTERVAL:
+        return False
+    with _SWEEP_LOCK:
+        if SWEEP_INTERVAL > 0 and time.monotonic() - _LAST_SWEEP < SWEEP_INTERVAL:
+            return False
+        _LAST_SWEEP = time.monotonic()
+    sweep()
+    return True
+
 
 def sweep():
     """Delete expired files and bundles."""
+    global _LAST_SWEEP
+    _LAST_SWEEP = time.monotonic()
     now = time.time()
-    for f in os.listdir(ROOT):
-        if f.endswith(".meta"):
+    for e in _storage.scan_entries(ROOT):
+        f = e.name
+        if f.endswith(".meta") or f.endswith(".thumb") or f.endswith(".history"):
             continue
-        if f.endswith(".thumb"):
-            continue  # dies together with its original via _remove
+        p = e.path
         if f.endswith(".thumbtmp"):
             # orphaned temp file from a crashed thumbnail generation
-            p = os.path.join(ROOT, f)
             try:
-                if os.path.getmtime(p) < now - 3600:
+                if e.stat().st_mtime < now - 3600:
                     os.remove(p)
             except OSError:
                 pass
             continue
-        p = os.path.join(ROOT, f)
-        if os.path.isfile(p):
-            mp = p + ".meta"
-            if _meta_retained(mp):
+        try:
+            is_file = e.is_file()
+            is_dir = not is_file and e.is_dir()
+        except OSError:
+            continue
+        if is_file:
+            m = _storage.peek_json(p + ".meta")
+            if m and m.get("retain"):
                 continue    # retained files never expire
-            expires = None
-            if os.path.isfile(mp):
-                try:
-                    with open(mp, "r", encoding="utf-8") as _f:
-                        expires = json.load(_f).get("expires")
-                except Exception:
-                    pass
+            expires = (m or {}).get("expires")
             if expires is None:
-                mt = _storage.mtime(p)
-                if mt is None:
+                try:
+                    mt = e.stat().st_mtime
+                except OSError:
                     continue        # gerade verschwunden
                 expires = mt + TTL_HOURS * 3600
             if expires < now:
                 _remove(p)
-        elif os.path.isdir(p):
+        elif is_dir:
             if f == DIR_NS:
                 dirs.sweep(now)
                 continue
             if f == pics.NS:
                 pics.sweep(ROOT, now)
                 continue
-            m = _bundle_meta(p, f)
+            m = _storage.peek_json(os.path.join(p, f + ".meta"))
             if m and m.get("retain"):
                 continue    # retained bundles never expire
             expires = (m or {}).get("expires")
             if expires is None:
-                mt = _storage.mtime(p)
-                if mt is None:
+                try:
+                    mt = e.stat().st_mtime
+                except OSError:
                     continue        # gerade verschwunden
                 expires = mt + TTL_HOURS * 3600
             if expires < now:
@@ -4257,21 +4342,8 @@ document.getElementById('copy').onclick = function() {{
         """GET / (browser) — homepage: gather engine state, render via the
         pure page module throway.index (1.51.0), send. Agents got the
         plain-text help instead (see do_GET UA split)."""
-        sweep()
-        files_now = 0
-        bytes_now = 0
-        media_n = {"video": 0, "audio": 0}
-        media_b = {"video": 0, "audio": 0}
-        for f in _storage.names(ROOT):
-            if f.endswith(".meta") or not os.path.isfile(os.path.join(ROOT, f)):
-                continue
-            _k = media.kind_of_file(ROOT, f)      # 1.73.0/1.75.0: eigener Ring je Kind, eigener Meter
-            if _k:
-                media_n[_k] += 1
-                media_b[_k] += _storage.size(os.path.join(ROOT, f)) or 0
-                continue
-            files_now += 1
-            bytes_now += _storage.size(os.path.join(ROOT, f)) or 0
+        maybe_sweep()
+        files_now, bytes_now, media_n, media_b = _index_counts()
         stats = {
             "files_now": files_now,
             "bytes_now": bytes_now,
@@ -4294,6 +4366,54 @@ document.getElementById('copy').onclick = function() {{
         stats["latest_public"] = _pub["latest"]
         stats["public_total"] = _pub["total"]
         self._send(200, moderation.with_admin_bar(self._kit(), index.page(stats)), "text/html; charset=utf-8", {"Vary": "User-Agent"})
+
+
+_INDEX_CACHE_LOCK = threading.Lock()
+_INDEX_CACHE = {"key": None, "ts": 0.0, "val": None}
+_INDEX_CACHE_TTL = 5.0
+
+
+def _index_counts():
+    """Return (files_now, bytes_now, media_n, media_b) for GET /.
+    Cached by (ROOT, storage.gen('files'), ROOT mtime_ns) with a short
+    fallback TTL so repeated homepage requests skip rescanning ROOT while
+    uploads/deletes/evictions reflect immediately."""
+    try:
+        root_mt = os.stat(ROOT).st_mtime_ns
+    except OSError:
+        root_mt = 0
+    key = (ROOT, _storage.gen("files"), root_mt)
+    now = time.monotonic()
+    with _INDEX_CACHE_LOCK:
+        if _INDEX_CACHE["key"] == key and now - _INDEX_CACHE["ts"] < _INDEX_CACHE_TTL:
+            return _INDEX_CACHE["val"]
+    files_now = 0
+    bytes_now = 0
+    media_n = {"video": 0, "audio": 0}
+    media_b = {"video": 0, "audio": 0}
+    for e in _storage.scan_entries(ROOT):
+        if e.name.endswith(".meta"):
+            continue
+        try:
+            if not e.is_file():
+                continue
+            sz = e.stat().st_size
+        except OSError:
+            continue
+        m = _storage.peek_json(e.path + ".meta")
+        _k = media.kind((m or {}).get("ctype")) if m else None
+        if _k:
+            media_n[_k] += 1
+            media_b[_k] += sz
+        else:
+            files_now += 1
+            bytes_now += sz
+    val = (files_now, bytes_now, media_n, media_b)
+    with _INDEX_CACHE_LOCK:
+        _INDEX_CACHE["key"] = key
+        _INDEX_CACHE["ts"] = now
+        _INDEX_CACHE["val"] = val
+    return val
 
 def _fmt_size(n):
     """Format bytes with a sensible unit: B, kB, MB, GB."""

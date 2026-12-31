@@ -47,7 +47,6 @@ Interface (store.py touchpoints are deliberately few):
     human(n)                 "2 GB" / "64 MB" — help, /api, error texts
     HELP_TOPICS              the "videos" and "audio" help topics
 """
-import json
 import mimetypes
 import os
 import threading
@@ -151,16 +150,9 @@ def release_big():
 def _meta_of(path):
     """The manifest next to a stored file (path + ".meta"); None when
     missing or unreadable — such units are not ring members (legacy
-    files without a manifest keep the throwaway-pool behaviour)."""
-    mp = path + ".meta"
-    if not os.path.isfile(mp):
-        return None
-    try:
-        with open(mp, "r", encoding="utf-8") as f:
-            m = json.load(f)
-        return m if isinstance(m, dict) else None
-    except Exception:
-        return None
+    files without a manifest keep the throwaway-pool behaviour).
+    Read-only callers only: backed by storage.peek_json()."""
+    return storage.peek_json(path + ".meta")
 
 
 def kind_of_file(root, fid):
@@ -177,28 +169,28 @@ def _units(root, kind_):
     kind under root, oldest upload first. Sidecars (.meta/.thumb/
     .history/.part) have no manifest of their own and drop out."""
     out = []
-    try:
-        names = os.listdir(root)
-    except OSError:
-        return out
-    for f in names:
-        p = os.path.join(root, f)
-        if f.endswith(".meta") or not os.path.isfile(p):
+    for e in storage.scan_entries(root):
+        if e.name.endswith(".meta"):
             continue
-        m = _meta_of(p)
+        try:
+            if not e.is_file():
+                continue
+        except OSError:
+            continue
+        m = _meta_of(e.path)
         if not m or kind(m.get("ctype")) != kind_:
             continue
         try:
-            size = os.path.getsize(p)
+            size = e.stat().st_size
         except OSError:
             continue
         created = m.get("created")
         if not isinstance(created, (int, float)):
             try:
-                created = os.path.getmtime(p + ".meta")
+                created = os.path.getmtime(e.path + ".meta")
             except OSError:
                 created = 0.0
-        out.append((created, f, p, size, bool(m.get("retain"))))
+        out.append((created, e.name, e.path, size, bool(m.get("retain"))))
     out.sort(key=lambda u: (u[0], u[1]))
     return out
 
@@ -206,9 +198,25 @@ def _units(root, kind_):
 def total_bytes(root, kind_=None):
     """Bytes of one kind's media — or of all media when kind is None —
     retained ones included: they never count against the throwaway pool
-    either."""
-    kinds = (_POOLS) if kind_ is None else (kind_,)
-    return sum(u[3] for k in kinds for u in _units(root, k))
+    either. Scans root once even when kind is None."""
+    total = 0
+    for e in storage.scan_entries(root):
+        if e.name.endswith(".meta"):
+            continue
+        try:
+            if not e.is_file():
+                continue
+        except OSError:
+            continue
+        m = _meta_of(e.path)
+        k = kind(m.get("ctype")) if m else None
+        if k is None or (kind_ is not None and k != kind_):
+            continue
+        try:
+            total += e.stat().st_size
+        except OSError:
+            pass
+    return total
 
 
 def fits(kind_, size):
@@ -221,6 +229,8 @@ def _remove(path):
             os.remove(path + suffix)
         except OSError:
             pass
+    storage.invalidate_json(path + ".meta")
+    storage.bump_gen("files")
 
 
 @storage.locked(_LOCK_NS)
