@@ -217,7 +217,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.87.0"
+VERSION = "1.87.1"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -394,6 +394,13 @@ def allowed(ip, count=True):
             _hits.pop(ip, None)
         return True
 
+def _root_entries():
+    """Entries of ROOT that can be stored objects. Dotfiles are the server's
+    own (.users-auth.json, .auth.json, .idem.json …): never swept, evicted or
+    counted (1.87.1). Object ids never start with a dot (_path_forbidden)."""
+    return (e for e in _storage.scan_entries(ROOT) if not e.name.startswith("."))
+
+
 def _dir_size(p):
     """Total bytes of all files inside a bundle directory (excl. .meta)."""
     total = 0
@@ -410,7 +417,7 @@ def _dir_size(p):
 def total_size():
     """Total bytes of all stored data (single files + bundle contents)."""
     total = 0
-    for e in _storage.scan_entries(ROOT):
+    for e in _root_entries():
         try:
             if e.is_file():
                 if not e.name.endswith(".meta"):
@@ -436,7 +443,7 @@ def _units():
     treats each as one atomic thing. Dirs (ROOT/d/<key>) are yielded
     individually (one unit per dir), so eviction can target them
     independently."""
-    for e in _storage.scan_entries(ROOT):
+    for e in _root_entries():
         f = e.name
         if f.endswith(".meta") or f.endswith(_SIDECAR_SUFFIXES):
             continue
@@ -515,7 +522,7 @@ def _evict_scan():
     throwaway units."""
     pool_total = 0
     cands = []
-    for e in _storage.scan_entries(ROOT):
+    for e in _root_entries():
         f = e.name
         if f.endswith(".meta"):
             continue
@@ -660,7 +667,7 @@ def sweep():
     global _LAST_SWEEP
     _LAST_SWEEP = time.monotonic()
     now = time.time()
-    for e in _storage.scan_entries(ROOT):
+    for e in _root_entries():
         f = e.name
         if f.endswith(".meta") or f.endswith(".thumb") or f.endswith(".history"):
             continue
@@ -4391,7 +4398,7 @@ def _index_counts():
     bytes_now = 0
     media_n = {"video": 0, "audio": 0}
     media_b = {"video": 0, "audio": 0}
-    for e in _storage.scan_entries(ROOT):
+    for e in _root_entries():
         if e.name.endswith(".meta"):
             continue
         try:

@@ -1,11 +1,23 @@
 # throway — Releases
 
-**Current version:** `1.87.0`
+**Current version:** `1.87.1`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.87.1 — 2026-12-31 — Aufräumen löscht keine Nutzerkonten mehr
+
+- **Bugfix (Datenverlust):** `.users-auth.json` liegt standardmäßig im
+  Speicher-Root und galt dort als Upload ohne Manifest: `sweep()` löschte sie
+  4 h nach dem letzten Schreiben, `evict()` bei vollem Pool. Die Konten lebten
+  dann nur noch im RAM bis zum Neustart. Ebenso betroffen: `.auth.json`
+  (Einladungscodes) und `.idem.json`.
+- **Fix (`store.py`):** `_root_entries()` überspringt Punkt-Dateien im Root —
+  für Sweep, Eviction, Pool-Größe und Startseiten-Zähler.
+- **Beweise:** zwei Regressionstests (`tests/test_index_cache.py`), ohne den Fix
+  rot; `pytest` 631/631, `ruff` 0.
 
 ## 1.87.0 — 2026-12-31 — Metadaten-Cache, Single-Pass-Eviction & gedrosselter Sweep
 

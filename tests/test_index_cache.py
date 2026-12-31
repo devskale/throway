@@ -170,3 +170,45 @@ def test_homepage_reflects_upload_and_delete_immediately(tmp_path):
         assert b"0 files stored" in body2
     finally:
         srv.stop()
+
+
+def _internal_files(store, age):
+    """Server bookkeeping in ROOT, last written `age` seconds ago."""
+    ts = time.time() - age
+    paths = [os.path.join(store.ROOT, n) for n in (".users-auth.json", ".auth.json", ".idem.json")]
+    for p in paths:
+        with open(p, "w", encoding="utf-8") as f:
+            f.write("{}" + " " * 998)
+        os.utime(p, (ts, ts))
+    return paths
+
+
+def test_sweep_never_deletes_internal_files(tmp_path, monkeypatch):
+    """1.87.1: accounts live in ROOT/.users-auth.json — without a manifest they
+    counted as a plain upload and were swept 4h after the last write."""
+    store = _fresh_store(tmp_path, monkeypatch)
+    paths = _internal_files(store, 30 * 86400)
+    old = os.path.join(store.ROOT, "legacy")     # upload without manifest: still expires
+    storage.atomic_bytes(old, b"x")
+    os.utime(old, (1, 1))
+    store.sweep()
+    assert [os.path.exists(p) for p in paths] == [True] * 3
+    assert not os.path.exists(old)
+
+
+def test_evict_never_deletes_internal_files(tmp_path, monkeypatch):
+    """1.87.1: internal files are the oldest entries in ROOT, yet neither
+    eviction candidates nor part of the pool or the homepage counters."""
+    store = _fresh_store(tmp_path, monkeypatch)
+    paths = _internal_files(store, 9999)
+    up = os.path.join(store.ROOT, "upload1")
+    storage.atomic_bytes(up, b"x" * 1000)
+    storage.atomic_json(up + ".meta", {"ctype": "text/plain", "expires": time.time() + 3600})
+    assert store.total_size() == 1000
+    assert [u[0] for u in store._units()] == [up]
+    assert store._index_counts()[:2] == (1, 1000)
+    store.evict(1000)
+    assert os.path.exists(up)                    # internal bytes push nobody out
+    store.evict(0)
+    assert not os.path.exists(up)
+    assert [os.path.exists(p) for p in paths] == [True] * 3
