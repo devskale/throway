@@ -2378,14 +2378,14 @@ def _upload(kit, root, gid, qp):
         added, errors, dups = [], [], []
         for n, d, _c in files:
             try:
-                pid, m, dup = store_pic(root, d, kit.safe_name(n)[:128], ip, gid,
+                pid, m, dup = store_pic(root, d, (kit.safe_name(n) or "")[:128], ip, gid,
                                         bump=kit.bump_stats, slug=slug)
                 if dup:
                     dups.append(public_meta(kit, pid, m))
                 else:
                     added.append(public_meta(kit, pid, m))
             except PicError as ex:
-                errors.append(f"{kit.safe_name(n)[:64]}: {ex.msg}")
+                errors.append(f"{(kit.safe_name(n) or "file")[:64]}: {ex.msg}")
         if kit.is_agent():
             code = 200 if not errors else (507 if all(
                 "pool" in e for e in errors) and not added else 207)
@@ -2410,7 +2410,7 @@ def _upload(kit, root, gid, qp):
         return kit.err(413, f"too large (max {_fmt(PICS_MAX_FILE)})")
     data = kit.read_raw(length)
     try:
-        pid, m, dup = store_pic(root, data, kit.safe_name(name)[:128], ip, gid,
+        pid, m, dup = store_pic(root, data, (kit.safe_name(name) or "")[:128], ip, gid,
                                  bump=kit.bump_stats, slug=slug)
     except PicError as ex:
         # 1.41.2/P1: code + ggf. Retry-After (507 Pool voll -> wartet nicht

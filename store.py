@@ -218,7 +218,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.87.4"
+VERSION = "1.87.5"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -734,6 +734,12 @@ def _safe_name(name):
     if any(lower.endswith(s) for s in (".meta", ".history", ".thumb", ".thumbtmp")):
         name += "_"
     return name or None
+
+
+def _short_name(name):
+    """_safe_name(), cut to 128 characters; None when nothing usable is left
+    ("", "/" — slicing that None broke the connection off, 1.87.5)."""
+    return (_safe_name(name) or "")[:128] or None
 
 
 def _disposition(kind, name):
@@ -2996,7 +3002,7 @@ class Handler(BaseHTTPRequestHandler):
         if not ok_cmt:
             return self._err(400, cmt_flag)
         if "name" in qp:
-            name_hint = _safe_name(unquote(qp["name"][0]))[:128]
+            name_hint = _short_name(unquote(qp["name"][0]))
 
         # token-gated indefinite retention (throway.retain): a request
         # carrying a token either becomes retained or fails 401 — never
@@ -3236,9 +3242,9 @@ class Handler(BaseHTTPRequestHandler):
             if ttl is False:
                 return
             if share:
-                return dirs.share_store(self._kit(), d, _safe_name(n)[:128] or None, c, share, ttl,
+                return dirs.share_store(self._kit(), d, _short_name(n), c, share, ttl,
                                          retained=retained, comments_enabled=cmt_flag)
-            return self._store(d, _safe_name(n)[:128] or None, c, tags, ttl_seconds=ttl, once=once,
+            return self._store(d, _short_name(n), c, tags, ttl_seconds=ttl, once=once,
                                retained=retained, slug=slug, listed=listed, comments_enabled=cmt_flag)
 
         # raw-body upload: body is the file content
@@ -3417,7 +3423,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._err(denied[0], denied[1]["error"])
         if qp.get("name"):
             # 1.64.0: POST /<id>?name=<new> — Umbenennen (Anzeige/Download-Name)
-            new = _safe_name(unquote(qp["name"][0]))[:128]
+            new = _short_name(unquote(qp["name"][0]))
             if not new:
                 return self._err(400, "invalid name")
             meta["name"] = new
@@ -3452,7 +3458,7 @@ class Handler(BaseHTTPRequestHandler):
         raw = unquote(qp["url"][0]).strip()
         override = qp.get("name", [None])[0]
         if override:
-            override = _safe_name(unquote(override))[:128] or None
+            override = _short_name(unquote(override))
         if not raw.startswith(("http://", "https://")):
             return self._err(400, "url must start with http:// or https://")
         try:

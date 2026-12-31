@@ -1,11 +1,22 @@
 # throway — Releases
 
-**Current version:** `1.87.4`
+**Current version:** `1.87.5`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.87.5 — 2027-01-01 — Leere Dateinamen brechen nichts mehr ab
+
+- **Bugfix:** Dateinamen, von denen nach dem Säubern nichts bleibt (`?name=`,
+  `/`), brachen die Verbindung ohne Antwort ab. Einzeldateien heißen jetzt wie
+  ihre ID, Dir-Uploads ohne brauchbaren Namen bekommen `400`.
+- **Bugfix:** Ein neuer Dir mit zu großer Datei meldete `200` und blieb still
+  leer — jetzt `413`, und es entsteht kein Dir.
+- **Fix:** `_short_name()` (`store.py`); eine Prüfung `_files_rejected()` für alle
+  Dir-Uploads statt drei Kopien (`throway/dirs.py`).
+- **Beweise:** `tests/test_empty_names.py`, ohne den Fix rot.
 
 ## 1.87.4 — 2027-01-01 — `once=1` gilt genau einmal
 

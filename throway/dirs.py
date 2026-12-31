@@ -299,6 +299,24 @@ def _guard_files(kit, files):
     return False
 
 
+def _files_rejected(kit, files, used=0):
+    """Checks before anything is written: a usable name, sizes, the HTML guard.
+    True = an error was sent. used = bytes already in the dir."""
+    named = [(kit.safe_name(n), d) for n, d, _ in files if kit.safe_name(n)]
+    if not named:
+        kit.err(400, "no usable file name")
+        return True
+    for safe, d in named:
+        if len(d) > kit.max_file:
+            kit.err(413, f"too large (max 5MB): {safe}")
+            return True
+        used += len(d)
+        if used > kit.pool_size:
+            kit.err(413, "dir too large (pool max 100MB)")
+            return True
+    return _guard_files(kit, files)
+
+
 @_locked
 def _write_files(kit, key, dirpath, meta, files, create=False):
     """Write new files into a dir, update meta + stats + history.
@@ -382,21 +400,13 @@ def create(kit, key, qp, initial_files=None, retained=False, generated=False):
                         return True   # 401 bereits gesendet
                     meta = _meta(key) or existing
                     dp = _path(key)
-                    # pre-check: einzelne Datei zu gross -> praezise 413
-                    # (CR 1.48.2: _write_files-None vermengte das
-                    # mit "pool full" — post_add unterscheidet korrekt)
-                    for n, d, _c in initial_files:
-                        if len(d) > kit.max_file:
-                            return kit.err(413, f"too large (max 5MB): {kit.safe_name(n)}")
-                    if _guard_files(kit, initial_files):
+                    if _files_rejected(kit, initial_files, _size(dp)):
                         return True
-                    files_map, _, _ = _write_files(kit, key, dp, meta, initial_files)
-                    if files_map is None:
-                        return kit.err(413, "dir too large (pool max 100MB)")
+                    _write_files(kit, key, dp, meta, initial_files)
                     kit.evict_pool()
                     return response(kit, key, dp, meta)
                 return response(kit, key, dirpath, existing)
-    if initial_files and _guard_files(kit, initial_files):
+    if initial_files and _files_rejected(kit, initial_files):
         return True
     os.makedirs(dirpath, exist_ok=True)
     ttl = parse_ttl((qp.get("ttl") or [""])[0]) or DEFAULT_AGE
@@ -497,22 +507,9 @@ def _add_named(kit, key, dirpath, named):
         return kit.err(404, "expired"), None
     if not named:
         return kit.err(400, "no file parts"), None
-    # size checks
-    cur = _size(dirpath)
-    for n, d, c in named:
-        safe = kit.safe_name(n)
-        if not safe:
-            continue
-        if len(d) > kit.max_file:
-            return kit.err(413, f"too large (max 5MB): {safe}"), None
-        cur += len(d)
-        if cur > kit.pool_size:
-            return kit.err(413, "dir too large (pool max 100MB)"), None
-    if _guard_files(kit, named):
+    if _files_rejected(kit, named, _size(dirpath)):
         return True, None
-    files_map, _, _ = _write_files(kit, key, dirpath, m, named)
-    if files_map is None:
-        return kit.err(413, "dir too large (pool max 100MB)"), None
+    _write_files(kit, key, dirpath, m, named)
     return None, m
 
 
