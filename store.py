@@ -218,7 +218,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.87.5"
+VERSION = "1.87.6"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -518,15 +518,16 @@ def _retain_meta_dict(m):
 
 def _evict_scan():
     """Single-pass scan of ROOT for evict(): returns (pool_total, candidates)
-    where pool_total excludes pics and media singles, and candidates is a list
-    of (mtime, path, is_dir, unit_bytes) for all evictable (non-retained)
-    throwaway units."""
+    where candidates is a list of (mtime, path, is_dir, unit_bytes) for all
+    evictable throwaway units and pool_total their bytes. Pics, media singles
+    and retained units are not in the pool: what can never be evicted must not
+    push out what can (1.87.6)."""
     pool_total = 0
     cands = []
     for e in _root_entries():
         f = e.name
-        if f.endswith(".meta"):
-            continue
+        if f.endswith(".meta") or f.endswith(_SIDECAR_SUFFIXES):
+            continue        # sidecars count with their file
         try:
             is_file = e.is_file()
             is_dir = not is_file and e.is_dir()
@@ -537,18 +538,15 @@ def _evict_scan():
                 st = e.stat()
             except OSError:
                 continue
-            if f.endswith(_SIDECAR_SUFFIXES):
-                pool_total += st.st_size
-                continue
             m = _storage.peek_json(e.path + ".meta")
             if m and media.kind(m.get("ctype")):
                 continue    # media singles sit in their own rings (1.73.0 / 1.75.0)
-            pool_total += st.st_size
             if (m or {}).get("retain"):
                 continue    # retained units are never eviction candidates
             unit_sz = (st.st_size
                        + (_storage.size(e.path + ".thumb") or 0)
                        + (_storage.size(e.path + ".history") or 0))
+            pool_total += unit_sz
             cands.append((st.st_mtime, e.path, False, unit_sz))
         elif is_dir:
             if f == pics.NS:
@@ -558,14 +556,14 @@ def _evict_scan():
                 pool_total += d_total
                 cands.extend(d_cands)
             else:
-                bsz = _dir_size(e.path)
-                pool_total += bsz
                 if (_storage.peek_json(os.path.join(e.path, f + ".meta")) or {}).get("retain"):
                     continue
                 try:
                     mt = e.stat().st_mtime
                 except OSError:
                     continue
+                bsz = _dir_size(e.path)
+                pool_total += bsz
                 cands.append((mt, e.path, True, bsz))
     return pool_total, cands
 

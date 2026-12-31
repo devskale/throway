@@ -1,11 +1,20 @@
 # throway — Releases
 
-**Current version:** `1.87.5`
+**Current version:** `1.87.6`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.87.6 — 2027-01-01 — Dauerhafte Dateien belegen den Wegwerf-Pool nicht
+
+- **Bugfix:** Retained-Objekte zählten zum 100-MB-Pool, obwohl sie nie verdrängt
+  werden. Hätten sie ihn gefüllt, wäre jeder Upload mit `200` beantwortet und in
+  derselben Anfrage wieder gelöscht worden.
+- **Fix:** `evict()` misst nur noch, was verdrängt werden kann (`store.py`,
+  `throway/dirs.py`). Dauerhafte Objekte begrenzt allein das Retain-Token.
+- **Beweise:** Regressionstest (`tests/test_index_cache.py`), ohne den Fix rot.
 
 ## 1.87.5 — 2027-01-01 — Leere Dateinamen brechen nichts mehr ab
 

@@ -133,7 +133,8 @@ Rules:
   Idempotent.
 - "&once=1" (burn-after-reading) cannot be combined with retention (400).
 - Retained units are never swept and never pool-evicted; when the pool
-  runs tight, only disposable units are evicted.
+  runs tight, only disposable units are evicted — and they do not
+  count against the pool.
 
 SHOW-DIRS — permanent, publicly writable dirs
 

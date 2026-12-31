@@ -56,9 +56,9 @@ def test_single_pass_evict_spares_retained_media_and_sidecars(tmp_path, monkeypa
     storage.atomic_json(os.path.join(ddir, "olddir.meta"), {"name": "olddir", "expires": now + 3600})
     os.utime(ddir, (now - 2000, now - 2000))
 
-    # Target = 6200 B: ret1 (1000+200) + 5 newest throwaway files (5000) = 6200 B.
+    # Target = 5000 B: the 5 newest throwaway files; ret1 is outside the pool (1.87.6).
     # Should evict olddir + f00..f14 in ONE pass, keeping f15..f19, ret1 (+thumb), vid1.
-    store.evict(6200)
+    store.evict(5000)
 
     assert os.path.isfile(ret)
     assert os.path.isfile(ret + ".thumb")
@@ -68,7 +68,7 @@ def test_single_pass_evict_spares_retained_media_and_sidecars(tmp_path, monkeypa
         assert not os.path.exists(os.path.join(store.ROOT, fid)), f"{fid} should be evicted"
     for fid in ids[15:]:
         assert os.path.isfile(os.path.join(store.ROOT, fid)), f"{fid} should survive"
-    assert store.total_size() - store.media.total_bytes(store.ROOT) <= 6200
+    assert store.total_size() - store.media.total_bytes(store.ROOT) == 6200      # 5 files + ret1 + thumb
 
 
 def test_maybe_sweep_throttles_while_explicit_sweep_always_runs(tmp_path, monkeypatch):
@@ -212,3 +212,31 @@ def test_evict_never_deletes_internal_files(tmp_path, monkeypatch):
     store.evict(0)
     assert not os.path.exists(up)
     assert [os.path.exists(p) for p in paths] == [True] * 3
+
+
+def test_retained_files_do_not_use_up_the_pool(tmp_path, monkeypatch):
+    """1.87.6: retained bytes counted against the pool although they can never
+    be evicted — once they filled it, every upload was answered with 200 and
+    evicted in the same request."""
+    store = _fresh_store(tmp_path, monkeypatch)
+
+    def put(fid, size, **meta):
+        fp = os.path.join(store.ROOT, fid)
+        storage.atomic_bytes(fp, b"x" * size)
+        storage.atomic_json(fp + ".meta", {"ctype": "text/plain", **meta})
+        return fp
+
+    ret = put("keep", 5000, retain=True)
+    storage.atomic_bytes(ret + ".thumb", b"t" * 500)
+    rdir = os.path.join(store.ROOT, "d", "keepdir")
+    os.makedirs(rdir)
+    storage.atomic_bytes(os.path.join(rdir, "a"), b"d" * 5000)
+    storage.atomic_json(os.path.join(rdir, "keepdir.meta"), {"type": "dir", "retain": True})
+    old, new = put("old", 600, expires=time.time() + 99), put("new", 600, expires=time.time() + 99)
+    os.utime(old, (1, 1))
+
+    store.evict(1200)
+    assert os.path.exists(old) and os.path.exists(new)       # exactly full: nothing to do
+    store.evict(1000)
+    assert not os.path.exists(old) and os.path.exists(new)   # the budget still holds
+    assert os.path.exists(ret) and os.path.exists(rdir)

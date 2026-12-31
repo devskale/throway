@@ -1642,7 +1642,7 @@ def evict_units():
 
 def evict_scan():
     """Single-pass scan of ROOT/d for store.evict(): returns
-    (total_bytes, [(mtime, path, True, dir_bytes), ...]) for non-retained dirs."""
+    (their total bytes, [(mtime, path, True, dir_bytes), ...]) for non-retained dirs."""
     total = 0
     cands = []
     nd = os.path.join(ROOT, NS)
@@ -1652,14 +1652,14 @@ def evict_scan():
                 continue
         except OSError:
             continue
-        sz = _size(e.path)
-        total += sz
         if (_peek_meta(e.name) or {}).get("retain"):
             continue
         try:
             mt = e.stat().st_mtime
         except OSError:
             continue
+        sz = _size(e.path)
+        total += sz
         cands.append((mt, e.path, True, sz))
     return total, cands
 

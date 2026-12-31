@@ -359,7 +359,8 @@ Rules:
   indefinite — *write implies retention*.
 - `&once=1` (burn-after-reading) cannot be combined with retention (400).
 - Retained units are never swept and never pool-evicted; when the pool
-  runs tight, only disposable units are evicted.
+  runs tight, only disposable units are evicted — and they do not
+  count against the pool.
 - Wrong/missing token on a retention request: `401`. On servers without
   a retain token: `401 retention is not enabled`.
 
