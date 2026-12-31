@@ -470,19 +470,33 @@ def post_add(kit, key):
     payload = kit.read_body()
     if payload is None:
         return kit.err(411, "length required")
-    if _write_guard(kit, key):
-        return True      # 401 bereits gesendet — NICHT None zurueckgeben
-    m = _meta(key)
-    if not m or m.get("type") != "dir":
-        return None
-    now = time.time()
-    if kit.meta_expired(m, now):
-        _storage.remove_tree(dirpath, ROOT)
-        return kit.err(404, "expired")
     files = kit.parse_multipart(payload, ctype)
     named = [(n, d, c) for (n, d, c) in files if n]
+    done, m = _add_named(kit, key, dirpath, named)
+    if m is None:
+        return done
+    kit.evict_pool()
+    if form_browser(kit):            # 1.60.0: Formular -> zurueck zur Dir-Seite (PRG)
+        return redirect_dir(kit, key)
+    return response(kit, key, dirpath, m)
+
+
+@_locked
+def _add_named(kit, key, dirpath, named):
+    """The locked part of post_add: guard, load, check and write see ONE
+    manifest. Loaded outside the lock it was written back stale, and parallel
+    adds dropped each other's files and comments (1.87.2). Returns
+    (post_add's result, None) when nothing was stored, else (None, manifest)."""
+    if _write_guard(kit, key):
+        return True, None      # 401 bereits gesendet — NICHT None als Ergebnis
+    m = _meta(key)
+    if not m or m.get("type") != "dir":
+        return None, None
+    if kit.meta_expired(m, time.time()):
+        _storage.remove_tree(dirpath, ROOT)
+        return kit.err(404, "expired"), None
     if not named:
-        return kit.err(400, "no file parts")
+        return kit.err(400, "no file parts"), None
     # size checks
     cur = _size(dirpath)
     for n, d, c in named:
@@ -490,19 +504,16 @@ def post_add(kit, key):
         if not safe:
             continue
         if len(d) > kit.max_file:
-            return kit.err(413, f"too large (max 5MB): {safe}")
+            return kit.err(413, f"too large (max 5MB): {safe}"), None
         cur += len(d)
         if cur > kit.pool_size:
-            return kit.err(413, "dir too large (pool max 100MB)")
+            return kit.err(413, "dir too large (pool max 100MB)"), None
     if _guard_files(kit, named):
-        return True
+        return True, None
     files_map, _, _ = _write_files(kit, key, dirpath, m, named)
     if files_map is None:
-        return kit.err(413, "dir too large (pool max 100MB)")
-    kit.evict_pool()
-    if form_browser(kit):            # 1.60.0: Formular -> zurueck zur Dir-Seite (PRG)
-        return redirect_dir(kit, key)
-    return response(kit, key, dirpath, m)
+        return kit.err(413, "dir too large (pool max 100MB)"), None
+    return None, m
 
 
 @_locked

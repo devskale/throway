@@ -233,3 +233,31 @@ def test_temp_files_of_writers_are_never_units(tmp_path):
         (tmp_path / n).write_text("x")
     assert storage.names(str(tmp_path)) == [".env", "a.txt", "keep.part"]
     assert storage.size(str(tmp_path / "weg")) is None and storage.mtime(str(tmp_path / "weg")) is None
+
+
+def test_parallel_dir_adds_keep_every_file_and_comment(tmp_path):
+    """1.87.2: POST /d/<key> loaded the manifest before taking the lock and
+    wrote it back stale — parallel adds dropped each other's entries and
+    comments, although every request had been answered with success."""
+    root = tmp_path / "race"
+    srv = Server(root, env_extra={"THROWAWAY_COMMENT_COOLDOWN": "0",
+                                  "THROWAWAY_RATE_LIMIT": "100000"})
+    try:
+        for r in range(6):
+            key = f"race-add-{r}"
+            assert srv.post(f"/?dir=1&name={key}")[0] == 200
+
+            def act(i):
+                if i % 2:
+                    return srv.post(f"/d/{key}/comments", headers={"Content-Type": "application/json"},
+                                    data=json.dumps({"target": "#a", "text": f"c{i}"}).encode())[0]
+                body, ctype = multipart([(f"f{i}.dat", b"x" * 1000, "text/x-race")])
+                return srv.post(f"/d/{key}", data=body, headers={"Content-Type": ctype})[0]
+
+            assert _race(act) == [200, 201] * 8
+            manifest, = tmp_path.rglob(f"{key}.meta")
+            m = json.loads(manifest.read_text())
+            assert sorted(m["files"]) == sorted(f"f{i}.dat" for i in range(0, 16, 2))
+            assert sorted(c["text"] for c in m["comments"]) == sorted(f"c{i}" for i in range(1, 16, 2))
+    finally:
+        srv.stop()
