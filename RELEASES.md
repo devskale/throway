@@ -1,11 +1,23 @@
 # throway — Releases
 
-**Current version:** `1.87.8`
+**Current version:** `1.87.9`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.87.9 — 2027-01-01 — Idempotenz-Key für Bundles, Startseiten-Cache
+
+- **Bugfix:** Der `Idempotency-Key` wirkte nur bei Einzeldateien; ein
+  wiederholter Bundle-Upload legte ein zweites Bundle an.
+- **Bugfix:** Die wiederholte Antwort ließ den Body ungelesen im Socket; die
+  nächste Anfrage derselben Verbindung scheiterte daran. Sie schließt jetzt.
+- **Schneller:** Der View-Zähler verwirft den Cache der Startseiten-Zähler nicht
+  mehr bei jedem Aufruf eines öffentlichen Objekts.
+- **Beweise:** Regressionstests (`tests/test_store.py`, `tests/test_index_cache.py`),
+  ohne den Fix rot; Gesamtlauf 1.87.4–1.87.9: `pytest` 666/666, `ruff` 0,
+  `validate-matrix` 30/30, `validate-gaps` 37/37.
 
 ## 1.87.8 — 2027-01-01 — Gelöschte Galeriebilder hinterlassen keine Vorschauen
 

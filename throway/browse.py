@@ -68,7 +68,7 @@ def record_view(root, kind, obj_id):
         n = int(counts.get(key) or 0) + 1
         counts[key] = n
         try:
-            _storage.atomic_json(_views_path(root), counts)
+            _storage.atomic_json(_views_path(root), counts, bump=False)
         except OSError:
             pass
         return n

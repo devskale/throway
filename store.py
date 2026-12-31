@@ -218,7 +218,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.87.8"
+VERSION = "1.87.9"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -316,6 +316,16 @@ def _idem_load():
         return {}
 
 
+def _idem_alive(fid):
+    """Is the stored answer's target still there? Single file or bundle
+    (1.87.9; dirs are create-or-get and need no key)."""
+    if not fid or fid in (DIR_NS, pics.NS):
+        return False
+    p = _id_path(fid)
+    return os.path.isfile(p + ".meta" if os.path.isfile(p)
+                          else os.path.join(p, os.path.basename(fid) + ".meta"))
+
+
 @_storage.locked("files")
 def _idem_get(key):
     """key -> gespeicherte Upload-Antwort (falls Ziel noch lebt)."""
@@ -336,9 +346,7 @@ def _idem_put(key, resp):
         h = hashlib.sha256(key.encode()).hexdigest()
         # aufraeumen: Eintraege, deren Ziel nicht mehr existiert
         for k, v in list(m.items()):
-            fp = _id_path(v.get("id", ""))
-            mp = _meta_path(v.get("id", ""))
-            if not (os.path.isfile(fp) and os.path.isfile(mp)):
+            if not _idem_alive(v.get("id", "")):
                 del m[k]
         m[h] = resp
         _atomic_json(_idem_map_path(), m)
@@ -2977,11 +2985,12 @@ class Handler(BaseHTTPRequestHandler):
         idem = idem.strip()[:128] if idem else None
         if idem:
             prev = _idem_get(idem)
-            if prev and os.path.isfile(_id_path(prev.get("id", ""))):
+            if prev and _idem_alive(prev.get("id", "")):
                 prev = dict(prev)
                 prev["idempotent_replay"] = True
+                self.close_connection = True      # Body bleibt ungelesen (1.87.9)
                 return self._send(200, json.dumps(prev, indent=2),
-                                  "application/json")
+                                  "application/json", {"Connection": "close"})
         self._idem_pending = idem
         query = self.path.split("?", 1)[1] if "?" in self.path else ""
         qp = {}
@@ -4415,14 +4424,11 @@ _INDEX_CACHE_TTL = 5.0
 
 def _index_counts():
     """Return (files_now, bytes_now, media_n, media_b) for GET /.
-    Cached by (ROOT, storage.gen('files'), ROOT mtime_ns) with a short
-    fallback TTL so repeated homepage requests skip rescanning ROOT while
-    uploads/deletes/evictions reflect immediately."""
-    try:
-        root_mt = os.stat(ROOT).st_mtime_ns
-    except OSError:
-        root_mt = 0
-    key = (ROOT, _storage.gen("files"), root_mt)
+    Cached by (ROOT, storage.gen('files')) with a short fallback TTL so
+    repeated homepage requests skip rescanning ROOT while uploads/deletes/
+    evictions reflect immediately. ROOT's mtime is not part of the key: the
+    view counter is rewritten there on every public hit (1.87.9)."""
+    key = (ROOT, _storage.gen("files"))
     now = time.monotonic()
     with _INDEX_CACHE_LOCK:
         if _INDEX_CACHE["key"] == key and now - _INDEX_CACHE["ts"] < _INDEX_CACHE_TTL:

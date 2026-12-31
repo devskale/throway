@@ -233,10 +233,10 @@ def atomic_bytes(path, data):
         raise
 
 
-def atomic_json(path, obj):
+def atomic_json(path, obj, bump=True):
     """Write JSON atomically (unique tmp + os.replace) — concurrent readers
     never see a partial file, and concurrent writers never clobber each
-    other's temp file."""
+    other's temp file. bump=False: not an object change (view counter)."""
     d = os.path.dirname(os.path.abspath(path)) or "."
     base = os.path.basename(path)
     fd, tmp = tempfile.mkstemp(dir=d, prefix=f".{base}.", suffix=".part")
@@ -245,7 +245,8 @@ def atomic_json(path, obj):
             json.dump(obj, f)
         os.replace(tmp, path)
         invalidate_json(path)
-        bump_gen("files")
+        if bump:
+            bump_gen("files")
     except Exception:
         try:
             os.unlink(tmp)

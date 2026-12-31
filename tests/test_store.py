@@ -504,3 +504,33 @@ def test_bridge_413_precise_for_single_oversize(srv):
     st, _, raw = srv.post("/?dir=1&name=bridgebig", data=mp, headers={**AGENT, "Content-Type": ct})
     assert st == 413
     assert b"max 5MB" in raw
+
+
+def test_idempotency_replay_covers_bundles(srv):
+    """1.87.9: the key only worked for single files — a retried bundle upload
+    silently created a second bundle."""
+    body, ctype = multipart([("a.txt", b"1", "text/plain"), ("b.txt", b"2", "text/plain")])
+    hdrs = {**AGENT, "Idempotency-Key": "idem-bundle-1", "Content-Type": ctype}
+    _, b1 = srv.jpost("/", data=body, headers=hdrs)
+    _, b2 = srv.jpost("/", data=body, headers=hdrs)
+    assert b1["bundle"] and b1["id"] == b2["id"] and b2["idempotent_replay"] is True
+    assert srv.delete("/" + b1["id"], headers=AGENT)[0] == 200
+    _, b3 = srv.jpost("/", data=body, headers=hdrs)              # target gone: a real upload
+    assert b3["id"] != b1["id"] and "idempotent_replay" not in b3
+
+
+def test_idempotency_replay_does_not_poison_keep_alive(srv):
+    """1.87.9: the replay answers before reading the body; on a kept-alive
+    connection the unread bytes were parsed as the next request."""
+    import http.client
+    c = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=10)
+    try:
+        for want in (None, True):
+            c.request("POST", "/?name=k.txt", b"unread body\r\n\r\n", {**AGENT, "Idempotency-Key": "idem-keep-1"})
+            r = c.getresponse()
+            assert r.status == 200 and json.loads(r.read()).get("idempotent_replay") is want
+        c.request("GET", "/api", headers=AGENT)
+        r = c.getresponse()
+        assert r.status == 200 and r.read()[:1] == b"{"
+    finally:
+        c.close()

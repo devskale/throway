@@ -398,6 +398,7 @@ def _apply_delete(root, kind, obj_id):
                     os.remove(fp)
                 except OSError:
                     pass
+            _storage.bump_gen("files")
         return True
 
     if kind == "bundle":

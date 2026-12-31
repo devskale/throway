@@ -3,6 +3,8 @@ import importlib
 import os
 import time
 
+import pytest
+
 from throway import storage
 
 
@@ -240,3 +242,21 @@ def test_retained_files_do_not_use_up_the_pool(tmp_path, monkeypatch):
     store.evict(1000)
     assert not os.path.exists(old) and os.path.exists(new)   # the budget still holds
     assert os.path.exists(ret) and os.path.exists(rdir)
+
+
+def test_a_view_does_not_invalidate_the_homepage_counts(tmp_path, monkeypatch):
+    """1.87.9: the view counter lives in ROOT, so every hit on a public object
+    threw the cached counters away. Deletes that bypass _remove() still count."""
+    store = _fresh_store(tmp_path, monkeypatch)
+    from throway import browse, moderation
+    fp = os.path.join(store.ROOT, "a1")
+    storage.atomic_bytes(fp, b"hello")
+    storage.atomic_json(fp + ".meta", {"ctype": "text/plain", "expires": time.time() + 3600})
+    assert store._index_counts()[0] == 1
+    monkeypatch.setattr(store, "_root_entries", lambda: pytest.fail("rescanned"))
+    assert browse.record_view(store.ROOT, "file", "a1") == 1
+    assert store._index_counts()[0] == 1
+    monkeypatch.undo()
+    store.ROOT = str(tmp_path)
+    assert moderation._apply_delete(store.ROOT, "file", "a1")
+    assert store._index_counts()[0] == 0

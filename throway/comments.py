@@ -266,6 +266,7 @@ def _load(kit, key, scope="dir", ttl_hours=4):
                         os.remove(fp)
                     except OSError:
                         pass
+                _storage.bump_gen("files")
             kit.gone("expired")
             return None
     return m, mp, obj_path, is_bundle
