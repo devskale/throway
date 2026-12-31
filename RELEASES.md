@@ -1,11 +1,18 @@
 # throway — Releases
 
-**Current version:** `1.86.1`
+**Current version:** `1.86.2`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.86.2 — 2026-12-31 — Repo-Hygiene
+
+- 10 historische Einmal-Patch-Skripte (`scripts/patch_1_53_4.py` … `scripts/patch_1_76_0.py`)
+  und `codemode-explainer.html` aus dem Repo entfernt (`scripts/patch.py` als
+  wiederverwendbarer Helfer bleibt).
+- **Beweise:** `ruff` 0, `release-check.sh` grün.
 
 ## 1.86.1 — 2026-12-30 — Lesen während des Schreibens
 
