@@ -1,11 +1,21 @@
 # throway — Releases
 
-**Current version:** `1.87.3`
+**Current version:** `1.87.4`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.87.4 — 2027-01-01 — `once=1` gilt genau einmal
+
+- **Bugfix:** Drei Wege umgingen burn-after-reading: Parallele GETs lasen die
+  Datei alle, bevor der erste sie löschte. Ein `HEAD` (Link-Prüfer) löschte sie
+  ungelesen. `?thumb=1` lieferte bei Nicht-Bildern beliebig oft den Inhalt.
+- **Fix (`store.py`):** Öffnen und Löschen laufen unter dem `files`-Lock — genau
+  ein Leser, alle anderen `404`. `HEAD` antwortet mit den Headern und löscht
+  nicht. `?thumb=1` gibt bei `once=1` nur echte Bildvorschauen aus, sonst `404`.
+- **Beweise:** `tests/test_once.py`, ohne den Fix rot; `pytest` 648/648, `ruff` 0.
 
 ## 1.87.3 — 2027-01-01 — Downloads mit Unicode-Dateinamen
 

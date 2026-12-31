@@ -218,7 +218,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.87.3"
+VERSION = "1.87.4"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -1105,7 +1105,8 @@ SHARE NAME (optional):
 
 DOWNLOAD ONCE (optional, single files only):
    POST {PUBLIC_BASE}/?once=1
-   -> burn-after-reading: the file auto-deletes after the first download.
+   -> burn-after-reading: the file auto-deletes after the first download
+      (HEAD and image previews do not count).
       A second GET returns 404. Not combinable with &share= (dirs).
 
 TAGS on uploads/imports (filter+sort later):
@@ -2536,13 +2537,15 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(html)
 
-    def _serve_thumb(self, fpath, ctype, px=None):
+    def _serve_thumb(self, fpath, ctype, px=None, fallback=True):
         """Serve ?thumb[=N]: a small cached WebP preview for images.
         Generated lazily on first request, cached on disk as <file>.thumb
         (or <file>.thumb<N> for a srcset candidate width) so the CPU cost
         is paid once per file+width, not per view. Falls back to the
         original bytes if the type isn't thumbable (SVG) or generation
-        fails, so <img src='…?thumb=1'> always shows something."""
+        fails, so <img src='…?thumb=1'> always shows something.
+        fallback=False (once=1 files, 1.87.4): 404 instead — a preview must
+        not hand out the content past the one read."""
         tp = fpath + (".thumb" if not px else f".thumb{int(px)}")
         usable = _is_thumbable(ctype) and os.path.isfile(tp)
         if _is_thumbable(ctype) and not usable:
@@ -2555,6 +2558,8 @@ class Handler(BaseHTTPRequestHandler):
                     os.remove(tp)
                 except OSError:
                     pass
+        if not usable and not fallback:
+            return self._err(404, "no preview")
         path, ct = (tp, "image/webp") if usable else (fpath, ctype or "application/octet-stream")
         try:
             size = os.path.getsize(path)
@@ -2852,7 +2857,10 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception:
                     pass
             if expires is None:
-                expires = os.path.getmtime(fp) + TTL_HOURS * 3600
+                mt = _storage.mtime(fp)
+                if mt is None:              # gerade verschwunden (once=1, DELETE)
+                    return self._err(404, "not found")
+                expires = mt + TTL_HOURS * 3600
             if expires < now:
                 _remove(fp)
                 return self._gone("expired")
@@ -2872,6 +2880,8 @@ class Handler(BaseHTTPRequestHandler):
         # once=1 files: auto-delete after the first successful read, so the
         # link works exactly once (burn-after-reading). The file is removed
         # before the body is written; a concurrent second GET gets 404.
+        # 1.87.4: open + remove under the lock, or parallel GETs all read it.
+        # HEAD reads nothing, so it burns nothing (link checkers).
         once = False
         if os.path.isfile(mp):
             try:
@@ -2881,17 +2891,20 @@ class Handler(BaseHTTPRequestHandler):
                 once = False
         if once:
             if "thumb=1" in query:
-                return self._serve_thumb(fp, ctype)
+                return self._serve_thumb(fp, ctype, fallback=False)
             # 1.82.0: erst warnen, dann verbrennen
             if (guard.is_document_html(ctype) and not force_dl
                     and warnpage.gate(self._kit(), "file", fid, f_meta, orig, once=True)):
                 return
             try:
-                with open(fp, "rb") as f:
+                with _storage.lock_for("files"):
+                    f = open(fp, "rb")
+                    if self.command != "HEAD":
+                        _remove(fp)         # the open handle keeps the bytes
+                with f:
                     data = f.read()
             except OSError:
                 return self._err(404, "not found")
-            _remove(fp)
             hdrs = {"X-Once": "1", "X-Expires": "0", **guard.security_headers(ctype)}
             if force_dl or (guard.is_document_html(ctype) and not guard.renderable(f_meta)):
                 hdrs["Content-Disposition"] = _disposition("attachment", _safe_name(orig) or fid)
