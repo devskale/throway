@@ -1,11 +1,23 @@
 # throway — Releases
 
-**Current version:** `1.87.6`
+**Current version:** `1.87.7`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.87.7 — 2027-01-01 — Konten: fremdes Passwort, Logout für Tokens
+
+- **Sicherheit:** Wer eine noch unbestätigte Adresse erneut registrierte,
+  ersetzte deren Passwort — der Klick auf den eigenen Link aktivierte dann das
+  fremde. Jetzt gehört zu jedem Bestätigungslink das Passwort seiner eigenen
+  Registrierung, und der erste Klick macht konkurrierende Links ungültig. Nach
+  konkurrierenden Registrierungen aktiviert ein erneut angeforderter Link
+  (`resend`) kein Passwort; es wird per Reset gesetzt.
+- **Bugfix:** `POST /api/auth/logout` meldete `ok`, ließ Sessions aus
+  `X-Throway-Session` und `Authorization: Bearer` aber gültig.
+- **Beweise:** Regressionstests (`tests/test_authreg.py`), ohne den Fix rot.
 
 ## 1.87.6 — 2027-01-01 — Dauerhafte Dateien belegen den Wegwerf-Pool nicht
 

@@ -218,7 +218,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.87.6"
+VERSION = "1.87.7"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -1999,11 +1999,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._auth_json(200, {"ok": True, "user": norm, **self._token_fields(tok)},
                                     extra=self._session_cookie_headers(tok))
         elif path == "/api/auth/logout":
-            c = (self.headers.get("Cookie") or "")
-            for part in c.split(";"):
+            # 1.87.7: every session the request carries, not just the cookie's
+            a = (self.headers.get("Authorization") or "")
+            toks = {a[7:].strip() if a.lower().startswith("bearer ") else "",
+                    (self.headers.get("X-Throway-Session") or "").strip()}
+            for part in (self.headers.get("Cookie") or "").split(";"):
                 k, _, v = part.strip().partition("=")
-                if k == self.SESSION_COOKIE and v:
-                    authreg.drop_session(v)
+                if k == self.SESSION_COOKIE:
+                    toks.add(v)
+            for tok in toks - {""}:
+                authreg.drop_session(tok)
             return self._auth_json(200, {"ok": True},
                                     extra=self._session_cookie_headers(None))
         else:
@@ -4323,7 +4328,7 @@ document.getElementById('copy').onclick = function() {{
                 "auth_resend": {"method": "POST", "url": PUBLIC_BASE + "/api/auth/resend", "body": "JSON: email", "note": "mails a new verify link"},
                 "auth_reset_request": {"method": "POST", "url": PUBLIC_BASE + "/api/auth/reset-request", "body": "JSON: email", "note": "mails a passphrase reset link"},
                 "auth_reset": {"method": "POST", "url": PUBLIC_BASE + "/api/auth/reset", "body": "JSON: token, passphrase (>= 8 chars)", "note": "sets the new passphrase, ends all other sessions and returns a session token"},
-                "auth_logout": {"method": "POST", "url": PUBLIC_BASE + "/api/auth/logout", "note": "ends the session of the cookie"},
+                "auth_logout": {"method": "POST", "url": PUBLIC_BASE + "/api/auth/logout", "note": "ends the session of the cookie or header token (X-Throway-Session / Authorization: Bearer)"},
                 "auth_config": {"method": "GET", "url": PUBLIC_BASE + "/api/auth/config", "note": "registration mode (open, invite or closed) and mail_configured"},
                 "auth_whoami": {"method": "GET", "url": PUBLIC_BASE + "/api/auth/whoami", "note": "current session as JSON with a user key (email or null), ttl_max_anonymous and ttl_max_registered"},
             },

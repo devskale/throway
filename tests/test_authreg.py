@@ -235,3 +235,60 @@ def test_dir_ttl_gate(srv):
     assert st == 403 and "register" in json.loads(b)["error"].lower()
     st, _, b = srv.post("/?dir=1&ttl=7d", b"", AGENT)          # dir-default bleibt anonym frei
     assert st == 200, b
+
+
+def _links(reg, monkeypatch):
+    """Mailed verify tokens, oldest first; the mail cooldown is off."""
+    sent = []
+    monkeypatch.setattr(reg.mailer, "send_verify_email", lambda to, url: sent.append(url.split("token=")[1]))
+    monkeypatch.setattr(reg, "_mail_cooldown_ok", lambda norm: True)
+    return sent
+
+
+@pytest.mark.parametrize("victim_first", [True, False])
+def test_verify_link_activates_the_passphrase_of_its_own_registration(reg, monkeypatch, victim_first):
+    """1.87.7: re-registering a pending address replaced its passphrase — the
+    owner's click on their own link then activated a stranger's."""
+    sent = _links(reg, monkeypatch)
+    order = ["victim-pass", "attacker-pass"] if victim_first else ["attacker-pass", "victim-pass"]
+    for i, pw in enumerate(order):
+        reg.register_user("v@x.io", pw, ip=f"8.8.8.{i}")
+    assert reg.verify_registration(sent[order.index("victim-pass")])["user"] == "v@x.io"
+    assert reg.login("v@x.io", "victim-pass") == "v@x.io"
+    assert reg.login("v@x.io", "attacker-pass") is None
+    # the other link is dead: it must not swap the passphrase of an active account
+    assert reg.verify_registration(sent[order.index("attacker-pass")]) is None
+    assert reg.login("v@x.io", "victim-pass") == "v@x.io"
+
+
+def test_resend_after_competing_registrations_trusts_no_passphrase(reg, monkeypatch):
+    sent = _links(reg, monkeypatch)
+    for i, pw in enumerate(("victim-pass", "attacker-pass")):
+        reg.register_user("v@x.io", pw, ip=f"8.8.8.{i}")
+    reg.resend_verification("v@x.io", ip="8.8.8.9")
+    assert reg.verify_registration(sent[-1])["user"] == "v@x.io"
+    assert reg.login("v@x.io", "victim-pass") is None and reg.login("v@x.io", "attacker-pass") is None
+    assert reg.consume_reset(reg._mint_token("reset", "v@x.io"), "chosen-by-owner")["status"] == "ok"
+    assert reg.login("v@x.io", "chosen-by-owner") == "v@x.io"
+
+
+def test_resend_keeps_the_passphrase_of_a_single_registration(reg, monkeypatch):
+    sent = _links(reg, monkeypatch)
+    reg.register_user("v@x.io", "victim-pass", ip="8.8.8.1")
+    reg.register_user("v@x.io", "victim-pass", ip="8.8.8.2")      # same passphrase: no conflict
+    reg.resend_verification("v@x.io", ip="8.8.8.3")
+    assert reg.verify_registration(sent[-1])
+    assert reg.login("v@x.io", "victim-pass") == "v@x.io"
+
+
+@pytest.mark.parametrize("header", ["X-Throway-Session", "Authorization"])
+def test_logout_ends_a_header_session(srv, tmp_path, header):
+    """1.87.7: logout answered ok but only ever ended the cookie's session."""
+    _auth_srv_user(srv, tmp_path)
+    _, _, b = srv.post("/api/auth/login", json.dumps({"email": "e2e@x.io", "passphrase": "passphrase123"}).encode(),
+                       {**AGENT, "Content-Type": "application/json"})
+    tok = json.loads(b)["token"]
+    h = {**AGENT, header: ("Bearer " if header == "Authorization" else "") + tok}
+    assert json.loads(srv.get("/api/auth/whoami", h)[2])["user"] == "e2e@x.io"
+    assert srv.post("/api/auth/logout", b"", h)[0] == 200
+    assert json.loads(srv.get("/api/auth/whoami", h)[2])["user"] is None

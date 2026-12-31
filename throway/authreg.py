@@ -226,13 +226,15 @@ def _invite_codes() -> list[str]:
 
 
 # ── tokens + sessions ─────────────────────────────────────────────────
-def _mint_token(purpose: str, norm: str) -> str:
+def _mint_token(purpose: str, norm: str, pw_hash: Optional[str] = None) -> str:
+    """pw_hash: the passphrase this verify link activates (1.87.7)."""
     token = secrets.token_urlsafe(32)
     with _lock:
         _load_store()["tokens"].append({
             "hash": hashlib.sha256(token.encode()).hexdigest(),
             "purpose": purpose, "norm": norm,
-            "expires_ms": time.time() * 1000 + TOKEN_TTL_MS})
+            "expires_ms": time.time() * 1000 + TOKEN_TTL_MS,
+            **({"pw_hash": pw_hash} if pw_hash else {})})
         _save_store()
     return token
 
@@ -350,9 +352,12 @@ def register_user(email, passphrase, invite_code=None, ip=None) -> dict:
                                "invite": (invite_code or None)})
         elif existing_ref["status"] == "active":
             return {"status": "exists"}
-        else:
-            existing_ref["hash"] = pw_hash   # pending re-register
-        token = _mint_token("verify", n["norm"])
+        elif not _verify_hash(passphrase, existing_ref["hash"]):
+            # 1.87.7: anyone can register a pending address again. Each link
+            # carries the passphrase of its own registration; the account keeps
+            # none, so a resent link activates it for a reset only.
+            existing_ref["hash"] = ""
+        token = _mint_token("verify", n["norm"], pw_hash)
     try:
         mailer.send_verify_email(n["original"],
                                  f"{_public_base()}/api/auth/verify?token={token}")
@@ -374,6 +379,10 @@ def verify_registration(token: str) -> Optional[dict]:
         if not u:
             return None
         was_pending = u["status"] == "pending"
+        if was_pending and t.get("pw_hash"):
+            u["hash"] = t["pw_hash"]
+        s["tokens"] = [x for x in s["tokens"]       # competing links die here
+                       if (x["purpose"], x["norm"]) != ("verify", t["norm"])]
         u["status"] = "active"
         _save_store()
         return {"user": u["norm"], "email": u["email"], "was_pending": was_pending}
