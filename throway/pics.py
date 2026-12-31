@@ -122,7 +122,8 @@ _GID = re.compile(r"^[a-z0-9][a-z0-9-]{3,34}$")
 def _valid_gid(gid):
     if not _GID.match(gid or ""):
         return False
-    return bool(re.search(r"[a-z]", gid))
+    # a name needs a letter; a random hex-16 id may have none (1.87.10)
+    return bool(re.search(r"[a-z]", gid)) or slugid.is_opaque_id(gid)
 
 
 class PicError(Exception):

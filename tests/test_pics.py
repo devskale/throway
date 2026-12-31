@@ -1317,3 +1317,13 @@ def test_deleting_a_pic_removes_every_thumb_width(tmp_path):
         put(n)
     pics.sweep(root, 1)
     assert sorted(os.listdir(d)) == ["beef0001", "beef0001.thumb320"]
+
+
+def test_gallery_with_an_all_digit_id_is_reachable(tmp_path, monkeypatch):
+    """1.87.10: 1 in 1845 random hex-16 ids has no letter; the gallery was
+    created with 200 and answered 404 from then on."""
+    from throway import pics
+    monkeypatch.setattr(pics.slugid, "new_id", lambda **kw: "8467587537793432")
+    gid, _, _ = pics.create_gallery(str(tmp_path), None, False, "1", slug=False)
+    assert pics.load_gallery(str(tmp_path), gid)["id"] == gid
+    assert not pics._valid_gid("12345")           # digits alone are still no name

@@ -1,11 +1,19 @@
 # throway — Releases
 
-**Current version:** `1.87.9`
+**Current version:** `1.87.10`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.87.10 — 2027-01-01 — Galerien mit reiner Ziffern-ID sind erreichbar
+
+- **Bugfix:** Etwa jede 1845. Galerie ohne Namen (Agents, Hex-ID) bekam eine ID
+  nur aus Ziffern. `_valid_gid()` verlangte einen Buchstaben, die Galerie war
+  nach dem Anlegen sofort `404`. Aufgefallen als seltener Testfehler.
+- **Beweise:** Regressionstest (`tests/test_pics.py`), ohne den Fix rot;
+  `pytest` 667/667, `ruff` 0, `validate-matrix` 30/30, `validate-gaps` 37/37.
 
 ## 1.87.9 — 2027-01-01 — Idempotenz-Key für Bundles, Startseiten-Cache
 
