@@ -59,6 +59,23 @@ _CSS = theme.TOKENS + theme.CORE + (
     "hr{border:0;border-top:1px solid var(--line);margin:2em 0}"
     "ul,ol{padding-left:1.4rem;margin:.8em 0}"
     "li{margin:.25em 0}"
+    "a{overflow-wrap:anywhere}"
+    "ul.links{list-style:none;padding:0;margin:1.2rem 0 0;border-top:1px solid var(--line)}"
+    "ul.links li{display:flex;align-items:center;gap:.9rem;min-height:52px;margin:0;border-bottom:1px solid var(--line)}"
+    "ul.links a{flex:1;min-width:0;padding:.6rem 0;font-weight:560;text-decoration:none}ul.links a:hover{text-decoration:underline}"
+    "ul.links .host{color:var(--muted);font-size:.84rem;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"
+    "ul.links li>button,.lmsg button,.ladd .no{border:0;background:none;color:var(--muted);font:inherit;font-size:.88rem;min-height:44px;padding:0;cursor:pointer}"
+    "ul.links li>button:hover,.lmsg button,.ladd .no:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}"
+    "ul.links li>.lrm{font-size:1.25rem;min-width:32px;text-decoration:none}"
+    ".ladd{display:flex;flex-wrap:wrap;gap:.5rem;margin:1rem 0 0;width:100%}li .ladd{margin:.5rem 0}"
+    ".ladd input{flex:2 1 220px;min-width:0;min-height:44px;padding:0 .8rem;border:1px solid var(--line);border-radius:var(--r);background:var(--bg);color:var(--ink);font:inherit;font-size:16px;box-sizing:border-box}"
+    ".ladd input[name=t]{flex:1 1 150px}"
+    ".ladd button:not(.no){min-height:44px;padding:0 1.1rem;border:0;border-radius:var(--r);background:var(--accent);color:var(--on);font:inherit;font-weight:600;cursor:pointer}"
+    ".lmsg{min-height:1.5em;color:var(--muted);font-size:.9rem;margin:.5rem 0}.lmsg.bad{color:var(--danger)}"
+    "@media print{.ladd,ul.links button{display:none}}"
+    "h1.file{font-size:1.06rem;font-weight:600;letter-spacing:0;overflow-wrap:anywhere}"
+    "pre.txt{background:none;border:0;padding:0;margin:0;overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere;"
+    "font:.9rem/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;tab-size:4}"
     "p.raw{margin-top:2.5rem;font-size:.85rem}"
     "p.raw a{color:var(--muted)}"
 )
@@ -256,6 +273,79 @@ def _blocks(lines):
     return "".join(out), first_h1
 
 
+LINKS_MAX = 250
+_LINK_ITEM_RE = re.compile(r"^[-*+] +(?:\[([^\[\]]+)\]\((https?://[^\s()]+)\)|(https?://[^\s<>\"']+))\s*$")
+
+
+def link_list(text):
+    """(title, [(line, title, url)]) when the text is nothing but a heading and
+    links, one per line; else None. The file stays plain markdown (1.99.5)."""
+    title, items = None, []
+    for line in text.replace("\r\n", "\n").split("\n"):
+        if not line.strip():
+            continue
+        m = _LINK_ITEM_RE.match(line)
+        if m:
+            items.append((line, m[1], m[2] or m[3]))
+        elif line.startswith("# ") and title is None and not items:
+            title = line[2:].strip()
+        else:
+            return None
+    return (title, items) if items else None
+
+
+def _links_html(title, items, editable):
+    def row(line, name, url):
+        e = lambda s: _html.escape(s, quote=True)                     # noqa: E731
+        short = re.sub(r"^https?://(www\.)?|/$", "", url)
+        host = short.split("/")[0].split("?")[0]
+        return (f'<li data-line="{e(line)}" data-url="{e(url)}" data-title="{e(name or "")}">'
+                f'<a href="{e(url)}" rel="noopener noreferrer nofollow">{e(name or short)}</a>'
+                + (f"<span class=host>{e(host)}</span>" if name else "")
+                + (f'<button type=button class=led>Edit</button><button type=button class=lrm aria-label="Remove {e(name or short)}" title=Remove>&#215;</button>'
+                   if editable else "") + "</li>")
+    return (f"<h1>{_inline(title or 'Links')}</h1><ul class=links>" + "".join(row(*i) for i in items) + "</ul>"
+            + ("<form class=ladd><input name=u inputmode=url autocapitalize=off autocomplete=off spellcheck=false placeholder='Add a link' aria-label='Web address'>"
+               "<input name=t placeholder='Title, optional' aria-label='Title, optional' maxlength=120><button>Add</button></form>"
+               "<p class=lmsg role=status></p>" if editable else ""))
+
+
+# Every change reads the file, changes its one line and writes it back with
+# If-Match, so two people can work on a list at once. The server draws the rows.
+_LINKS_JS = r"""(function(){
+var ul=document.querySelector('ul.links'),form=document.querySelector('form.ladd'),msg=document.querySelector('.lmsg'),P=location.pathname,MAX=%d;
+if(!form)return;
+function say(t,bad){msg.textContent=t||'';msg.classList.toggle('bad',!!bad);}
+function addr(s){s=s.trim();if(!/^https?:\/\//i.test(s)){if(!/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(:\d+)?([\/?#]|$)/i.test(s))return null;s='https://'+s;}
+try{return new URL(s).href.replace(/\(/g,'%%28').replace(/\)/g,'%%29').replace(/'/g,'%%27');}catch(e){return null;}}
+function line(u,t){t=t.replace(/[\[\]`*_<>\\]/g,' ').replace(/\s+/g,' ').trim();return t?'- ['+t+']('+u+')':'- '+u;}
+function change(fn,n){return fetch(P+'?raw=1',{cache:'no-store'}).then(function(r){if(!r.ok)throw Error(r.status===404?'This list no longer exists.':'Could not read the list.');
+var tag=r.headers.get('ETag');return r.text().then(function(t){var L=t.replace(/\r\n/g,'\n').replace(/\n+$/,'').split('\n');fn(L);
+return fetch(P,{method:'PUT',headers:tag?{'If-Match':tag}:{},body:L.join('\n')+'\n'});});})
+.then(function(r){if(r.status===412&&(n||0)<4)return change(fn,(n||0)+1);if(!r.ok)return r.json().catch(function(){return{};}).then(function(j){throw Error(j.error||'Could not save.');});return draw();});}
+function draw(){return fetch(P,{cache:'no-store',headers:{'Accept':'text/html'}}).then(function(r){return r.text();}).then(function(h){
+var n=new DOMParser().parseFromString(h,'text/html').querySelector('ul.links');ul.innerHTML=n?n.innerHTML:'';});}
+function find(L,l){var i=L.indexOf(l);if(i<0){draw();throw Error('Someone else just changed this link. The list is up to date now.');}return i;}
+function run(p,ok){say('Saving\u2026');return p.then(function(){say(ok);return true;},function(e){say(e.message,true);return false;});}
+form.addEventListener('submit',function(e){e.preventDefault();var w=form.u.value.trim().split(/\s+/),bad=w.filter(function(x){return!addr(x);})[0];
+if(!form.u.value.trim()){form.u.focus();return;}if(bad){say('Not a web address: '+bad.slice(0,80),true);return;}
+var add=w.map(function(x){return line(addr(x),w.length===1?form.t.value:'');}),b=form.querySelector('button');b.disabled=true;
+run(change(function(L){var have=L.filter(function(l){return/^[-*+] /.test(l);}).length;if(have+add.length>MAX)throw Error('A list holds up to '+MAX+' links.');
+L.push.apply(L,add);}),'').then(function(ok){b.disabled=false;if(ok){form.reset();}form.u.focus();});});
+ul.addEventListener('click',function(e){var b=e.target.closest('button'),li=e.target.closest('li');if(!b||!li)return;var old=li.getAttribute('data-line');
+if(b.className==='lrm'){var at;b.disabled=true;run(change(function(L){at=find(L,old);L.splice(at,1);}),'Removed. ').then(function(ok){if(!ok){b.disabled=false;return;}
+var u=document.createElement('button');u.type='button';u.textContent='Undo';msg.appendChild(u);u.focus({preventScroll:true});
+u.onclick=function(){u.disabled=true;run(change(function(L){L.splice(Math.min(at,L.length),0,old);}),'');};});}
+if(b.className==='led'){var f=document.createElement('form');f.className='ladd';
+f.innerHTML='<input name=u inputmode=url autocapitalize=off autocomplete=off spellcheck=false aria-label="Web address"><input name=t placeholder="Title, optional" aria-label="Title, optional" maxlength=120><button>Save</button><button type=button class=no>Cancel</button>';
+f.u.value=li.getAttribute('data-url');f.t.value=li.getAttribute('data-title');var kids=[].slice.call(li.childNodes);li.textContent='';li.appendChild(f);f.t.focus();
+var back=function(){li.textContent='';kids.forEach(function(k){li.appendChild(k);});li.querySelector('.led').focus();say('');};
+f.querySelector('.no').onclick=back;f.onkeydown=function(k){if(k.key==='Escape')back();};
+f.onsubmit=function(s){s.preventDefault();var u=addr(f.u.value);if(!u){say('Not a web address',true);return;}var neu=line(u,f.t.value);if(neu===old){back();return;}
+run(change(function(L){L[find(L,old)]=neu;}),'');};}});
+})();""" % LINKS_MAX
+
+
 def fragment(text):
     """1.64.0: nur der gerenderte Body — fuer POST /render (Editor-Preview,
     Pipelines). Derselbe Renderer mit denselben Escaping-/Scheme-Guards wie
@@ -265,7 +355,7 @@ def fragment(text):
 
 
 def render(text, title=None, raw_url=None, og=None, edit_url=None,
-           history_url=None, comments_html="", csp_nonce=None):
+           history_url=None, comments_html="", csp_nonce=None, plain=False, list_edit=False):
     """Render markdown text as a full, self-contained HTML page.
     title: filename (page <title> fallback if no `# ` heading exists).
     raw_url: if given, links to the raw markdown source.
@@ -273,9 +363,16 @@ def render(text, title=None, raw_url=None, og=None, edit_url=None,
     history_url: if given, links to the edit history in the top bar.
     comments_html: optional <meta>/<script> snippet to enable pin comments.
     csp_nonce: nonce of the caller's own CSP; without one pagecsp.seal() fills it in.
-    og: dict (url=canonical URL, optional title/image overrides)."""
-    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    body, first_h1 = _blocks(lines)
+    og: dict (url=canonical URL, optional title/image overrides).
+    plain: 1.99.5, text that is not markdown: the same page, every character as it is.
+    list_edit: a list of links gets add, edit and remove right on the page."""
+    links = None if plain else link_list(text)
+    if plain:
+        body, first_h1 = f"<h1 class=file>{_html.escape(title or 'Text')}</h1><pre class=txt>{_html.escape(text)}</pre>", None
+    elif links:
+        body, first_h1 = _links_html(*links, list_edit), links[0]
+    else:
+        body, first_h1 = _blocks(text.replace("\r\n", "\n").replace("\r", "\n").split("\n"))
     page_title = _html.escape(first_h1 or title or "markdown")
     card = ""
     if og is not None:
@@ -289,7 +386,7 @@ def render(text, title=None, raw_url=None, og=None, edit_url=None,
     if MD_EDIT_BAR and (edit_url or history_url or raw_url):
         btns = []
         if edit_url:
-            btns.append('<a class="mdbtn primary" id="mdEditBtn" href="%s" title="Edit markdown (press e)">Edit</a>'
+            btns.append('<a class="mdbtn primary" id="mdEditBtn" href="%s" title="Edit (press e)">Edit</a>'
                         % _html.escape(edit_url, quote=True))
         if history_url:
             btns.append('<a class="mdbtn" href="%s">History</a>'
@@ -321,9 +418,10 @@ def render(text, title=None, raw_url=None, og=None, edit_url=None,
             ".catch(function(){cb.textContent='Copy failed';});"
             "});}"
             "})();</script>"
+            + (f"{script_open}{_LINKS_JS}</script>" if links and list_edit else "")
         ) + theme.SHARE_JS.replace(pagecsp.SCRIPT, script_open)
     raw = ""
-    if raw_url:
+    if raw_url and not plain and not links:
         raw = ('<p class=raw>raw: <a href="%s">markdown</a></p>'
                % _html.escape(raw_url, quote=True))
     return ("<!doctype html><html lang=en><head><meta charset=utf-8>"

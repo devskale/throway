@@ -143,4 +143,4 @@ def test_link_upload_is_clickthrough_not_auto_redirect(srv):
     assert st == 200
     assert b"http-equiv" not in body.lower()
     assert b"https://example.com/docs" in body
-    assert b"Continue to example.com" in body
+    assert b"This link goes to example.com" in body

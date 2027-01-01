@@ -254,3 +254,49 @@ def test_refined_typography_and_calm_borders():
     assert "border:1.5px dashed var(--line)" in css and "border:1.5px dashed var(--line)" in pics._GALLERY_CSS
     assert "border-bottom:1px solid var(--line)" in mdrender._CSS
 
+
+
+def test_notes_and_text_open_as_a_page_with_edit(srv):
+    """1.99.5: people find Edit on any text; scripts, ?raw=1 and subresources get the file."""
+    agent = {"User-Agent": "curl/8"}
+    data = b"x = '<b>'\n  y  # __init__\n"
+    for name in ("a.txt", "a.json", "a.py"):
+        _, d = srv.jpost(f"/?name={name}", data=data, headers=agent)
+        st, h, body = srv.get("/" + d["id"], headers=NAV)
+        page = body.decode()
+        assert h["Content-Type"].startswith("text/html") and 'id="mdEditBtn"' in page and "Copy link" in page, name
+        assert "x = &#x27;&lt;b&gt;&#x27;\n  y  # __init__" in page
+        for path, who in (("", agent), ("?raw=1", NAV), ("", {**NAV, "Accept": "*/*"})):
+            assert srv.get(f"/{d['id']}{path}", headers=who)[2] == data, (name, path)
+    _, d = srv.jpost("/?name=bad.txt", data=b"\xff\xfe\x00x", headers=agent)
+    assert srv.get("/" + d["id"], headers=NAV)[2] == b"\xff\xfe\x00x"                       # not UTF-8: as it is
+    _, d = srv.jpost("/?name=p.html", data=b"<p>hi", headers=agent)
+    assert b"mdEditBtn" not in srv.get("/" + d["id"], headers=NAV)[2]
+    page = srv.get("/", headers=NAV)[2].decode()
+    assert ">Note</button>" in page and ">Text</button>" not in page
+
+
+def test_link_lists_can_be_edited_on_the_page():
+    """1.99.5: only a heading and links, one per line; anything else stays a normal page."""
+    from throway import mdrender as m
+    text = "# Trip\n\n- [Big <one>](https://example.com/a)\n- https://example.org/x_y\n"
+    title, items = m.link_list(text)
+    assert title == "Trip" and [i[1:] for i in items] == [("Big <one>", "https://example.com/a"), (None, "https://example.org/x_y")]
+    for other in ("# Trip\n", "text\n- https://a.de\n", "- https://a.de\n- milk\n", "- [x](javascript:alert(1))\n",
+                  "- https://a.de\n# late\n", '- https://a.de/"onclick=1\n', ""):
+        assert m.link_list(other) is None, other
+    page = m.render(text, raw_url="/x?raw=1", edit_url="/x?edit=1", list_edit=True)
+    assert "Big &lt;one&gt;" in page and page.count("class=lrm") >= 2 and "class=ladd" in page
+    ro = m.render(text, raw_url="/x?raw=1")
+    assert "<ul class=links>" in ro and "class=ladd" not in ro and "class=lrm" not in ro
+
+
+def test_protected_link_lists_have_no_buttons(srv):
+    agent = {"User-Agent": "curl/8"}
+    for flag, want in (("", True), ("&write=1", False)):
+        _, d = srv.jpost(f"/?dir=1{flag}", data=b"", headers=agent)
+        key = {"X-Throway-Write": d["write_token"]} if flag else {}
+        st, _, body = srv.put(f"/d/{d['id']}/links.md", data=b"# L\n\n- https://example.com/\n", headers={**agent, **key})
+        assert st in (200, 201), body
+        page = srv.get(f"/d/{d['id']}/links.md", headers=NAV)[2].decode()
+        assert "<ul class=links>" in page and ("class=ladd" in page) is want

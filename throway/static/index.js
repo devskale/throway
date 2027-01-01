@@ -53,7 +53,7 @@
   /* --- link tab (1.99.2): one address = a short link or a copy, several =
      a list page or a folder with the copies --- */
   var linkUrls = $('linkUrls'), linkName = $('linkName'), linkGo = $('linkGo'), linkHint = $('linkHint');
-  var MAX_LINKS = 200, MAX_COPIES = 20;
+  var MAX_LINKS = 250, MAX_COPIES = 20;
   function linkCopy() { return document.querySelector('[name=linkMode]:checked').value === 'copy'; }
   /* "Title | address", an address, or several in one line; example.com works, too */
   function parseLinks(text) {
@@ -86,7 +86,7 @@
     linkName.setAttribute('aria-label', linkName.placeholder);
     linkHint.textContent = copy
       ? (many ? 'A folder with a copy of each page or file.' : 'A copy of this page or file.') + ' Only the address itself is saved, not what it links to. Public addresses, up to ' + MAX_MB + ' MB each.'
-      : many ? 'One page with all the links. You can edit it later.' : 'A link that shows where it leads before it opens. Add more lines for a list.';
+      : many ? 'One page with all the links, up to 250. Anyone with the link can add, change and remove them there.' : 'A link that shows where it leads before it opens. Add more lines for a list.';
   }
   linkUrls.addEventListener('input', linkState);
   [].forEach.call(document.querySelectorAll('[name=linkMode]'), function (r) { r.addEventListener('change', linkState); });
@@ -129,7 +129,7 @@
     linkGo.disabled = true;
     var one = { url: links[0].url, name: name || (copy ? '' : links[0].title) };
     if (!copy) one.link = 1;
-    (links.length === 1 ? postJson('/' + qs(one)).then(function (d) { return { d: d }; })
+    (links.length === 1 ? postJson('/' + qs(one)).then(function (d) { if (!copy) d.link = links[0].url; return { d: d }; })
       : copy ? copyAll(links)
       : postJson('/' + qs({ name: (name.replace(/[\\\/?%*:|"<>&]+/g, ' ').replace(/\s+/g, ' ').trim() || 'links') + '.md' }), listText(links, name)).then(function (d) { return { d: d }; }))
       .then(function (r) {
@@ -230,6 +230,7 @@
           return moved ? x.j : d;
         })
         .then(function (next) {
+          if (d.link && !next.dir) next.link = d.link;
           showResult(next);
           setStatus(moved ? 'Saved. This is the new link, the old one no longer works.' : 'Saved.');
         })
@@ -264,7 +265,8 @@
     if (d.dir || d.bundle) {
       html += '<p class=facts>' + (d.dir ? 'Folder' : 'Bundle') + ' \u00b7 ' + d.files.length + ' file' + (d.files.length === 1 ? '' : 's') + ' \u00b7 ' + ends + '</p>' + filesBlock(d.files);
     } else {
-      html += '<p class=facts>' + esc(d.name) + ' \u00b7 ' + fmtSize(d.size) + ' \u00b7 ' + ends + '</p>';
+      html += d.link ? '<p class=facts>Goes to ' + esc(d.link.replace(/^https?:\/\/|\/$/g, '')) + ' \u00b7 ' + ends + '</p>'
+        : '<p class=facts>' + esc(d.name) + ' \u00b7 ' + fmtSize(d.size) + ' \u00b7 ' + ends + '</p>';
       /* 1.75.0: Hoerbuch/Clip direkt anhoeren — der naechste Klick ist Play */
       if (/^audio\//.test(d.content_type)) {
         html += '<audio controls preload=none src="' + esc(d.url) + '" style="width:100%;margin:.4rem 0"></audio>';
@@ -273,7 +275,7 @@
       }
     }
     var acts = '';
-    if (!d.dir && !d.bundle && d.editable) acts += '<a href="' + esc(d.url) + '?edit=1" target=_blank>Edit</a>';
+    if (!d.dir && !d.bundle && d.editable && !d.link) acts += '<a href="' + esc(d.url) + '?edit=1" target=_blank>Edit</a>';
     acts += '<button type=button data-del>Delete</button>';
     html += '<div class=acts>' + acts + '</div>' + optionsHtml(d);
     /* 1.63.0: QR der URL — Desktop-Nutzer scannen sich den Link aufs Handy.
@@ -396,9 +398,11 @@
 
   createBtn.addEventListener('click', function () {
     var text = createText.value;
-    if (!text.trim()) { setStatus('Enter some text first', true); return; }
+    if (!text.trim()) { setStatus('Write something first', true); return; }
     var q = {};
-    if (createName.value.trim()) q.name = createName.value.trim();
+    /* 1.99.5: a note is a page with Edit; only a name with an ending makes it something else */
+    q.name = createName.value.trim() || 'note';
+    if (!/\.[a-z0-9]{1,8}$/i.test(q.name)) q.name += '.md';
     if (createShare.value.trim()) q.share = createShare.value.trim();
     if (createOnce.checked) q.once = 1;
     if (createPub.checked) q.listed = 1;

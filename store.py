@@ -248,7 +248,8 @@ _RESET_FORM = (
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.99.4"
+VERSION = "1.99.5"
+TEXT_PAGE_MAX = 1_000_000                       # bigger text opens as the bare file
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 
@@ -1263,7 +1264,16 @@ STORE A URL AS A DOCUMENT (link doc):
    with its own og: tags keeps them. Browsers/agents: unchanged bytes.
    Since 1.99.0 X, Facebook and LinkedIn also get a card for plain files
    (an image shows itself; ?raw=1 is always the file), and fetching a
-   preview never uses up a once=1 link.""",
+   preview never uses up a once=1 link.
+
+TEXT IN THE BROWSER (since 1.99.5)
+   Any other text (.txt, .json, code; UTF-8, up to 1 MB, not HTML) opens as a
+   page with Edit, History, Raw, Copy text and Copy link, unchanged character
+   by character. Agents, ?raw=1 and requests without text/html in Accept get
+   the file. A markdown file that is only a heading and links, one per line
+   ("- [Title](https://…)" or "- https://…"), shows as a list where people
+   add, edit and remove links (the page stops at 250). Anyone with the link
+   can edit; a dir with &write=1 is read-only without its token.""",
     },
     "edit": {
         "title": "Edit / append text",
@@ -2403,11 +2413,16 @@ class Handler(BaseHTTPRequestHandler):
         if not self._wants_md_render():
             return False
         name = (orig or fid or "").lower()
-        if not (ctype == "text/markdown" or name.endswith((".md", ".markdown"))):
-            return False
+        plain = not (ctype == "text/markdown" or name.endswith((".md", ".markdown")))
         try:
-            text = open(fp, "rb").read().decode("utf-8", "replace")
-        except OSError:
+            # 1.99.5: other text opens as a page, too, so people find Edit and
+            # Copy link. Pages stay pages, preview fetches have their own card.
+            if plain and (not _is_editable(ctype) or guard.is_document_html(ctype)
+                          or og.is_crawler(self.headers.get("User-Agent")) or os.path.getsize(fp) > TEXT_PAGE_MAX):
+                return False
+            with open(fp, "rb") as f:
+                text = f.read().decode("utf-8", "strict" if plain else "replace")
+        except (OSError, UnicodeDecodeError):       # not UTF-8: the file as it is
             return False
         from throway import mdrender
         fname = (orig or fid or "markdown").rsplit("/", 1)[-1]
@@ -2416,7 +2431,7 @@ class Handler(BaseHTTPRequestHandler):
         og_ctx = {"url": og.canonical(PUBLIC_BASE, PREFIX, base_path)}
         _q = self.path.split("?", 1)[1] if "?" in self.path else ""
         cmt_html = ""
-        if (meta is not None and "comments=0" not in _q
+        if (not plain and meta is not None and "comments=0" not in _q
                 and not og.is_crawler(self.headers.get("User-Agent", ""))
                 and comments.enabled_for(meta)):
             obj_key = key or fid
@@ -2438,9 +2453,10 @@ class Handler(BaseHTTPRequestHandler):
                                         og=og_ctx, edit_url=edit_url,
                                         history_url=history_url,
                                         comments_html=cmt_html,
-                                        csp_nonce=nonce),
+                                        csp_nonce=nonce, plain=plain,
+                                        list_edit=bool(edit_url) and not ((meta or {}).get("write_token") and not meta.get("open"))),
                    "text/html; charset=utf-8",
-                   {"Vary": "User-Agent",
+                   {"Vary": "User-Agent, Accept",
                     "Content-Security-Policy": csp,
                     "Referrer-Policy": "no-referrer"})
         return True
@@ -3014,7 +3030,7 @@ class Handler(BaseHTTPRequestHandler):
                          or (orig or fid or "").lower().endswith((".md", ".markdown")))
                 return dirs.editor_page(self._kit(), title=orig or fid, content=content,
                                         put_url=url, patch_url=url,
-                                        back_url=url if is_md else url + "?download=1",
+                                        back_url=url + "?download=1" if guard.is_document_html(ctype) else url,
                                         raw_url=url, etag=_etag_bytes(content),
                                         history_url=f"{PREFIX}/{fid}/history",
                                         markdown=is_md)

@@ -81,7 +81,7 @@ def _options(ids, ttl_hours, folder=False, filename=False):
         f"<option value=''>{ttl_hours} hours</option>"
         "<option value='24h'>24 hours</option><option value='7d'>7 days</option>"
         "<option value='14d'>14 days</option></select></label>"
-        + ("<label class='field'>File name <input id='createName' placeholder='e.g. note.txt'></label>"
+        + ("<label class='field'>File name <input id='createName' placeholder='note.md'></label>"
            if filename else "")
         + f"<label class='field'>Link name <input id='{ids['share']}' placeholder='e.g. my-note' maxlength=32></label>"
         "</div></details>")
@@ -261,7 +261,7 @@ def page(stats):
          "<div class='uploader'>"
          "<div class='tabs' role='tablist' aria-label='Upload type'>"
          "<button type=button role=tab id=tab-files data-mode=files aria-controls=panel-files aria-selected=true tabindex=0>Files</button>"
-         "<button type=button role=tab id=tab-text data-mode=text aria-controls=panel-text aria-selected=false tabindex=-1>Text</button>"
+         "<button type=button role=tab id=tab-text data-mode=text aria-controls=panel-text aria-selected=false tabindex=-1>Note</button>"
          "<button type=button role=tab id=tab-link data-mode=link aria-controls=panel-link aria-selected=false tabindex=-1>Link</button>"
          "<button type=button role=tab id=tab-gallery data-mode=gallery aria-controls=panel-gallery aria-selected=false tabindex=-1>Photos</button>"
          "</div>"
@@ -285,11 +285,12 @@ def page(stats):
          f" <a href='{prefix}/help/account'>Free account</a>: keep links up to 14 days.</div>"
          "</div>"
          "<div class='panel' id='panel-text' role='tabpanel' aria-labelledby='tab-text' hidden>"
-         "<textarea id='createText' placeholder='Paste or type text to share…' rows=6></textarea>"
+         "<textarea id='createText' aria-label='Note' placeholder='Write or paste a note…' rows=6></textarea>"
          "<div class='controls'><button id='create'>Create link</button></div>"
          + _options({"once": "createOnce", "pub": "createPub", "ttl": "createTtl", "share": "createShare"},
                     ttl_hours, filename=True) +
-         "<div class='limits'>Anyone with the link can open it.</div>"
+         "<div class='limits'>Anyone with the link can read and edit it. Lines starting with # become headings, with - a list. "
+         "For code, give it a file name like script.py under Options.</div>"
          "</div>"
          "<div class='panel' id='panel-link' role='tabpanel' aria-labelledby='tab-link' hidden>"
          "<textarea id='linkUrls' rows=6 spellcheck=false autocapitalize=off aria-label='Web addresses, one per line' "

@@ -78,7 +78,9 @@ def test_agents_fetch_downloads_and_identity_skip_it(srv):
     assert srv.get(f"/{own['id']}", headers=BROWSER)[2] == PAGE
     txt = srv.upload_raw(b"hello", name="n.txt")[1]
     assert "warning_page" not in txt
-    assert srv.get(f"/{txt['id']}", headers=BROWSER)[2] == b"hello"
+    assert srv.get(f"/{txt['id']}?raw=1", headers=BROWSER)[2] == b"hello"
+    page = srv.get(f"/{txt['id']}", headers=BROWSER)[2]                     # 1.99.5: text has its own page
+    assert b"<pre class=txt>hello</pre>" in page and b"mdEditBtn" in page
 
 
 def test_once_file_survives_the_warning_and_burns_after_it(srv):

@@ -954,7 +954,8 @@ def editor_page(kit, *, title, content, put_url, patch_url, back_url, raw_url,
     text = content.decode("utf-8", errors="replace") if isinstance(content, (bytes, bytearray)) else content
     is_md = markdown or title.lower().endswith((".md", ".markdown"))
     render_url = kit.prefix + "/render"
-    view_href = esc(raw_url) if is_md else f"{esc(raw_url)}?download=1"
+    is_page = guard.is_document_html(mimetypes.guess_type(title)[0] or "")
+    view_href = f"{esc(raw_url)}?download=1" if is_page else esc(raw_url)
     links = f"<a class='btn ghost' href='{view_href}'>View</a>"
     if history_url:
         links += f"<a class='btn ghost' href='{esc(history_url)}'>History</a>"

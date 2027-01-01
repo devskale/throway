@@ -1,11 +1,28 @@
 # throway — Releases
 
-**Current version:** `1.99.4`
+**Current version:** `1.99.5`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.99.5 — 2027-01-01 — Notizen und Linklisten zum Bearbeiten
+
+- **Geändert:** der Tab `Text` heißt `Note`. Eine Notiz ohne Dateinamen ist jetzt
+  eine Seite mit `Edit`, Überschriften und Listen statt nacktem Text.
+- **Neu:** auch andere Texte (`.txt`, `.json`, Code) öffnen sich im Browser als
+  Seite mit `Edit`, `History`, `Raw`, `Copy text` und `Copy link`, Zeichen für
+  Zeichen unverändert. Skripte, Agenten und `?raw=1` bekommen weiter die Datei.
+- **Geändert:** `View` und `Back` im Editor zeigen Text an, statt ihn
+  herunterzuladen.
+- **Neu:** Linklisten lassen sich direkt auf der Seite pflegen: hinzufügen,
+  bearbeiten, mit × entfernen und zurückholen, bis zu 250 Links. Gleichzeitige
+  Änderungen gehen nicht verloren. Die Datei bleibt normales Markdown.
+- **Geändert:** ein einzelner Link zeigt nach dem Erstellen sein Ziel statt des
+  Dateinamens, ohne `Edit` auf den HTML-Code. Seine Seite ist ruhiger und hat
+  einen dunklen Modus.
+- **Behoben:** lange Adressen liefen auf dem Handy aus Markdown-Seiten heraus.
 
 ## 1.99.4 — 2027-01-01 — Fragen und Antworten auf der Startseite
 
