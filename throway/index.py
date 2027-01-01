@@ -263,8 +263,7 @@ def page(stats):
          "</div>"
          "</div>"
          "</div>")
-         + "<h1>Dump it. Link it. Forget it.</h1>"
-         f"<p class='lede'>{_html.escape(theme.SLOGAN)}<br>Dead in {ttl_hours} hours. No account, no regrets.</p>"
+         + f"<h1 class='lede'>{_html.escape(theme.SLOGAN)}</h1>"
          "<div class='uploader'>"
          "<div class='tabs' role='tablist' aria-label='Upload type'>"
          "<button type=button role=tab id=tab-files data-mode=files aria-controls=panel-files aria-selected=true tabindex=0>Files</button>"

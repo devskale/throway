@@ -1,11 +1,16 @@
 # throway — Releases
 
-**Current version:** `1.99.12`
+**Current version:** `1.99.13`
 
 **Disposable File Sharing, Temp URLs & Agent API.** Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.99.13 — 2027-01-01 — Nur noch der Slogan
+
+- **Geändert:** die Startseite hat oben keine große Überschrift mehr, nur den Slogan in
+  einer kleinen Zeile. Das Ablagefeld rückt nach oben.
 
 ## 1.99.12 — 2027-01-01 — Ein Slogan überall
 

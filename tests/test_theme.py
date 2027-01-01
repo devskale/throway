@@ -251,7 +251,7 @@ def test_refined_typography_and_calm_borders():
     css = (Path(__file__).parent.parent / "throway" / "static" / "index.css").read_text()
     assert "-webkit-font-smoothing:antialiased" in theme.CORE
     assert "border:1px solid var(--line)" in theme.SMALL
-    assert "font-size:clamp(1.65rem,3.8vw,2.2rem)" in css and "4.3rem" not in css
+    assert "h1.lede{color:var(--muted);font-size:1rem" in css and "4.3rem" not in css
     assert "border:1.5px dashed var(--line)" in css and "border:1.5px dashed var(--line)" in pics._GALLERY_CSS
     assert "border-bottom:1px solid var(--line)" in mdrender._CSS
 

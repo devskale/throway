@@ -1,8 +1,7 @@
 /* Homepage. Colours, type and the header come from throway/theme.py. */
 [hidden]{display:none !important}
 nav.site{margin-bottom:1.9rem}
-h1{font-size:clamp(1.65rem,3.8vw,2.2rem);font-weight:680;letter-spacing:-.028em;line-height:1.15;margin:0 0 .45rem}
-p.lede{color:var(--muted);font-size:1rem;margin:0 0 1.65rem}
+h1.lede{color:var(--muted);font-size:1rem;font-weight:400;letter-spacing:0;line-height:1.5;margin:0 0 1.4rem}
 
 /* controls */
 button,.btn{background:var(--accent);color:var(--on);border:0;border-radius:var(--r);min-height:44px;padding:.5rem 1.15rem;font:560 .95rem system-ui,-apple-system,sans-serif;cursor:pointer;touch-action:manipulation;text-decoration:none;transition:opacity .15s,border-color .15s,background .15s,color .15s}
@@ -158,7 +157,7 @@ html:not(.js) #drop,html:not(.js) .controls,html:not(.js) .slot,html:not(.js) #p
 .plain input{flex:1;min-width:180px}
 
 @media(max-width:560px){
-p.lede{font-size:.96rem;margin-bottom:1.35rem}
+h1.lede{font-size:.96rem;margin-bottom:1.1rem}
 nav.site a:not(.logo){display:none}
 .hauth{padding-left:0;border-left:0}
 .tabs{gap:0;justify-content:space-between}
