@@ -50,27 +50,93 @@
   });
   selectTab(/^#(files|text|link|gallery)$/.test(location.hash) ? location.hash.slice(1) : 'files');
 
-  /* --- link tab: server-side URL import (POST /?url=…) --- */
-  var linkUrl = $('linkUrl'), linkName = $('linkName'), linkGo = $('linkGo');
-  linkGo.addEventListener('click', function () {
-    var u = linkUrl.value.trim();
-    if (!/^https?:\/\//i.test(u)) { setStatus('Enter a http(s) URL', true); return; }
-    var q = { url: u };
-    if (linkName.value.trim()) q.name = linkName.value.trim();
-    resultEl.style.display = 'none';
-    setStatus('Fetching…');
-    linkGo.disabled = true;
-    fetch(PREFIX + '/' + qs(q), { method: 'POST' })
+  /* --- link tab (1.99.2): one address = a short link or a copy, several =
+     a list page or a folder with the copies --- */
+  var linkUrls = $('linkUrls'), linkName = $('linkName'), linkGo = $('linkGo'), linkHint = $('linkHint');
+  var MAX_LINKS = 200, MAX_COPIES = 20;
+  function linkCopy() { return document.querySelector('[name=linkMode]:checked').value === 'copy'; }
+  /* "Title | address", an address, or several in one line; example.com works, too */
+  function parseLinks(text) {
+    var out = { links: [], bad: '' };
+    function address(s) {
+      if (!/^https?:\/\//i.test(s)) {
+        if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(:\d+)?([\/?#]|$)/i.test(s)) return null;
+        s = 'https://' + s;
+      }
+      try { return new URL(s).hostname ? new URL(s).href : null; } catch (e) { return null; }
+    }
+    text.split(/\r?\n/).forEach(function (line) {
+      line = line.trim();
+      if (!line) return;
+      var at = line.lastIndexOf('|'), title = '', words = [line];
+      if (at > 0 && address(line.slice(at + 1).trim())) { title = line.slice(0, at).trim(); words = [line.slice(at + 1).trim()]; }
+      else words = line.split(/\s+/);
+      words.forEach(function (w) {
+        var u = address(w);
+        if (u) out.links.push({ url: u, title: title });
+        else out.bad = out.bad || line;
+      });
+    });
+    return out;
+  }
+  function linkState() {
+    var many = parseLinks(linkUrls.value).links.length > 1, copy = linkCopy();
+    linkName.hidden = copy && many;
+    linkName.placeholder = copy ? 'File name, optional' : 'Title, optional';
+    linkName.setAttribute('aria-label', linkName.placeholder);
+    linkHint.textContent = copy
+      ? (many ? 'A folder with a copy of each page or file.' : 'A copy of this page or file.') + ' Only the address itself is saved, not what it links to. Public addresses, up to ' + MAX_MB + ' MB each.'
+      : many ? 'One page with all the links. You can edit it later.' : 'A link that shows where it leads before it opens. Add more lines for a list.';
+  }
+  linkUrls.addEventListener('input', linkState);
+  [].forEach.call(document.querySelectorAll('[name=linkMode]'), function (r) { r.addEventListener('change', linkState); });
+  linkState();
+  function postJson(path, body) {
+    return fetch(PREFIX + path, { method: 'POST', body: body, headers: { 'Accept': 'application/json' } })
       .then(function (r) { return r.json().catch(function () { return { error: 'HTTP ' + r.status }; }); })
-      .then(function (d) {
-        linkGo.disabled = false;
-        if (d && d.url) { setStatus(''); showResult(d); linkUrl.value = ''; linkName.value = ''; }
-        else setStatus('Error: ' + ((d && d.error) || 'import failed'), true);
-      })
-      .catch(function (e) { linkGo.disabled = false; setStatus('Error: ' + e, true); });
-  });
-  linkUrl.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') { e.preventDefault(); linkGo.click(); }
+      .then(function (d) { if (!d || d.error || !d.url) throw new Error((d && d.error) || 'failed'); return d; });
+  }
+  function listText(links, title) {
+    var plain = function (s) { return s.replace(/[\[\]`*_<>\\]/g, ' ').replace(/\s+/g, ' ').trim(); };
+    return '# ' + (plain(title) || 'Links') + '\n\n' + links.map(function (l) {
+      var u = l.url.replace(/\(/g, '%28').replace(/\)/g, '%29'), t = plain(l.title);
+      return '- ' + (t ? '[' + t + '](' + u + ')' : u);
+    }).join('\n') + '\n';
+  }
+  function copyAll(links) {
+    var dir, last, failed = [];
+    return postJson('/?dir=1').then(function (d) {
+      dir = d.id;
+      return links.reduce(function (p, l, i) {          /* one after the other, easy on both sides */
+        return p.then(function () {
+          setStatus('Saving ' + (i + 1) + ' of ' + links.length + '\u2026');
+          return postJson('/d/' + dir + qs({ url: l.url })).then(function (r) { last = r; }, function (e) { failed.push(l.url + ' (' + e.message + ')'); });
+        });
+      }, Promise.resolve());
+    }).then(function () {
+      if (last) return { d: last, note: failed.length ? 'Not saved: ' + failed.join(', ') : '' };
+      return fetch(PREFIX + '/d/' + dir, { method: 'DELETE' }).catch(function () {}).then(function () { throw new Error(failed[0]); });
+    });
+  }
+  linkGo.addEventListener('click', function () {
+    var p = parseLinks(linkUrls.value), links = p.links, copy = linkCopy(), name = linkName.value.trim();
+    if (p.bad) { setStatus('Not a web address: ' + p.bad.slice(0, 80), true); return; }
+    if (!links.length) { setStatus('Enter a web address', true); linkUrls.focus(); return; }
+    var max = copy ? MAX_COPIES : MAX_LINKS;
+    if (links.length > max) { setStatus('At most ' + max + ' addresses at once, these are ' + links.length, true); return; }
+    resultEl.style.display = 'none';
+    setStatus(copy ? 'Saving\u2026' : 'Creating\u2026');
+    linkGo.disabled = true;
+    var one = { url: links[0].url, name: name || (copy ? '' : links[0].title) };
+    if (!copy) one.link = 1;
+    (links.length === 1 ? postJson('/' + qs(one)).then(function (d) { return { d: d }; })
+      : copy ? copyAll(links)
+      : postJson('/' + qs({ name: (name.replace(/[\\\/?%*:|"<>&]+/g, ' ').replace(/\s+/g, ' ').trim() || 'links') + '.md' }), listText(links, name)).then(function (d) { return { d: d }; }))
+      .then(function (r) {
+        showResult(r.d); setStatus(r.note || '', !!r.note);
+        linkUrls.value = ''; linkName.value = ''; linkState();
+      }, function (e) { setStatus('Error: ' + e.message, true); })
+      .then(function () { linkGo.disabled = false; });
   });
 
   function esc(s) {
@@ -115,10 +181,10 @@
       });
     });
   }
-  /* the finished link: Share copies it (theme.SHARE_JS), Open shows it */
+  /* the finished link: Copy link copies it (theme.SHARE_JS), Open shows it */
   function linkBox(url) {
     return '<div class=urlbox><input readonly aria-label="Link" value="' + esc(url) + '"></div>'
-      + '<div class=two><button type=button class="btn share" data-share="' + esc(url) + '">Share</button><a class="btn small" href="' + esc(url) + '" target=_blank>Open</a></div>';
+      + '<div class=two><button type=button class="btn share" data-share="' + esc(url) + '">Copy link</button><a class="btn small" href="' + esc(url) + '" target=_blank>Open</a></div>';
   }
   /* 1.91.0: the options stay changeable after the upload. Most keep the link;
      a folder or a new link name moves the object, and the old link ends. */
@@ -720,6 +786,7 @@
     var menu = mode === 'menu';
     $('chipMenu').hidden = !menu;
     $('popForm').hidden = menu;
+    $('popSent').hidden = true;
     if (menu) {
       $('popTitle').textContent = 'Account';
     } else {
@@ -738,6 +805,21 @@
     }
     var p = $('authPop'); p.hidden = false;
     if (!menu) $('acctEmail').focus();
+  }
+  /* 1.99.2: the form goes, a clear answer comes. The server never says whether
+     an address has an account, so the hint covers that case. */
+  var sentMode = '';
+  function showSent(mode, mail) {
+    sentMode = mode;
+    $('popForm').hidden = true; $('popSent').hidden = false;
+    $('popTitle').textContent = 'Check your mail';
+    $('sentLead').textContent = mode === 'reg' ? 'We sent a mail to' : 'If there is an account, we sent a mail to';
+    $('sentTo').textContent = mail;
+    $('sentWhat').textContent = mode === 'reg' ? 'to finish your registration' : 'to set a new passphrase';
+    $('sentMsg').textContent = mode === 'reg' ? 'Not in your inbox? Look in the spam folder. If you already have an account, no mail comes: just log in.'
+      : 'Not in your inbox? Look in the spam folder, or register if you have no account yet.';
+    $('acctPass').value = '';
+    $('sentOk').focus();
   }
   function closePop() { var p = $('authPop'); if (p) p.hidden = true; }
   function initAuth() {
@@ -758,14 +840,27 @@
         .then(function (r) {
           if (mode !== popMode) return;
           if (r.ok && mode === 'login') { applyAuth(r.j.user); authMsg(''); closePop(); }
-          else if (r.ok && mode === 'reset') authMsg('If this address has an account, a mail is on its way. Nothing there? Check spam, or register.');
-          else if (r.ok) authMsg(r.j.message || 'Check your mail — the verify link is valid 30 min.');
+          else if (r.ok) showSent(mode, mail);
           else if (r.j.error === 'invalid credentials') authMsg('Wrong email or passphrase, or there is no account for this address yet.', false);
           else authMsg(r.j.error || 'failed', false);
         })
         .catch(function () { authMsg('No connection. Try again.', false); })
         .then(function () { $('popGo').disabled = false; });
     };
+    $('sentOk').onclick = closePop;
+    $('sentAgain').onclick = function () {
+      var b = this; b.disabled = true;
+      api(sentMode === 'reg' ? 'resend' : 'reset-request', { email: $('sentTo').textContent })
+        .then(function (r) { $('sentMsg').textContent = r.ok ? 'Sent again. It can take a minute.' : r.j.error || 'failed'; },
+              function () { $('sentMsg').textContent = 'No connection. Try again.'; })
+        .then(function () { b.disabled = false; });
+    };
+    /* the link opens in another tab: coming back here, you are logged in */
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden || $('hauthAnon').hidden) return;
+      fetch(PREFIX + '/api/auth/whoami').then(function (r) { return r.json(); })
+        .then(function (d) { if (d.user) { applyAuth(d.user); closePop(); } }).catch(function () {});
+    });
     $('popClose').onclick = closePop;
     $('acctPass').addEventListener('keydown', function (e) {
       if (e.key === 'Enter') $('popGo').click();

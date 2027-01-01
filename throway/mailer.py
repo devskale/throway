@@ -212,18 +212,6 @@ def send_reset_email(to: str, url: str, ttl_minutes: int = 30) -> dict:
     return send_mail(to, subject, text, html)
 
 
-def send_welcome_email(to: str, login_url: str) -> dict:
-    subject = f"Welcome to {_SERVICE}"
-    text = (f"Your {_SERVICE} account is active.\n\nSign in:\n{login_url}\n\n"
-            f"What you get:\n- lifetimes up to 14 days on uploads (anonymous: 4 h)\n"
-            f"- extend any of your objects while they live\n\n{_footer()}")
-    html = _base_html(f"Welcome to {_SERVICE}",
-                      "Your account is active. Longer lifetimes unlocked.",
-                      f"Open {_SERVICE}", login_url,
-                      f"Lifetimes up to 14 days; extend while it lives.<br>{_footer()}")
-    return send_mail(to, subject, text, html)
-
-
 def send_test_mail(to: str) -> dict:
     subject = f"{_SERVICE} mailer test"
     text = (f"Mailer transport test from {_SERVICE}.\n\nIf you read this, "

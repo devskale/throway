@@ -758,7 +758,7 @@ serves) — do not edit by hand. Bodies, notes and response shapes: `GET /api`.
 | `move` | POST | `/<id>?move=<name>` | [`files`](https://skale.dev/throway/help/files) |
 | `download_bundle_file` | GET | `/<id>/<filename>` | [`view`](https://skale.dev/throway/help/view) |
 | `create_dir` | POST | `/?dir=1[&name=<name>][&listed=1][&comments=0\|1][&tag=<tag>][&ttl=<h\|d>][&write=1\|<token>][&slug=1]` | [`dirs`](https://skale.dev/throway/help/dirs) |
-| `add_to_dir` | POST | `/d/<key>` | [`dirs`](https://skale.dev/throway/help/dirs) |
+| `add_to_dir` | POST | `/d/<key>[?url=<url>]` | [`dirs`](https://skale.dev/throway/help/dirs) |
 | `get_dir` | GET | `/d/<key>` | [`dirs`](https://skale.dev/throway/help/dirs) |
 | `get_dir_file` | GET | `/d/<key>/<file>` | [`dirs`](https://skale.dev/throway/help/dirs) |
 | `dir_zip` | GET | `/d/<key>?zip=1` | [`dirs`](https://skale.dev/throway/help/dirs) |

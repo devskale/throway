@@ -44,7 +44,7 @@ input[type=checkbox]{min-height:0;width:18px;height:18px;margin:0;accent-color:v
 /* drop areas */
 #drop,.minidrop{display:flex;flex-direction:column;justify-content:center;text-align:center;cursor:pointer;background:var(--card);border:1.5px dashed var(--muted);border-radius:var(--r);padding:1.5rem;transition:background .15s,border-color .15s}
 /* one size for every tab, so nothing jumps when you switch */
-#drop,.minidrop,#createText{min-height:230px}
+#drop,.minidrop,#createText,#linkUrls{min-height:230px}
 #drop:hover,#drop.dz-drag-hover,.minidrop:hover,.minidrop.hover{border-color:var(--brand);background:var(--card2)}
 #drop.dz-drag-hover,.minidrop.hover{border-style:solid}
 #drop .big,.minidrop .big{font-size:1.25rem;font-weight:650;letter-spacing:-.02em}
@@ -66,11 +66,13 @@ input[type=checkbox]{min-height:0;width:18px;height:18px;margin:0;accent-color:v
 .grow button{min-height:32px;padding:.1rem .7rem;font-size:.85rem}
 
 /* text, link, photos */
-#createText{display:block;width:100%;padding:.9rem 1rem;font:.95rem/1.6 var(--mono);resize:vertical;background:var(--card)}
+#createText,#linkUrls{display:block;width:100%;padding:.9rem 1rem;font:.95rem/1.6 var(--mono);resize:vertical;background:var(--card)}
 .galbar{margin-top:.8rem}
 .linkrow,.galbar{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center}
 .linkrow input{flex:1 1 180px;min-width:0}
-#linkUrl{flex-grow:3}
+.choice{display:flex;gap:1.6rem;border:0;margin:.5rem 0 .3rem;padding:0}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+input[type=radio]{min-height:0;width:18px;height:18px;margin:0;accent-color:var(--accent);flex:none}
 .galbar input[type=text]{flex:1 1 200px;min-width:0}
 label.mode{display:flex;align-items:center;gap:.55rem;cursor:pointer;font-size:.95rem;min-height:44px}
 a.mode{color:var(--muted) !important;font-size:.92rem}
@@ -118,7 +120,10 @@ a.mode{color:var(--muted) !important;font-size:.92rem}
 .gsearch input{flex:1;min-width:0}
 .gsearch button{background:none;color:var(--ink);border:1px solid var(--muted)}
 ul.publist{list-style:none;padding:0;margin:1.1rem 0 0;border-top:1px solid var(--line)}
-ul.publist li{display:flex;align-items:center;gap:.8rem;border-bottom:1px solid var(--line);min-height:48px}
+ul.publist li{display:flex;align-items:center;gap:.8rem;border-bottom:1px solid var(--line);min-height:60px}
+.thumb{width:44px;height:44px;object-fit:cover;border-radius:4px;flex:none;background:var(--card2)}
+span.thumb{display:flex;align-items:center;justify-content:center;color:var(--muted)}
+span.thumb svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 ul.publist a{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:none;font-weight:600;padding:.6rem 0}
 ul.publist a:hover{text-decoration:underline}
 .pmeta{color:var(--muted);font-size:.88rem;white-space:nowrap}
@@ -144,8 +149,8 @@ p.lede{font-size:1.05rem;margin-bottom:1.5rem}
 nav.site a:not(.logo){display:none}
 .tabs{gap:0;justify-content:space-between}
 .optgrid{grid-template-columns:minmax(0,1fr)}
-input,select,textarea,#createText,.urlbox input{font-size:16px}
-#drop,.minidrop,#createText{min-height:200px}
+input,select,textarea,#createText,#linkUrls,.urlbox input{font-size:16px}
+#drop,.minidrop,#createText,#linkUrls{min-height:200px}
 .controls button,.linkrow button,.galbar button,.linkrow input{width:100%;flex-basis:100%}
 .discover,nav.links{margin-top:2.6rem}
 }

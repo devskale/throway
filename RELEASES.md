@@ -1,11 +1,39 @@
 # throway — Releases
 
-**Current version:** `1.99.1`
+**Current version:** `1.99.2`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.99.2 — 2027-01-01 — Link-Tab, Copy link, Vorschaubilder, weniger Mails
+
+- **Neu:** der Tab `Link` nimmt eine oder mehrere Adressen, eine pro Zeile, auch
+  mit Titel (`Titel | Adresse`).
+- **Neu:** `Keep the link` macht aus einer Adresse einen kurzen Link und aus
+  mehreren eine Seite mit allen Links, die man danach bearbeiten kann.
+- **Neu:** `Save a copy` speichert den Inhalt, mehrere zusammen in einem Ordner.
+  Weitere Links auf den Seiten werden nicht verfolgt.
+- **Neu:** `POST /d/<key>?url=<url>` holt eine Adresse in einen Ordner.
+- **Geändert:** der Tab behält jetzt den Link, statt immer eine Kopie zu holen.
+- **Geändert:** nach dem Registrieren oder Zurücksetzen verschwindet das
+  Formular. Stattdessen steht da, an welche Adresse die Mail ging und was zu
+  tun ist, mit der Möglichkeit, sie noch einmal zu senden.
+- **Neu:** wer den Link in der Mail geöffnet hat und zur Startseite zurückkehrt,
+  ist dort gleich angemeldet.
+- **Geändert:** weniger Mails. Nach der Bestätigung kommt keine Willkommensmail
+  mehr, und wer sich mit einer vorhandenen Adresse registriert, löst keine aus.
+- **Behoben:** wenn eine Konto-Mail nicht gesendet werden konnte, stand das
+  nirgends. Jetzt steht es im Log, ohne Adresse.
+- **Behoben:** in der Großansicht einer Galerie taten die Pfeiltasten links und
+  rechts nichts, solange man nicht vorher einen Knopf angeklickt hatte.
+- **Geändert:** der Knopf `Share` heißt überall `Copy link`, denn er kopiert den
+  Link. Bei der Auswahl mit Sternen heißt er `Copy link to set`.
+- **Neu:** in der Großansicht einer Galerie kann man das Bild herunterladen.
+- **Neu:** die öffentlichen Uploads haben auf der Startseite ein kleines Bild:
+  das Foto selbst, bei Galerien und Ordnern das erste Bild, sonst ein Symbol
+  für die Art. Die Suche zeigt jetzt auch Ordner und andere Dateien so.
 
 ## 1.99.1 — 2027-01-01 — Herz und Stern ohne Kreis
 

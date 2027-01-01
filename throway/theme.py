@@ -40,7 +40,7 @@ CORE = (
     "@media(max-width:560px){main{padding:.8rem 1rem 3rem}nav.site{margin-bottom:1.6rem;gap:1rem}}"
 )
 
-# the small button next to a filled one: Share, Open
+# the small button next to a filled one: Copy link, Open
 SMALL = (
     "button.btn.small,a.btn.small{display:inline-flex;align-items:center;justify-content:center;min-height:40px;"
     "padding:.35rem 1rem;font-size:.92rem;background:none;color:var(--ink);border:1px solid var(--muted)}"
@@ -55,7 +55,9 @@ BASE = TOKENS + CORE + (
     "li a{text-decoration:none;font-weight:600;min-height:44px;display:flex;align-items:center;flex:1;overflow:hidden;overflow-wrap:anywhere}"
     "li a:hover{text-decoration:underline}"
     "li .sz,li .meta{color:var(--muted);font-size:.85rem;white-space:nowrap}"
-    "img.thumb{width:44px;height:44px;object-fit:cover;border-radius:4px;flex:none;background:var(--card2)}"
+    ".thumb{width:44px;height:44px;object-fit:cover;border-radius:4px;flex:none;background:var(--card2)}"
+    "span.thumb{display:flex;align-items:center;justify-content:center;color:var(--muted)}"
+    "span.thumb svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}"
     "a.btn,button.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;background:var(--accent);color:var(--on);"
     "border:0;border-radius:var(--r);padding:.5rem 1.15rem;font:600 .95rem system-ui,-apple-system,sans-serif;text-decoration:none;cursor:pointer}"
     "a.btn:hover,button.btn:hover{opacity:.85}"
@@ -76,8 +78,27 @@ def header(prefix, extra=""):
             f"<a href='{p}/browse'>Public</a><a href='{p}/help'>Help</a>{extra}</nav>")
 
 
-def share(url, cls="btn small", label="Share"):
-    """1.98.0: the one Share control. It copies the link and says so; a page
+_KIND_ICONS = {
+    "image": "<rect x='3' y='4' width='18' height='16' rx='2'/><circle cx='9' cy='10' r='1.6'/><path d='m4 18 5-4 3 2 4-4 4 4'/>",
+    "folder": "<path d='M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v8.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z'/>",
+    "video": "<rect x='3' y='5' width='18' height='14' rx='2'/><path d='m10.5 9 4.5 3-4.5 3z'/>",
+    "audio": "<path d='M9 18V6l10-2v12'/><circle cx='6.5' cy='18' r='2.5'/><circle cx='16.5' cy='16' r='2.5'/>",
+    "text": "<path d='M5 6h14M5 10h14M5 14h14M5 18h8'/>",
+    "file": "<path d='M6 3h8l5 5v13H6z'/><path d='M14 3v5h5'/>",
+}
+_KIND_ICONS.update(gallery=_KIND_ICONS["image"], dir=_KIND_ICONS["folder"], bundle=_KIND_ICONS["folder"])
+
+
+def preview(family, thumb=None):
+    """The small square in front of an entry (1.99.2): its picture, else a
+    line icon for what it is. Decorative, the name is next to it."""
+    if thumb:
+        return f"<img class=thumb src='{_html.escape(thumb, quote=True)}' alt='' loading=lazy decoding=async width=44 height=44>"
+    return (f"<span class=thumb aria-hidden=true><svg viewBox='0 0 24 24'>{_KIND_ICONS.get(family, _KIND_ICONS['file'])}</svg></span>")
+
+
+def share(url, cls="btn small", label="Copy link"):
+    """1.98.0: the one control to pass a link on. It copies the link and says so; a page
     that uses it also needs SHARE_JS once."""
     return f"<button type=button class='{cls}' data-share='{_html.escape(url, quote=True)}'>{label}</button>"
 

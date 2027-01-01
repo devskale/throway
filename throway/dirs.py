@@ -55,7 +55,7 @@ import secrets
 
 from throway import storage as _storage
 import time
-from urllib.parse import quote, quote_plus, unquote, unquote_plus
+from urllib.parse import quote, quote_plus, unquote, unquote_plus, urlparse
 
 from throway import guard, htmlscan, og, pagecsp, retain, slugid, warnpage, theme
 
@@ -491,12 +491,37 @@ def post_add(kit, key):
     return response(kit, key, dirpath, m)
 
 
+def add_url(kit, key, raw, name=None):
+    """POST /d/<key>?url=<u> (1.99.2): fetch one address into the folder. The
+    write token is checked before anything is fetched, the fetch itself runs
+    outside the lock. None when the dir is missing."""
+    dirpath = _path(key)
+    if not os.path.isdir(dirpath):
+        return None
+    if _write_guard(kit, key):
+        return True
+    try:
+        data, fname, ctype = kit.fetch_remote(raw, max_bytes=kit.max_file)
+    except kit.FetchError as e:
+        return kit.err(e.code, e.msg)
+    fname = name or fname or kit.safe_name(urlparse(raw).hostname or "") or "page"
+    ext = mimetypes.guess_extension(ctype or "") or ""
+    if ext and mimetypes.guess_type(fname)[0] is None:
+        fname += ext                          # /docs/intro is an HTML page, say so
+    done, m = _add_named(kit, key, dirpath, [(fname, data, ctype)], unique=not name)
+    if m is None:
+        return done
+    kit.evict_pool()
+    return response(kit, key, dirpath, m)
+
+
 @_locked
-def _add_named(kit, key, dirpath, named):
+def _add_named(kit, key, dirpath, named, unique=False):
     """The locked part of post_add: guard, load, check and write see ONE
     manifest. Loaded outside the lock it was written back stale, and parallel
     adds dropped each other's files and comments (1.87.2). Returns
-    (post_add's result, None) when nothing was stored, else (None, manifest)."""
+    (post_add's result, None) when nothing was stored, else (None, manifest).
+    unique: a name that is taken gets a number instead of replacing the file."""
     if _write_guard(kit, key):
         return True, None      # 401 bereits gesendet — NICHT None als Ergebnis
     m = _meta(key)
@@ -509,6 +534,9 @@ def _add_named(kit, key, dirpath, named):
         return kit.err(400, "no file parts"), None
     if _files_rejected(kit, named, _size(dirpath)):
         return True, None
+    if unique:
+        have = list(m.get("files", {}))
+        named = [(kit.dedupe_names(have + [kit.safe_name(n)])[-1], d, c) for n, d, c in named]
     _write_files(kit, key, dirpath, m, named)
     return None, m
 
@@ -1678,6 +1706,8 @@ guessed from the filename (1.58.1) — text uploads come out editable.
      dies ttl after its last activity.
    Reach a dir at {PUBLIC_BASE}/d/<key> (key = id or name):
    POST {PUBLIC_BASE}/d/<key>          -> add files (multipart)
+   POST {PUBLIC_BASE}/d/<key>?url=<url-encoded address>[&name=<name>]
+                                       -> fetch one public address into it
    GET  {PUBLIC_BASE}/d/<key>          -> JSON (agents) / HTML (browsers)
    GET  {PUBLIC_BASE}/d/<key>/<file>   -> fetch one file (.md renders as
                                           HTML for browsers, raw for agents)

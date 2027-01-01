@@ -80,9 +80,9 @@ def test_result_has_share_and_open_buttons_and_equal_areas(srv):
     """1.96.0: Share and Open under every new link, one size for the areas of all tabs."""
     js = srv.get("/assets/index.js")[2].decode()
     css = srv.get("/assets/index.css")[2].decode()
-    assert ">Share</button>" in js and ">Open</a>" in js
+    assert ">Copy link</button>" in js and ">Share<" not in js and ">Open</a>" in js
     assert js.count("linkBox(d.url)") == 3                                          # result, two gallery results
-    assert "#drop,.minidrop,#createText{min-height:230px}" in css
+    assert "#drop,.minidrop,#createText,#linkUrls{min-height:230px}" in css
     page = srv.get("/", headers={"User-Agent": "Mozilla/5.0", "Accept": "text/html"})[2].decode()
     assert page.index("id='galDrop'") < page.index("id='galName'") and "video and audio open right" in page
 
@@ -158,3 +158,86 @@ def test_gallery_icons_have_no_circles_and_show_on_hover():
     hover = css[css.index("@media(hover:hover)"):]
     assert "opacity:0" in hover and ".grid .lk.on" in hover and ":focus-visible" in hover
     assert "opacity:0" not in css[:css.index("@media(hover:hover)")]
+
+
+def test_url_copies_go_into_a_folder(tmp_path):
+    """1.99.2: POST /d/<key>?url= — same rules as an upload, and no fetch without the write token."""
+    from urllib.parse import quote
+    s = Server(tmp_path / "u", env_extra={"THROWAWAY_ALLOW_PRIVATE_FETCH": "1"})
+    agent = {"User-Agent": "curl/8"}
+    try:
+        _, a = s.jpost("/?name=a.txt", data=b"one", headers=agent)
+        src = quote(f"{s.base}/{a['id']}?raw=1", safe="")
+        _, d = s.jpost("/?dir=1", data=b"", headers=agent)
+        st, r = s.jpost(f"/d/{d['id']}?url={src}", data=b"", headers=agent)
+        st2, r2 = s.jpost(f"/d/{d['id']}?url={src}", data=b"", headers=agent)
+        assert st == st2 == 200 and len(r["files"]) == 1 and len(r2["files"]) == 2          # never replaces by accident
+        st, r3 = s.jpost(f"/d/{d['id']}?url={src}&name=mine.txt", data=b"", headers=agent)
+        assert "mine.txt" in [f["name"] for f in r3["files"]]
+        assert s.get(f"/d/{d['id']}/mine.txt", headers=agent)[2] == b"one"
+        _, w = s.jpost("/?dir=1&write=1", data=b"", headers=agent)
+        assert s.jpost(f"/d/{w['id']}?url={src}", data=b"", headers=agent)[0] == 401
+        assert s.jpost(f"/d/gone-1234?url={src}", data=b"", headers=agent)[0] == 404
+        for bad in ("url=ftp://x", f"url={src}&create=1", f"url={src}&link=1"):
+            assert s.jpost(f"/d/{d['id']}?{bad}", data=b"", headers=agent)[0] == 400, bad
+    finally:
+        s.stop()
+    s = Server(tmp_path / "p")
+    try:
+        _, d = s.jpost("/?dir=1", data=b"", headers=agent)
+        st, e = s.jpost(f"/d/{d['id']}?url=" + quote(f"{s.base}/api", safe=""), data=b"", headers=agent)
+        assert st == 400 and "blocked" in e["error"]
+    finally:
+        s.stop()
+
+
+def test_register_answers_clearly_and_failed_mails_are_logged(srv, tmp_path):
+    """1.99.2: the same answer for everyone on the page, the truth in the log."""
+    page = srv.get("/", headers=NAV)[2].decode()
+    js = srv.get("/assets/index.js")[2].decode()
+    assert "id='popSent'" in page and "Check your mail" in js and "showSent(mode, mail)" in js
+    log = tmp_path / "log"
+    s = Server(tmp_path / "m", stdout_path=str(log), env_extra={
+        "SMTP_HOST": "127.0.0.1", "SMTP_PORT": "9", "SMTP_USER": "u", "SMTP_PASS": "p", "MAIL_FROM": "x@example.org"})
+    try:
+        st, r = s.jpost("/api/auth/register", data=b'{"email":"who@example.org","passphrase":"long-enough-1"}',
+                        headers={"Content-Type": "application/json"})
+        assert st == 200 and r["ok"]
+    finally:
+        s.stop()
+    text = log.read_text()
+    assert "account mail not sent" in text and "who@example.org" not in text
+
+
+def test_arrow_keys_flip_images_right_after_opening():
+    """1.99.2: the viewer has the focus then, and keys on it were skipped."""
+    from throway import pics
+    for admin in (None, "/pics/g/x/admin"):
+        js = pics._lb_script([("/a", "a", "p1", 0, False)], admin_post=admin)
+        assert "e.target===lb)return" not in js
+        assert js.count("'ArrowLeft'") == js.count("'ArrowRight'") == 1      # twice would skip an image
+
+
+def test_viewer_offers_the_image_as_download():
+    """1.99.2: next to Copy link; never on the admin page, its URLs carry the secret."""
+    from throway import pics
+    row = [("/pics/i/p1", "a.jpg", "p1", 0)]
+    assert "'?download=1'" in pics._lb_script(row, share="https://x/pics/g/g1") and "id=lbdl hidden" in pics._LB_HTML
+    assert "lbdl" not in pics._lb_script(row, admin_post="/a")
+
+
+def test_public_uploads_have_a_small_preview(srv):
+    """1.99.2: a picture where there is one, an icon elsewhere."""
+    from conftest import multipart
+    from test_pics import jpeg
+    agent = {"User-Agent": "curl/8"}
+    _, pic = srv.jpost("/?name=pic.jpg&listed=1", data=jpeg(), headers=agent)
+    srv.jpost("/?name=note.txt&listed=1", data=b"hi", headers=agent)
+    body, ctype = multipart([("a.txt", b"x", "text/plain"), ("my pic.jpg", jpeg(), "image/jpeg")])
+    srv.post("/?dir=1&name=prev-dir&listed=1", data=body, headers={**agent, "Content-Type": ctype})
+    for path in ("/", "/browse"):
+        page = srv.get(path, headers=NAV)[2].decode()
+        assert f"/{pic['id']}?thumb=1'" in page, path
+        assert "/d/prev-dir/my%20pic.jpg?thumb=1'" in page and page.count("<span class=thumb") == 1, path
+    assert ".thumb{width:44px" in srv.get("/assets/index.css")[2].decode()
+    assert srv.get("/d/prev-dir/my%20pic.jpg?thumb=1", headers=NAV)[1]["Content-Type"] == "image/webp"

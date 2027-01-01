@@ -35,6 +35,7 @@ import os
 import re
 import secrets
 import stat
+import sys
 import tempfile
 import threading
 import time
@@ -326,15 +327,11 @@ def register_user(email, passphrase, invite_code=None, ip=None) -> dict:
     if existing is None and _created_today_count() >= _daily_new_users_max():
         return {"status": "day-cap"}
     if existing is not None and existing["status"] == "active":
-        if not _mail_cooldown_ok(n["norm"]):
+        # 1.99.2: no mail. The answers stay those of a new address, the
+        # cooldown included; its own key, so a reset is not held up by it.
+        if not _mail_cooldown_ok("exists:" + n["norm"]):
             return {"status": "cooldown"}
-        try:
-            # informational; enumeration-safe only because the route is uniform
-            mailer.send_verify_email(n["original"],
-                                     f"{_public_base()}/api/auth/verify?token=already-have-an-account")
-            _note_mail_sent(n["norm"])
-        except Exception:
-            pass
+        _note_mail_sent("exists:" + n["norm"])
         return {"status": "exists"}
     if not _mail_cooldown_ok(n["norm"]):
         return {"status": "cooldown"}
@@ -362,10 +359,8 @@ def register_user(email, passphrase, invite_code=None, ip=None) -> dict:
         mailer.send_verify_email(n["original"],
                                  f"{_public_base()}/api/auth/verify?token={token}")
         _note_mail_sent(n["norm"])
-    except mailer.MailBudgetError:
-        return {"status": "mail-failed"}
-    except Exception:
-        return {"status": "mail-failed"}
+    except Exception as e:
+        return _mail_failed(e)
     return {"status": "pending-resent" if existing_ref else "created"}
 
 
@@ -388,6 +383,12 @@ def verify_registration(token: str) -> Optional[dict]:
         return {"user": u["norm"], "email": u["email"], "was_pending": was_pending}
 
 
+def _mail_failed(e) -> dict:
+    """The answer stays the same for everyone, so the log must say it. No address."""
+    print(f"throway: account mail not sent: {type(e).__name__}", file=sys.stderr, flush=True)
+    return {"status": "mail-failed"}
+
+
 def resend_verification(email, ip=None) -> dict:
     if not note_register_attempt(ip):
         return {"status": "rate-ip"}
@@ -404,8 +405,8 @@ def resend_verification(email, ip=None) -> dict:
         mailer.send_verify_email(u["email"],
                                  f"{_public_base()}/api/auth/verify?token={token}")
         _note_mail_sent(n["norm"])
-    except Exception:
-        return {"status": "mail-failed"}
+    except Exception as e:
+        return _mail_failed(e)
     return {"status": "sent"}
 
 
@@ -425,8 +426,8 @@ def request_reset(email, ip=None) -> dict:
         mailer.send_reset_email(u["email"],
                                 f"{_public_base()}/api/auth/reset?token={token}")
         _note_mail_sent(n["norm"])
-    except Exception:
-        return {"status": "mail-failed"}
+    except Exception as e:
+        return _mail_failed(e)
     return {"status": "sent"}
 
 
@@ -464,12 +465,3 @@ def login(email, passphrase) -> Optional[str]:
     if _verify_hash(passphrase or "", entry) and u:
         return u["norm"]
     return None
-
-
-def maybe_send_welcome(email: str, was_pending: bool) -> None:
-    if not was_pending:
-        return
-    try:
-        mailer.send_welcome_email(email, _public_base())
-    except Exception:
-        pass                                # fire-and-forget, budget-guarded

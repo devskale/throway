@@ -248,7 +248,7 @@ _RESET_FORM = (
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.99.1"
+VERSION = "1.99.2"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -1972,7 +1972,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(400, _auth_page(
                     "This link no longer works", "It has expired or was already used. Register again "
                     "to get a new one, or just log in if you already have an account.", _HOME_BTN), "text/html")
-            authreg.maybe_send_welcome(r["email"], r["was_pending"])
             tok = authreg.issue_session(r["user"])
             return self._send(200, _auth_page("You are logged in", "Your account is ready. "
                               "Your links can now live up to 14 days.", _HOME_BTN), "text/html",
@@ -2006,7 +2005,6 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/auth/verify":
             r = authreg.verify_registration(str(body.get("token") or ""))
             if r:
-                authreg.maybe_send_welcome(r["email"], r["was_pending"])
                 tok = authreg.issue_session(r["user"])
                 return self._auth_json(200, {"ok": True, "user": r["user"], **self._token_fields(tok)},
                                         extra=self._session_cookie_headers(tok))
@@ -3176,6 +3174,14 @@ class Handler(BaseHTTPRequestHandler):
         # Create-Call). Ohne create=1 antwortet der 404 fail-laut mit
         # Hint auf den Create-Endpoint (Issue dir-404-hint).
         if parts and parts[0] == DIR_NS and len(parts) == 2 and parts[1]:
+            if "url" in qp:
+                raw = unquote(qp["url"][0]).strip()
+                if "create=1" in query or "link" in qp:
+                    return self._err(400, "url= adds a copy to an existing dir — without create=1 and link=")
+                if not raw.startswith(("http://", "https://")):
+                    return self._err(400, "url must start with http:// or https://")
+                r = dirs.add_url(self._kit(), parts[1], raw, name_hint)
+                return r if r is not None else self._err(404, "dir not found")
             if "create=1" in query:
                 if want_dir or share or once or "retain=1" in query or "show=1" in query:
                     return self._err(400, "create=1 (create-or-get dir upload) cannot be "
@@ -4321,7 +4327,7 @@ document.getElementById('copy').onclick = function() {{
                 "move": {"method": "POST", "url": PUBLIC_BASE + "/<id>?move=<name>", "note": "give an EXISTING object the link /d/<name> and END the old one: a file or bundle becomes a dir (move=1: generated key), a dir (/d/<key>?move=<name>) is renamed. Sent on its own; a taken name -> 400, never a merge; files and bundles with comments stay put. See /help/files.", "response": {"id": "str", "url": "str", "dir": True, "expires_at": "str"}},
                 "download_bundle_file": {"method": "GET", "url": PUBLIC_BASE + "/<id>/<filename>", "note": "serve a single file from a bundle (Range/206 supported); append &thumb=1 for a small cached WebP preview (raster images only; falls back to the original bytes)"},
                 "create_dir": {"method": "POST", "url": PUBLIC_BASE + "/?dir=1[&name=<name>][&listed=1][&comments=0|1][&tag=<tag>][&ttl=<h|d>][&write=1|<token>][&slug=1]", "note": "create a dir — unnamed (&slug=1) or named (create-or-get, 5-32 chars [a-z0-9-]); flags (listed, comments, tag, ttl, write, show) apply on first creation only. Comments default ON on private dirs (&comments=0 disables; listed=1 defaults OFF, &comments=1 allows). ttl {DIR_DEFAULT_D}d (capped at 7d, account: {TTL_MAX_D}d, /help/account); &write=1; &show=1. Add: POST /d/<key>[?create=1&comments=0|1]. Details: /help/dirs, /help/comments", "response": {"id": "str", "url": "str", "dir": True, "editable": False, "writable": "bool (permission: true = open dir, writes without token; false = write/retain token needed — NEVER read-only)", "comments_enabled": "bool (default true on private dirs, false on listed=1; override with &comments=0|1)", "persistence": {"type": "dir", "expires_at": "str", "extendable_by": "activity", "max_age": "int"}, "files": [{"name": "str", "url": "str", "size": "int", "content_type": "str", "editable": "bool"}], "expires_at": "str", "max_age": "int", "name": "str?", "listed": "bool?", "open?": "bool (show-dir)", "tags": ["str"]}},
-                "add_to_dir": {"method": "POST", "url": PUBLIC_BASE + "/d/<key>", "body": "multipart/form-data file parts, or a raw body (filename from ?name=, default: the dir name)", "note": "add files to a dir; slides expires_at forward by ttl; 401 without the X-Throway-Write token when the dir is write-protected; 404 + hint when the dir does not exist — ?create=1 creates a missing named dir and adds the parts in one call (pass &comments=0 to disable default-on private comments on creation); raw-body content type comes from the request or is guessed from the filename (1.58.1)"},
+                "add_to_dir": {"method": "POST", "url": PUBLIC_BASE + "/d/<key>[?url=<url>]", "body": "multipart/form-data file parts, or a raw body (filename from ?name=, default: the dir name)", "note": "add files to a dir; &url=<url> (since 1.99.2) fetches one public http(s) address into it instead of a body, a taken name gets a number unless you pass &name=; slides expires_at forward by ttl; 401 without the X-Throway-Write token when the dir is write-protected; 404 + hint when the dir does not exist — ?create=1 creates a missing named dir and adds the parts in one call (pass &comments=0 to disable default-on private comments on creation); raw-body content type comes from the request or is guessed from the filename (1.58.1)"},
                 "get_dir": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>", "note": "JSON listing for agents, HTML page for browsers"},
                 "get_dir_file": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>/<file>", "note": "fetch one file from a dir (Range/206 supported); append &thumb=1 for a small cached WebP preview (raster images only; falls back to the original bytes)"},
                 "dir_zip": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>?zip=1", "note": "download the whole dir as a zip"},

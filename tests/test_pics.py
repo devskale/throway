@@ -580,7 +580,7 @@ def test_homepage_integrates_gallery_creation(srv):
     assert "role='tablist'" in page
     for mode in ("files", "text", "link", "gallery"):
         assert f"data-mode={mode}" in page, mode
-    assert "galName" in page and "linkUrl" in page      # gallery + link inputs
+    assert "galName" in page and "linkUrls" in page      # gallery + link inputs
     assert "/pics" in page                              # link to the gallery index
     # gallery creation still works end-to-end (the JS flow uses this endpoint)
     st, _, body = srv.post("/pics?create=1",

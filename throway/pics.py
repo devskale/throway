@@ -1155,7 +1155,7 @@ _LB_CSS = (
     "#lb .lblk.on svg{fill:#f43f5e;stroke:#f43f5e}"
     "#lb .lbsst.on svg{fill:#f59e0b;stroke:#f59e0b}"
     "#lb .lbacts{display:flex;gap:.9rem;align-items:center;justify-content:center}"
-    "#lb .lbshare{background:none;border:0;color:#fff;min-height:44px;margin-top:.55rem;padding:0 .3rem;cursor:pointer;"
+    "#lb .lbshare{display:inline-flex;align-items:center;background:none;border:0;color:#fff;min-height:44px;margin-top:.55rem;padding:0 .3rem;cursor:pointer;"
     "font:600 15px/1 system-ui,-apple-system,sans-serif;text-decoration:underline;text-underline-offset:4px}"
     "#lb .lbshare[hidden]{display:none}"
 )
@@ -1173,7 +1173,8 @@ _LB_HTML = (
     "<div class=lbcap id=lbcap aria-live=polite></div>"
     "<div class=lbacts><button type=button class='lblk lk' id=lblk hidden aria-pressed=false aria-label='Like image'>" + _HEART_SVG + "<span class=n></span></button>"
     "<button type=button class='lbsst st' id=lbsst hidden aria-pressed=false aria-label='Star image'>" + _STAR_SVG + "</button>"
-    "<button type=button class=lbshare id=lbshare hidden data-share=''>Share</button></div>"
+    "<button type=button class=lbshare id=lbshare hidden data-share=''>Copy link</button>"
+    "<a class=lbshare id=lbdl hidden download>Download</a></div>"
     "</div>"
 )
 
@@ -1232,9 +1233,7 @@ def _lb_script(imgs, admin_post=None, share=None, start=None):
             "var card=document.querySelectorAll('.grid .card')[lbi];"
             "if(card)card.style.opacity=LB[lbi].h?'.45':'';})"
             ".catch(function(){});}"
-            "if(e.key==='ArrowLeft'){e.preventDefault();nav(-1);}"
-            "if(e.key==='ArrowRight'){e.preventDefault();nav(1);}"
-            "if(e.key==='Escape')close();});"
+            "});"
             "lb.tabIndex=0;"
             "lb.addEventListener('focus',function(){},true);"
             "document.addEventListener('focusin',function(){if(!lb.hidden&&lbi>=0)lb.focus();});"
@@ -1277,8 +1276,9 @@ def _lb_script(imgs, admin_post=None, share=None, start=None):
         + ("lbCap();" if admin_post else
            "lbcap.textContent=(lbi+1)+' / '+LB.length+' \u2014 '+(LB[lbi].n||'');"
            "if(window.__tyLbSync)window.__tyLbSync(LB,lbi);") +
-        ("var sh=document.getElementById('lbshare');sh.hidden=!LB[lbi].i;sh.textContent='Share';"
-         "sh.setAttribute('data-share'," + json.dumps(share) + "+'?pic='+LB[lbi].i);" if share else "") +
+        ("var sh=document.getElementById('lbshare');sh.hidden=!LB[lbi].i;sh.textContent='Copy link';"
+         "sh.setAttribute('data-share'," + json.dumps(share) + "+'?pic='+LB[lbi].i);"
+         "var dl=document.getElementById('lbdl');dl.hidden=!LB[lbi].i;dl.href=LB[lbi].u+'?download=1';dl.download=LB[lbi].n||'';" if share else "") +
         "[lbi+1,lbi-1].forEach(function(j){var k=(j%LB.length+LB.length)%LB.length;"
         "var im=new Image();im.src=LB[k].u;});"
         + ("lb.focus();" if admin_post else "") + "}"
@@ -1316,7 +1316,7 @@ def _lb_script(imgs, admin_post=None, share=None, start=None):
         "if(e.key!=='Tab')return;"
         # Sichtbarkeit ueber Box-Groesse: das Like-Clear hat display:inline-flex
         # und damit sichtbar, auch wenn hidden gesetzt ist.
-        "var f=[].slice.call(lb.querySelectorAll('button'))"
+        "var f=[].slice.call(lb.querySelectorAll('button,a[href]'))"
         ".filter(function(b){return b.offsetWidth>0||b.offsetHeight>0;});"
         "if(!f.length)return;var first=f[0],last=f[f.length-1];"
         "if(e.shiftKey&&(document.activeElement===first||document.activeElement===lb)){"
@@ -1327,9 +1327,14 @@ def _lb_script(imgs, admin_post=None, share=None, start=None):
         "document.getElementById('lbprev').addEventListener('click',function(e){e.stopPropagation();nav(-1);});"
         "document.getElementById('lbnext').addEventListener('click',function(e){e.stopPropagation();nav(1);});"
         "lb.addEventListener('click',function(e){if(e.target===lb)close();});"
-        "document.addEventListener('keydown',function(e){if(lbi<0||!lb.hidden&&e.target===lb)return;"
+        # 1.99.2: the one place for the arrows, wherever the focus is. It used
+        # to skip the viewer itself, which has the focus right after opening.
+        # Alt/Cmd + arrow stay the browser's own (back, forward).
+        "document.addEventListener('keydown',function(e){"
+        "if(lbi<0||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;"
         "if(e.key==='Escape')close();"
-        "if(e.key==='ArrowLeft')nav(-1);if(e.key==='ArrowRight')nav(1);});"
+        "else if(e.key==='ArrowLeft'){e.preventDefault();nav(-1);}"
+        "else if(e.key==='ArrowRight'){e.preventDefault();nav(1);}});"
         + admin_js +
         "var tx=null;"
         "lb.addEventListener('touchstart',function(e){tx=e.touches[0].clientX;},{passive:true});"
@@ -1599,7 +1604,7 @@ _SOCIAL_JS = (
 
 
 def _star_bar(kit, sort_likes):
-    """Motivation hint + live 'Share as set' button (hidden until >=1 star)."""
+    """Motivation hint + live 'Copy link to set' button (hidden until >=1 star)."""
     hint = ("&#9733; The most liked images come first. Star your "
             "favourites and share them as a set." if sort_likes else
             "&#9733; Star your favourite photos and share them as a set.")
@@ -1607,7 +1612,7 @@ def _star_bar(kit, sort_likes):
             f"<p class=starHint id=starHint>{hint}</p>"
             "<button type=button id=shareSet class=shareSet hidden>"
             + _STAR_SVG +
-            " Share as set <span class=cnt data-n=0></span>"
+            " Copy link to set <span class=cnt data-n=0></span>"
             "</button></div>")
 
 
@@ -1968,7 +1973,7 @@ def admin_html(kit, gid, g, secret, vis, hid, page, pages, used):
     if page < pages:
         pgn.append(f"<a class=btn href='?p={page+1}'>&#8250;</a>")
     return _page(kit, "pics — admin",
-                 f"<div class=ghead><h1>{e(title)} &#183; admin</h1>{theme.share(f'{kit.public_base}/pics/g/{gid}', label='Share gallery')}</div>"
+                 f"<div class=ghead><h1>{e(title)} &#183; admin</h1>{theme.share(f'{kit.public_base}/pics/g/{gid}', label='Copy gallery link')}</div>"
                  + f"<p class=meta>{_fmt(used)} of {_fmt(PICS_POOL)} used (shared by all galleries)</p>"
                  + f"<div class=bar><i style='width:{pct:.1f}%'></i></div>"
                  + f"<h2>Visible ({len(vis)}{('…' if page < pages else '')})</h2>"
@@ -2749,14 +2754,14 @@ STARS & SHARE-SET (private selection, since 1.43.0)
         rest). Unknown/hidden/expired pids are silently skipped — the
         link never 404s. Browser pages mark starred cells with a filled
         star. Agent JSON mirrors them as "selected": [pid, ...].
-   Browsers: a "Share as set" button (visible once >= 1 star is
+   Browsers: a "Copy link to set" button (visible once >= 1 star is
    picked) builds the ?stars= link from localStorage and copies it.
    Stars persist across reloads.
 
 LINK TO ONE IMAGE (since 1.98.0)
    GET {PUBLIC_BASE}/pics/g/<gid>?pic=<pid>
         the gallery with the viewer open at that image; previews on X,
-        Slack & co. show the image. "Share" in the viewer copies it.
+        Slack & co. show the image. "Copy link" in the viewer copies it.
 
 ADMIN (per-gallery token or the server superadmin token, as path segment)
    GET  {PUBLIC_BASE}/pics/g/<gid>/<secret>          admin page

@@ -292,3 +292,20 @@ def test_logout_ends_a_header_session(srv, tmp_path, header):
     assert json.loads(srv.get("/api/auth/whoami", h)[2])["user"] == "e2e@x.io"
     assert srv.post("/api/auth/logout", b"", h)[0] == 200
     assert json.loads(srv.get("/api/auth/whoami", h)[2])["user"] is None
+
+
+def test_one_registration_is_one_mail(reg, monkeypatch):
+    """1.99.2: no welcome mail, and none for an address that has an account."""
+    sent = []
+    monkeypatch.setattr(reg.mailer, "send_mail", lambda to, *a, **k: sent.append(to) or {})
+    links = []
+    real = reg.mailer.send_verify_email
+    monkeypatch.setattr(reg.mailer, "send_verify_email", lambda to, url: links.append(url) or real(to, url))
+    assert reg.register_user("one@x.io", "long-enough-1", ip="8.8.4.1")["status"] == "created"
+    assert reg.verify_registration(links[0].split("token=")[1])["user"] == "one@x.io"
+    assert sent == ["one@x.io"]
+    reg._mail_cooldown.clear()
+    assert reg.register_user("one@x.io", "other-pass-1", ip="8.8.4.1")["status"] == "exists"
+    assert reg.register_user("one@x.io", "other-pass-1", ip="8.8.4.1")["status"] == "cooldown"    # as for a new address
+    assert sent == ["one@x.io"]
+    assert reg.request_reset("one@x.io", ip="8.8.4.1")["status"] == "sent" and len(sent) == 2     # not held up

@@ -32,6 +32,7 @@ Search contract (Google-style, Web + Agent):
 
 import calendar
 import json
+import mimetypes
 import os
 import re
 import time
@@ -248,6 +249,14 @@ def _tokenize(raw_q):
     return out
 
 
+def _first_image(url, names):
+    """The thumbnail of the first picture in a folder or bundle, or None."""
+    for n in names:
+        if (mimetypes.guess_type(n)[0] or "") in ("image/jpeg", "image/png", "image/webp", "image/gif"):
+            return f"{url}/{quote(n)}?thumb=1"
+    return None
+
+
 def _collect_files_and_bundles(kit, now, ttl_hours):
     """Collect live listed single files and bundles from kit.root."""
     root = kit.root
@@ -325,7 +334,7 @@ def _collect_files_and_bundles(kit, now, ttl_hours):
                 "_expires": expires,
                 "_inner": fnames,
                 "_path": p,
-                "_thumb": None,
+                "_thumb": _first_image(f"{base}/{f}", fnames),
             })
     return out
 
@@ -352,7 +361,7 @@ def _collect_dirs(kit, now, include_hidden=False):
             "_expires": exp,
             "_inner": list(d["file_names"]),
             "_path": os.path.join(kit.root, dirs.NS, d["id"]),
-            "_thumb": None,
+            "_thumb": _first_image(d["url"], sorted(d["file_names"])),
         })
     return out
 
@@ -549,10 +558,9 @@ def _render_page(kit, items, counts, *, q_raw, terms, want_type,
         facts = [_LABELS.get(e["_family"]) or (esc(ct) if ct and ct != "application/octet-stream" else "File"), what, kit.fmt_size(e["size"]), _ends(e),
                  count_of(e["views"], "view") if e.get("views") else ""]
 
-        media = player = ""
-        if e.get("_thumb"):
-            media = f"<img class=thumb src='{esc(e['_thumb'])}' alt='' loading=lazy decoding=async width=44 height=44>"
-        elif ct.startswith("audio/"):
+        media = theme.preview(e["_family"], e.get("_thumb"))
+        player = ""
+        if ct.startswith("audio/"):
             player = f"<audio controls preload=none src='{url}' ></audio>"
         elif ct.startswith("video/"):
             facts.append(f"<a href='{url}'>Play</a>")
@@ -703,6 +711,7 @@ def home_lists(kit, ttl_hours=4, limit=5):
             "id": e["id"],
             "url": e["url"],
             "name": e["name"],
+            "preview": theme.preview(e["_family"], e.get("_thumb")),
             "detail": detail,
             "views": e["views"],
             "created_at": e["created_at"],
