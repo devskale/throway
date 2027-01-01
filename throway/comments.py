@@ -657,8 +657,8 @@ def api_endpoints(store_base):
 
 HELP_TOPICS = {
     "comments": {
-        "title": "Comments (element-bound, private default ON, public opt-in)",
-        "summary": "Pin comments to any shared HTML or Markdown page; private ON by default, public opt-in & limited",
+        "title": "Comments",
+        "summary": "Pin comments to a page; on for private links, off for public ones",
         "body": """COMMENTS — element-bound comments for dirs & single files (1.66.0; default ON for private since 1.79.0)
 
 A shared page on throway (HTML report, visualize page, Markdown doc) can be

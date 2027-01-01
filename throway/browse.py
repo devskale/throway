@@ -157,21 +157,22 @@ LIST_CSS = (
     "form.sbar button{min-height:42px;padding:.45rem 1.1rem;border:0;border-radius:var(--r);background:var(--accent);"
     "color:var(--on);font:inherit;font-size:.95rem;font-weight:560;cursor:pointer;transition:opacity .15s}"
     "form.sbar button:hover{opacity:.85}"
-    "p.active{margin:-.4rem 0 1rem;font-size:.9rem;color:var(--muted)}"
+    "p.active{margin:-.4rem 0 1rem;font-size:.85rem;color:var(--muted)}"
     "ul.pub li{display:flex;justify-content:flex-start;align-items:flex-start;gap:.8rem;background:none;border:0;"
     "border-bottom:1px solid var(--line);border-radius:0;margin:0;padding:.85rem 0}"
     "ul.pub li a{display:inline;min-height:0}"
     "ul.pub .res{flex:1;min-width:0}"
     "ul.pub a.name{font-weight:560;font-size:1rem;overflow-wrap:anywhere}"
     "ul.pub .snip{font-size:.85rem;margin-top:.15rem;overflow-wrap:anywhere}"
-    "ul.pub li .meta{font-size:.88rem;color:var(--muted);margin-top:.15rem;white-space:normal}"
+    "ul.pub li .meta{font-size:.85rem;color:var(--muted);margin-top:.15rem;white-space:normal}"
     "ul.pub .meta a,ul.pub .flagbtn{color:inherit;font:inherit;text-decoration:underline;text-underline-offset:2px;"
     "text-decoration-color:var(--line)}"
     "ul.pub .flagbtn{border:0;background:none;padding:6px;margin:-6px;cursor:pointer;vertical-align:-3px;text-decoration:none}ul.pub .flagbtn svg{display:block}"
+    "ul.pub .line{display:flex;flex-wrap:wrap;align-items:center;gap:.2rem .9rem}ul.pub .tools{display:inline-flex;gap:.9rem}"
     "ul.pub .meta a:hover,ul.pub .flagbtn:hover{color:var(--accent)}"
     "ul.pub .flagbtn:disabled{cursor:default;text-decoration:none;color:inherit}"
     "ul.pub audio{display:block;width:100%;max-width:420px;margin:.4rem 0}"
-    "mark{background:rgba(255,75,31,.25);color:inherit;padding:0 .12rem;border-radius:3px}"
+    "mark{background:color-mix(in srgb,var(--brand) 22%,transparent);color:inherit;padding:0 .12rem;border-radius:3px}"
     "h1 small{color:var(--muted);font-size:.7em;font-weight:400;margin-left:.2rem}"
     "p.sub{margin:0}p.foot,p.empty{color:var(--muted);font-size:.95rem}"
     "@media(max-width:560px){form.sbar input[type=search]{flex-basis:100%}form.sbar select{flex:1;min-width:0}"
@@ -581,13 +582,13 @@ def _render_page(kit, items, counts, *, q_raw, terms, want_type,
                                 sort=sort, order=order, explicit_sort=explicit_sort)
             facts.append(f"<a href='{thref}'>#{esc(t)}</a>")
         n_flags = f" ({e['flags']})" if e.get("flags") else ""
-        facts.append(theme.share(e["url"], "flagbtn", size=16))
-        facts.append(f"<button type='button' class='flagbtn' data-flag-kind='{esc(kind)}' "
+        tools = (theme.share(e["url"], "flagbtn", size=16)
+                 + f"<button type='button' class='flagbtn' data-flag-kind='{esc(kind)}' "
                      f"data-flag-id='{esc(e['id'])}' {theme.label('Report')}>{theme.icon('report', 16)}{n_flags}</button>")
         rows.append(
             f"<li data-kind='{esc(kind)}' data-id='{esc(e['id'])}'>{media}<div class='res'>"
             f"<a class='name' href='{url}'>{title_html}</a>{snippet}{player}"
-            f"<div class='meta'>{' · '.join(x for x in facts if x)}</div></div></li>")
+            f"<div class='meta line'><span>{' · '.join(x for x in facts if x)}</span><span class=tools>{tools}</span></div></div></li>")
 
     if not items:
         if q_raw or want_type or want_tags:
@@ -596,7 +597,7 @@ def _render_page(kit, items, counts, *, q_raw, terms, want_type,
                      + f". <a href='{prefix}/browse'>Show all public items</a></p>")
         else:
             empty = (f"<p class=empty>No public uploads yet. <a href='{prefix}/'>Upload something</a> and choose "
-                     "<b>List publicly</b> under Options.</p>")
+                     "<b>Public</b>.</p>")
     else:
         empty = ""
 
@@ -643,7 +644,7 @@ def _render_page(kit, items, counts, *, q_raw, terms, want_type,
     return (
         "<!doctype html><html lang=en><head><meta charset=utf-8>"
         f"{kit.meta_mobile}"
-        f"<title>throway — public search</title><style>{kit.base_css}"
+        f"<title>Public uploads — throway</title><style>{kit.base_css}"
         f"{LIST_CSS}</style></head><body><main>{theme.header(prefix)}"
         f"<h1>Public uploads <small>{total}</small></h1>"
         "<p class='sub'>Every other upload stays secret.</p>"

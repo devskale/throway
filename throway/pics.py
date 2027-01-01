@@ -61,7 +61,7 @@ import secrets
 import threading
 import time
 
-from throway import config, dirs as _dirs, og, pagecsp, slugid, theme
+from throway import config, dirs as _dirs, media, og, pagecsp, slugid, theme
 from throway import storage as _storage
 
 # --- config (own env family, like THROWAWAY_*) ----------------------------
@@ -985,8 +985,8 @@ _GALLERY_CSS = (
     ".drop.hover{border-color:var(--brand);border-style:solid;background:var(--card2)}"
     ".drop:focus-within{outline:2px solid var(--brand);outline-offset:2px}"
     ".drop svg{width:32px;height:32px;color:var(--muted);display:block;margin:0 auto .4rem}"
-    ".drop .big{font-weight:600;font-size:1.05rem;letter-spacing:-.015em}"
-    ".drop .sub{color:var(--muted);font-size:.83rem;margin-top:.2rem}"
+    ".drop .big{font-weight:600;font-size:1.08rem;letter-spacing:-.015em}"
+    ".drop .sub{color:var(--muted);font-size:.85rem;margin-top:.2rem}"
     ".drop .meta{margin-top:.45rem}"
     ".srinput{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;clip:rect(0 0 0 0)}"
     ".meta{color:var(--muted);font-size:.85rem}"
@@ -1002,11 +1002,11 @@ _GALLERY_CSS = (
     "details.embedbox summary{cursor:pointer;color:var(--muted)}"
     "details.embedbox input{width:100%;margin-top:.4rem;background:var(--card);"
     "border:1px solid var(--line);border-radius:var(--r);padding:.45rem .6rem;"
-    "font:.75rem ui-monospace,monospace;color:var(--ink)}"
+    "font:.8rem ui-monospace,monospace;color:var(--ink)}"
     "form.cnew{margin:1.4rem 0 0;display:flex;gap:.6rem;flex-wrap:wrap;align-items:center}"
     "form.cnew input[type=text]{flex:1 1 220px;min-width:0;background:var(--bg);color:var(--ink);min-height:44px;border:1px solid var(--line);"
     "border-radius:var(--r);padding:.4rem .8rem;font-size:1rem}"
-    "form.cnew label{display:flex;gap:.4rem;align-items:center;color:var(--muted);font-size:.9rem}"
+    "form.cnew label{display:flex;gap:.4rem;align-items:center;color:var(--muted);font-size:.85rem}"
     "button{min-height:44px;background:var(--accent);color:var(--on);border:0;border-radius:var(--r);"
     "font-weight:560;padding:.5rem 1.2rem;cursor:pointer;transition:opacity .15s}"
     "button:hover{opacity:.85}"
@@ -1104,15 +1104,15 @@ def index_html(kit, gals, created=None):
             "<span class=meta>Use the admin link to hide, delete and reorder images. "
             "It is not shown again. If you lose it, it is gone.</span></div>")
     days = max(1, PICS_TTL // 86400)
-    return _page(kit, "pics — galleries",
+    return _page(kit, "Galleries — throway",
                  "<h1>Galleries</h1>"
-                 + f"<p class=meta>Images last {days} days, "
-                 + f"max {_fmt(PICS_MAX_FILE)} per image. You get an admin link to "
+                 + f"<p class=sub>Images last {days} days, "
+                 + f"up to {media.human(PICS_MAX_FILE)} each. You get an admin link to "
                  + "hide, delete and sort them.</p>"
                  + "<form class=cnew method=post action='" + kit.prefix + "/pics?create=1'>"
                  + "<input type=text name=name placeholder='Gallery name, e.g. Summer party'>"
-                 + "<label><input type=checkbox name=listed value=1> List publicly</label>"
-                 + "<button>Create gallery</button></form>"
+                 + "<label><input type=checkbox name=listed value=1> Public</label>"
+                 + "<button class=btn>Create gallery</button></form>"
                  + created_html
                  + f"<h2>Public galleries</h2>{rows or '<p class=meta>No public galleries yet.</p>'}"
                  + kit.agent_hint(
@@ -1372,7 +1372,7 @@ _SOCIAL_CSS = (
     ".lk .n:empty,.clk .n:empty{display:none}"
     ".ccmts{max-width:760px;margin:1.1rem auto;padding:1rem 1.1rem;background:#fff;"
     "color:#111827;border-radius:12px;box-shadow:0 1px 10px rgba(0,0,0,.25)}"
-    ".ccmts .ch2{font-size:1.05rem;margin:0 0 .6rem}"
+    ".ccmts .ch2{font-size:1.08rem;margin:0 0 .6rem}"
     ".ccmts .cnum{color:#6b7280;font-weight:600;font-size:.85rem}"
     ".cform{display:flex;flex-direction:column;gap:.5rem}"
     ".cform input,.cform textarea{border:1px solid #d1d5db;border-radius:8px;"
@@ -1386,11 +1386,11 @@ _SOCIAL_CSS = (
     ".cmt{border-top:1px solid #f0f0f2;padding:.65rem 0}"
     ".cmt:first-child{border-top:0}"
     ".cmt .ch{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}"
-    ".cmt .ch b{font-size:.92rem}"
-    ".cmt .ts{color:#6b7280;font-size:.78rem;margin-right:auto}"
+    ".cmt .ch b{font-size:.95rem}"
+    ".cmt .ts{color:#6b7280;font-size:.8rem;margin-right:auto}"
     ".clk{color:#374151}"
     ".cmtx{margin:.35rem 0 0;font-size:.95rem;overflow-wrap:anywhere}"
-    ".cfp{color:#6b7280;font-size:.78rem;margin:.8rem 0 0}"
+    ".cfp{color:#6b7280;font-size:.8rem;margin:.8rem 0 0}"
 )
 
 # 1.94.0: on our own pages the guestbook follows the theme; the embed keeps
@@ -1895,7 +1895,7 @@ def gallery_html(kit, gid, g, items, page, pages, total,
                  + _DROP_ICON
                  + "<div class=big>Choose images or drop them here</div>"
                  + "<div class=sub>JPG, PNG, WebP, GIF or HEIC, up to "
-                 + _fmt(PICS_MAX_FILE) + " each. Image links work, too.</div>"
+                 + media.human(PICS_MAX_FILE) + " each. Image links work, too.</div>"
                  + "<div class=meta id=upstat></div>"
                  + "</label>"
                  + _star_bar(kit, sort_likes)
@@ -1933,7 +1933,7 @@ _ADMIN_CSS = (
     ".ops .danger{color:var(--danger)}"
     ".bar{background:var(--card2);border-radius:6px;height:10px;overflow:hidden;margin:.3rem 0 .6rem}"
     ".bar i{display:block;height:100%;background:var(--accent)}"
-    "h2{font-size:1.05rem;margin-top:2rem}"
+    "h2{font-size:1.08rem;margin-top:2rem}"
     ".hidden-sec .card{opacity:.6}"
     ".pgn{display:flex;align-items:center;gap:.8rem;margin:1.2rem 0}"
 )
@@ -1984,7 +1984,7 @@ def admin_html(kit, gid, g, secret, vis, hid, page, pages, used):
                  + f"<h2 class=hidden-sec>Hidden ({len(hid)})</h2>"
                  + f"<div class='grid hidden-sec'>{hcards}</div>"
                  + _admin_comments_html(kit, kit.root, gid, secret, page)
-                 + f"<a class=back href='{kit.prefix}/pics/g/{gid}'>&#8592; Back to gallery</a>"
+                 + f"<a class=back href='{kit.prefix}/pics/g/{gid}'>Back to the gallery</a>"
                  + _LB_HTML
                  + theme.SHARE_JS
                  + _lb_script(lb_imgs,
@@ -2679,8 +2679,8 @@ def api_endpoints(store_base):
 
 HELP_TOPICS = {
     "pics": {
-        "title": "Pics — event galleries",
-        "summary": "Per-user image galleries: create, free upload, per-gallery admin token",
+        "title": "Photo galleries",
+        "summary": "Everyone adds photos, you get an admin link",
         "body": """WHAT IT IS
 Image galleries inside throway, under {PUBLIC_BASE}/pics, for event
 photos: anyone can create a gallery and becomes its admin via a

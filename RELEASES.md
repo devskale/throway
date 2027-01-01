@@ -1,11 +1,23 @@
 # throway — Releases
 
-**Current version:** `1.99.17`
+**Current version:** `1.99.18`
 
 **Disposable File Sharing, Temp URLs & Agent API.** Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.99.18 — 2027-01-01 — UX-Styleguide, Ausreißer angeglichen
+
+- **Neu:** `docs/UX.md` beschreibt Aussehen, Verhalten und Wortwahl der Seiten. Ein Test prüft
+  Schriftgrößen, Farben und Seitentitel dagegen.
+- **Geändert:** eine Schriftleiter statt vieler fast gleicher Größen.
+- **Geändert:** Seitentitel heißen überall `Name — throway`. In der Oberfläche steht `folder`
+  statt `dir` und `Public` statt `List publicly`. Die Hilfe hat kurze Titel.
+- **Geändert:** Ordner und Dateien haben in allen Listen dieselben Symbole. Der Knopf
+  `Create gallery` ist so groß wie die anderen.
+- **Behoben:** am Handy brach in `Public uploads` ein einzelner Trennpunkt um, Treffer waren rot
+  statt blau markiert, und ein Hinweis nannte eine Option, die es nicht mehr gibt.
 
 ## 1.99.17 — 2027-01-01 — Kommentieren stört nicht mehr beim Lesen und Bearbeiten
 

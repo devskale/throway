@@ -1,4 +1,4 @@
-"""throway/theme.py — the look of every page of ours (1.94.0).
+"""throway/theme.py — the look of every page of ours (1.94.0). The guide: docs/UX.md.
 
 One source for colours, type, buttons, lists and the site header. Rules:
 ink on paper, blue only as the brand mark and for "something is happening";
@@ -47,7 +47,7 @@ CORE = (
 # the small button next to a filled one: Copy link, Open
 SMALL = (
     "button.btn.small,a.btn.small{display:inline-flex;align-items:center;justify-content:center;min-height:40px;"
-    "padding:.35rem 1rem;font-size:.92rem;background:none;color:var(--ink);border:1px solid var(--line)}"
+    "padding:.35rem 1rem;font-size:.95rem;background:none;color:var(--ink);border:1px solid var(--line)}"
     "button.btn.small:hover,a.btn.small:hover{border-color:var(--ink);background:var(--card);opacity:1}"
 )
 
@@ -68,9 +68,9 @@ BASE = TOKENS + CORE + (
     "transition:opacity .15s,border-color .15s,background .15s,color .15s}"
     "a.btn:hover,button.btn:hover{opacity:.85}"
     + SMALL +
-    "a.back{display:inline-flex;align-items:center;min-height:44px;margin-top:1rem;color:var(--muted);text-decoration:none;font-size:.9rem}"
+    "a.back{display:inline-flex;align-items:center;min-height:44px;margin-top:1rem;color:var(--muted);text-decoration:none;font-size:.85rem}"
     "a.back:hover{color:var(--ink)}"
-    "p.lead,p.sub{color:var(--muted);font-size:.98rem;line-height:1.55;margin:0 0 1.4rem}"
+    "p.lead,p.sub{color:var(--muted);font-size:.95rem;line-height:1.55;margin:0 0 1.4rem}"
     ".agenthint{margin-top:2.2rem}"
     ".agenthint summary{cursor:pointer;color:var(--muted);font-size:.85rem;user-select:none}"
     ".agenthint pre{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.8rem 1rem;font:75%/1.6 var(--mono);overflow-x:auto}"

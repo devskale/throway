@@ -104,8 +104,8 @@ def write_denied(handler, meta):
 
 HELP_TOPICS = {
     "retention": {
-        "title": "Indefinite retention (token-gated)",
-        "summary": "uploads with a retain token never expire; retained objects stay public-read but need the token for writes",
+        "title": "Keep forever",
+        "summary": "Uploads with a retain token never expire",
         "body": """RETENTION — INDEFINITE OBJECTS, TOKEN-GATED
 
 throway is disposable by default. When the server has a retain token

@@ -256,7 +256,7 @@ def test_polish_161(srv):
     assert "white-space:nowrap;overflow-wrap:normal" in h      # „edit" bricht nicht mehr
     assert "class=filebtn" in h and "<span>Add files</span><input type=file" in h   # natives Input hinter dem Button
     assert "class='lnk danger'" in h and "class='btn danger'" in h        # Delete rot
-    assert "class=fico" in h                                           # Icon fuer Nicht-Bilder
+    assert "<span class=thumb" in h                                           # Icon fuer Nicht-Bilder
     assert "'Uploading '+n+' file'+(n>1?'s':'')" in h                          # Datei-Zaehler im Label
     st, _, body = srv.get("/d/polish-1/n.txt?edit=1", headers=NAV)
     h = body.decode()

@@ -189,11 +189,11 @@ def link_doc(target):
         "<style>:root{color-scheme:light dark;--i:#141414;--m:#62625d;--l:#dcdcd7;--o:#fff}"
         "@media(prefers-color-scheme:dark){:root{--i:#f2f2ef;--m:#a3a39c;--l:#383835;--o:#141414}html{background:#121211}}"
         "body{font-family:system-ui,-apple-system,sans-serif;max-width:34rem;margin:18vh auto 2rem;padding:0 1.25rem;color:var(--i);line-height:1.5}"
-        "h1{font-size:1.4rem;font-weight:650;letter-spacing:-.02em;margin:0;overflow-wrap:anywhere}"
+        "h1{font-size:1.5rem;font-weight:650;letter-spacing:-.02em;margin:0;overflow-wrap:anywhere}"
         ".url{border:solid var(--l);border-width:1px 0;padding:.8rem 0;word-break:break-all;color:var(--m);margin:1rem 0 1.2rem}"
         "a.btn{display:inline-flex;align-items:center;min-height:44px;background:var(--i);color:var(--o);text-decoration:none;"
         "padding:0 1.2rem;border-radius:6px;font-weight:600}"
-        "p.note{color:var(--m);font-size:.88rem;margin-top:1.2rem}"
+        "p.note{color:var(--m);font-size:.85rem;margin-top:1.2rem}"
         "</style></head><body>"
         f"<h1>This link goes to {host}</h1>"
         f"<div class=\"url\">{esc}</div>"
@@ -205,8 +205,8 @@ def link_doc(target):
 
 HELP_TOPICS = {
     "rendering": {
-        "title": "HTML pages vs. downloads (identity-gated)",
-        "summary": "HTML opens as a page only for objects created or written with identity (retain token or account session); anonymous HTML is delivered as a download",
+        "title": "HTML pages",
+        "summary": "When HTML opens as a page and when it downloads",
         "body": """HTML RENDERING — IDENTITY-GATED (since 1.71.0)
 
 throway serves user-uploaded HTML as a PAGE only when the object is

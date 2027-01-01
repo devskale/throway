@@ -802,10 +802,11 @@ def listing(kit, key, dirpath, meta):
             total += sz
             rows.append((f, sz, ct))
     lis = ""
+    from throway import browse as _browse
     for f, s, ct in rows:
         q = esc(quote(f))
         thumb = (f'<img class=thumb src="{q}?thumb=1" alt="" loading=lazy decoding=async width=44 height=44>'
-                 if ct.startswith("image/") else "<span class=fico aria-hidden=true></span>")
+                 if ct.startswith("image/") else theme.preview(_browse._family(ct, "file")))
         acts = theme.share(f"{kit.public_base}/{NS}/{key}/{quote(f)}", "lnk", size=18)
         if kit.is_editable(ct):
             acts += f"<a class=lnk href='{q}?edit=1' {theme.label('Edit')}>{theme.icon('edit', 18)}</a>"
@@ -853,15 +854,14 @@ def listing(kit, key, dirpath, meta):
                    description=f"Folder with {n} file{'s' if n != 1 else ''}: {', '.join(r[0] for r in rows[:4])}{' …' if n > 4 else ''}" if n else "Empty folder",
                    url=durl, image=cover)
          + f"<base href='{kit.prefix}/{NS}/{key}/'>"
-         f"<title>throway dir {title}</title>"
+         f"<title>{title} — throway</title>"
          f"<style>{kit.base_css}"
          "p.meta{color:var(--muted);margin:0 0 1.2rem}"
          "li{flex-wrap:wrap}"
          ".acts{display:flex;align-items:center;flex:none}"
-         ".lnk,button.lnk{color:var(--muted);background:none;border:0;font:inherit;font-size:.9rem;font-weight:400;padding:0;min-height:44px;min-width:38px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;text-decoration:none;white-space:nowrap;overflow-wrap:normal}"
+         ".lnk,button.lnk{color:var(--muted);background:none;border:0;font:inherit;font-size:.85rem;font-weight:400;padding:0;min-height:44px;min-width:38px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;text-decoration:none;white-space:nowrap;overflow-wrap:normal}"
          ".acts a.lnk{flex:none}.lnk:hover{color:var(--ink)}"
          ".lnk.danger:hover{color:var(--danger)}"
-         ".fico{width:44px;height:44px;flex:none;border-radius:4px;background:var(--card2) url('data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27%238a8a84%27 stroke-width=%271.5%27%3E%3Cpath d=%27M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V7z%27/%3E%3Cpath d=%27M14 3v4h4%27/%3E%3C/svg%3E') center/22px no-repeat}"
          ".bar{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem 0;margin:0 0 1.2rem}"
          "form.add{margin-right:.6rem!important;display:flex;gap:.7rem;flex-wrap:wrap;align-items:center;margin:0}"
          ".filebtn{display:inline-flex;align-items:center;min-height:44px;padding:.5rem 1.15rem;border-radius:var(--r);background:var(--accent);color:var(--on);font-weight:600;cursor:pointer;position:relative;overflow:hidden}"
@@ -970,7 +970,7 @@ def editor_page(kit, *, title, content, put_url, patch_url, back_url, raw_url,
           if protected else "")
     h = ("<!doctype html><html lang=en><head><meta charset=utf-8>"
          f"{kit.meta_mobile}"
-         f"<title>edit {esc(title)} — throway</title>"
+         f"<title>Edit {esc(title)} — throway</title>"
          f"<style>{kit.base_css}"
          "html,body{height:100%}"
          "body.editor main{max-width:1100px;height:100dvh;display:flex;flex-direction:column;padding:1rem 1.5rem 1.2rem;box-sizing:border-box}"
@@ -980,7 +980,7 @@ def editor_page(kit, *, title, content, put_url, patch_url, back_url, raw_url,
          ".tool{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0;border:0;background:none;color:var(--muted);cursor:pointer}"
          ".tool:hover,.tool[aria-pressed=true]{color:var(--ink);opacity:1}#back{margin-left:-12px}"
          ".fmtdesk{display:flex}#save{margin-left:.5rem}"
-         "#status:empty{display:none}#status{font-size:.82rem;color:var(--muted);margin:.35rem 0;display:flex;gap:.6rem;flex-wrap:wrap;align-items:center}"
+         "#status:empty{display:none}#status{font-size:.85rem;color:var(--muted);margin:.35rem 0;display:flex;gap:.6rem;flex-wrap:wrap;align-items:center}"
          "#status.err{color:var(--danger)}#status.ok{color:var(--ok)}"
          "#status a{cursor:pointer}"
          "#wt{margin:.2rem 0;min-height:44px;border:1px solid var(--line);border-radius:var(--r);padding:.4rem .6rem;background:var(--card);color:var(--ink)}"
@@ -1307,7 +1307,7 @@ def render_flip(kit, key):
 HISTORY_CSS = (
     "li{display:grid;grid-template-columns:5rem minmax(0,1fr) auto;gap:0 1rem;padding:.7rem 0}"
     "li .act{grid-row:1;color:var(--muted)}li .file{grid-row:1;grid-column:2;font-weight:600;overflow-wrap:anywhere}"
-    "li .ts{grid-row:1;grid-column:3}li .ts,li .det{color:var(--muted);font-size:.9rem}li .det{grid-column:2/-1}"
+    "li .ts{grid-row:1;grid-column:3}li .ts,li .det{color:var(--muted);font-size:.85rem}li .det{grid-column:2/-1}"
     "@media(max-width:560px){li{grid-template-columns:4.2rem minmax(0,1fr)}li .ts{grid-row:3;grid-column:2}}")
 
 
@@ -1332,7 +1332,7 @@ def _history_view(kit, key, dirpath, meta):
     )
     htm = ("<!doctype html><html lang=en><head><meta charset=utf-8>"
            f"{kit.meta_mobile}"
-           f"<title>throway dir history — {title}</title>"
+           f"<title>History of {title} — throway</title>"
            f"<style>{kit.base_css}{HISTORY_CSS}</style></head><body><main>{theme.header(kit.prefix)}"
            f"<h1>History</h1><p class=sub><a href='{kit.prefix}/{NS}/{key}'>{title}</a></p>"
            f"{'<p style=color:var(--muted);font-size:.85rem>No edits yet.</p>' if not h else ''}"
@@ -1532,9 +1532,9 @@ def listing_browse(kit):
         for t in e["tags"]:
             nt = list(want_tags) if t in want_tags else list(want_tags) + [t]
             facts.append(f"<a href='{_durl(tags_val=nt)}'>#{esc(t)}</a>")
-        facts.append(theme.share(e["url"], "flagbtn", size=16))
-        rows.append(f"<li><div class='res'><a class='name' href='{esc(e['url'])}'>{esc(e['name'])}</a>"
-                    f"<div class='meta'>{' · '.join(facts)}</div></div></li>")
+        tools = theme.share(e["url"], "flagbtn", size=16)
+        rows.append(f"<li>{theme.preview('dir')}<div class='res'><a class='name' href='{esc(e['url'])}'>{esc(e['name'])}</a>"
+                    f"<div class='meta line'><span>{' · '.join(facts)}</span><span class=tools>{tools}</span></div></div></li>")
     ahint = kit.agent_hint(
         f"curl -A curl {kit.public_base}/d                         # JSON: all listed dirs (?q=, ?tag=, ?sort=created|updated|name)",
         f"curl -A curl {kit.public_base}/browse                    # JSON: unified search across files, bundles, dirs & galleries",
@@ -1547,7 +1547,7 @@ def listing_browse(kit):
              else "<p class='empty'>No public folders yet.</p>")
     h = ("<!doctype html><html lang=en><head><meta charset=utf-8>"
          f"{kit.meta_mobile}"
-         f"<title>throway — public dirs</title>"
+         f"<title>Public folders — throway</title>"
          f"<style>{kit.base_css}{_browse.LIST_CSS}</style></head><body><main>{theme.header(kit.prefix)}"
          f"<h1>Public folders <small>{len(entries)}</small></h1>"
          f"<form class='sbar' method='get' action='{kit.prefix}/{NS}'>"
@@ -1650,8 +1650,8 @@ def evict_scan():
 
 HELP_TOPICS = {
     "dirs": {
-        "title": "Dirs",
-        "summary": "One dir concept under /d/<key>: id or name, sliding lifetime, history",
+        "title": "Folders",
+        "summary": "Several files under one link, changeable over time",
         "body": """CREATE a DIR (one unified concept, addressable by id or name):
    POST {PUBLIC_BASE}/?dir=1            -> unnamed dir, opaque id: browsers get
                                         adjective-scene-animal (swift-river-otter),

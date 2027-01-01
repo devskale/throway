@@ -269,8 +269,8 @@ def human_compact(n):
 
 HELP_TOPICS = {
     "videos": {
-        "title": "Videos — ring buffer (round robin)",
-        "summary": "video/* single files play in the browser (Range/206) and have their own GB budget — round robin: the oldest upload is evicted first when full",
+        "title": "Videos",
+        "summary": "Play in the browser; own space, the oldest goes first",
         "body": """VIDEOS — RING BUFFER (since 1.73.0; plays inline since 1.74.0)
 
 A small video clip is an ordinary single file: upload, download, ttl=,
@@ -309,8 +309,8 @@ RULES
 - Deleting a clip (DELETE /<id>) frees its slot at once.""",
     },
     "audio": {
-        "title": f"Audio — audiobooks (own ring, {AUDIO_MAX_FILE // 1024 ** 2} MB per file)",
-        "summary": f"audio/* single files up to {AUDIO_MAX_FILE // 1024 ** 2} MB — an audiobook chapter plays in the browser; own ring buffer, round robin like videos",
+        "title": "Audio",
+        "summary": f"Audiobooks and music, up to {AUDIO_MAX_FILE // 1024 ** 2} MB per file",
         "body": """AUDIO — AUDIOBOOKS (since 1.75.0)
 
 An audiobook chapter works like a video clip, with ONE difference that

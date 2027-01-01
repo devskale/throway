@@ -199,7 +199,7 @@ def _html_404(msg, hint):
     erklaerende Seite (vorher 43 Bytes JSON). Nur bei Accept: text/html —
     fetch()-Aufrufe der Homepage (Accept: */*) und Agenten bleiben JSON."""
     return ("<!doctype html><html lang=en><head><meta charset=utf-8>"
-            f"{_META_MOBILE}<title>expired or not found — throway</title>"
+            f"{_META_MOBILE}<title>Link expired or not found — throway</title>"
             f"<style>{_BASE_CSS}</style></head><body><main>{theme.header(PREFIX)}"
             "<h1>Link expired or not found</h1>"
             f"<p>Files last {config.span(TTL_HOURS * 3600)}, folders {config.span(dirs.DEFAULT_AGE)}.</p>"
@@ -242,7 +242,7 @@ _RESET_FORM = (
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.99.17"
+VERSION = "1.99.18"
 _PAGE_IMAGES = ("image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "image/svg+xml")
 TEXT_PAGE_MAX = config.TEXT_PAGE_MAX                       # bigger text opens as the bare file
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
@@ -1112,7 +1112,7 @@ HELP_ORDER = ["overview", "files", "secret", "bundles", "dirs", "markdown", "vie
 HELP = {
     "secret": {
         "title": "Private notes",
-        "summary": "encrypted notes the server cannot read, gone in minutes",
+        "summary": "Encrypted notes the server cannot read, gone in minutes",
         "body": """PRIVATE NOTES (since 1.99.7) — the store keeps bytes it cannot read
    POST {PUBLIC_BASE}/?secret=1[&views=1][&ttl=10m]   raw body = encrypted bytes
    -> AES-128-GCM: 12 random bytes nonce + ciphertext with tag. Put the key
@@ -1228,7 +1228,7 @@ STORE A URL AS A DOCUMENT (link doc):
    -> stores a tiny editable HTML redirect page for that URL.""",
     },
     "bundles": {
-        "title": "Upload a bundle",
+        "title": "Bundles",
         "summary": "Multiple files under one URL (a mini website)",
         "body": """UPLOAD a BUNDLE (multiple files, e.g. a website):
    POST {PUBLIC_BASE}/   with multipart/form-data containing 2+ file parts
@@ -1239,7 +1239,7 @@ STORE A URL AS A DOCUMENT (link doc):
     },
     "markdown": {
         "title": "Markdown (.md)",
-        "summary": ".md renders as an HTML page for browsers; raw for agents; living-doc recipe",
+        "summary": "Opens as a page in browsers, as plain text for agents",
         "body": """MARKDOWN (.md / .markdown):
    Any .md upload renders as a self-contained HTML page in a browser.
    Agents (curl UA) and ?raw=1 always get the raw text/markdown — same URL.
@@ -1271,8 +1271,8 @@ STORE A URL AS A DOCUMENT (link doc):
    throway itself has no state beyond files and dirs.""",
     },
     "view": {
-        "title": "Download / view",
-        "summary": "Inline vs download; bundle/dir behavior",
+        "title": "View and download",
+        "summary": "What opens in the browser and what downloads",
         "body": """DOWNLOAD / VIEW a file:
    GET {PUBLIC_BASE}/<id>
    Images and text-like types (text, html, json, pdf, svg) render inline
@@ -1309,8 +1309,8 @@ TEXT IN THE BROWSER (since 1.99.5)
    can edit; a dir with &write=1 is read-only without its token.""",
     },
     "edit": {
-        "title": "Edit / append text",
-        "summary": "PUT replaces, PATCH appends (text files only)",
+        "title": "Edit text",
+        "summary": "Replace or append, text files only",
         "body": """EDIT TEXT (text files only; images are immutable):
    PUT   {PUBLIC_BASE}/<id>   with new text body  -> replace whole content
    PATCH {PUBLIC_BASE}/<id>   with text body      -> append to content
@@ -1352,7 +1352,7 @@ CREATE / PREPEND / RENAME / HISTORY / RENDER (since 1.64.0):
     },
     "delete": {
         "title": "Delete",
-        "summary": "Remove a file, bundle, or dir",
+        "summary": "Remove a file, bundle or folder",
         "body": """DELETE a file:
    DELETE {PUBLIC_BASE}/<id>
    DELETE {PUBLIC_BASE}/d/<key>/<file>  -> remove one file from a dir
@@ -1392,8 +1392,8 @@ PERSISTENCE — how long something lives, per type (also in each response's
 - bundle:       fixed {TTL_HOURS}h snapshot, not extendable (extendable_by:none)""",
     },
     "contract": {
-        "title": "Machine-readable contract",
-        "summary": "Read /api for current limits + endpoints as JSON",
+        "title": "API contract",
+        "summary": "Current limits and endpoints as JSON",
         "body": """MACHINE-READABLE CONTRACT
 GET {PUBLIC_BASE}/api  -> returns the same limits + endpoints as JSON.
 An agent should read /api to discover current limits before acting.""",
@@ -1403,8 +1403,8 @@ An agent should read /api to discover current limits before acting.""",
 
 HELP.update({
     "errors": {
-        "title": "Error codes + retry strategy",
-        "summary": "Every error JSON carries `code`; what to do on 429/507",
+        "title": "Errors",
+        "summary": "Codes, and when to try again",
         "body": contract.render_errors_help(contract.limits()),
     },
 })
@@ -1435,7 +1435,7 @@ HELP_ORDER.append("moderation")
 # vorher nur im 403-Text und in zwei Prosa-Saetzen auffindbar (0 Treffer in
 # /api, 0 in /help), obwohl sie die beworbene Nutzung (ttl=) gate-t.
 HELP["account"] = {
-    "title": "Account (free email registration)",
+    "title": "Account",
     "summary": f"Free email account: files live up to {config.short(config.FILE_ACCOUNT_MAX_TTL)} (without: {config.short(config.FILE_MAX_TTL)})",
     "body": """ACCOUNT — free email registration (since 1.55.0; topic since 1.59.0)
    Anonymous use is the default and needs no account: files live {TTL_HOURS}h,
@@ -2226,11 +2226,11 @@ class Handler(BaseHTTPRequestHandler):
             for e in reversed(h))
         return self._send(200, (
             "<!doctype html><html lang=en><head><meta charset=utf-8>"
-            f"{_META_MOBILE}<title>throway history — {fid}</title>"
+            f"{_META_MOBILE}<title>History of {_html_escape((self._meta_of(fid) or {}).get('name', fid))} — throway</title>"
             f"<style>{_BASE_CSS}{dirs.HISTORY_CSS}</style></head><body><main>{theme.header(PREFIX)}"
-            f"<h1>History — {_html_escape((self._meta_of(fid) or {}).get('name', fid))}</h1>"
+            f"<h1>History</h1><p class=sub><a href='{PREFIX}/{fid}'>{_html_escape((self._meta_of(fid) or {}).get('name', fid))}</a></p>"
             f"{'<p style=color:var(--muted);font-size:.85rem>No edits yet.</p>' if not h else ''}"
-            f"<ul>{rows}</ul><a class=back href='{PREFIX}/{fid}?edit=1'>← edit</a>"
+            f"<ul>{rows}</ul>"
             "</main></body></html>"), "text/html")
 
     @staticmethod
@@ -2880,7 +2880,7 @@ class Handler(BaseHTTPRequestHandler):
         h = ("<!doctype html><html lang=en><head><meta charset=utf-8>"
              f"{_META_MOBILE}"
              f"<base href='{PREFIX}/{fid}/'>"
-             f"<title>throway bundle {fid}</title>"
+             f"<title>{len(rows)} files — throway</title>"
              f"<style>{_BASE_CSS}</style></head><body><main>{theme.header(PREFIX)}"
              f"<h1>{len(rows)} files</h1><p class=sub>Bundle {fid} &#183; {_fmt_size(sum(r[1] for r in rows))}</p><ul>{lis}</ul>"
              "<div style='margin-top:1.4rem'>"
@@ -4255,9 +4255,8 @@ WHERE TO GET MORE
             }, indent=2), "application/json", {"Vary": "User-Agent"})
         base = PUBLIC_BASE.rstrip("/")
         canon = f"{base}/help"
-        desc = ("Complete documentation for throway: disposable file uploads, bundles, "
-                "workspace dirs, Markdown rendering, pinned comments, media rings, "
-                "event photo galleries, and the agent API.")
+        lead = "Upload, share, edit and comment, in the browser or by API."
+        desc = f"{theme.SLOGAN}. {lead}"
         card = og.meta(title="throway Help & Documentation", description=desc, url=canon)
         ld = json.dumps({
             "@context": "https://schema.org",
@@ -4277,17 +4276,17 @@ WHERE TO GET MORE
         )
         h = ("<!doctype html><html lang=en><head><meta charset=utf-8>"
              f"{_META_MOBILE}"
-             f"<title>throway Help — {_html_escape(theme.SLOGAN)}</title>"
+             f"<title>Help — throway</title>"
              f"<meta name=description content='{_html_escape(desc)}'>"
              f"<link rel=canonical href='{_html_escape(canon)}'>"
              f"{card}"
              f"<script type='application/ld+json'>{ld}</script>"
              f"<style>{_BASE_CSS}"
-             "li{display:block;padding:.8rem 0}li a{display:inline;min-height:0;font-size:1.05rem}"
+             "li{display:block;padding:.8rem 0}li a{display:inline;min-height:0;font-size:1.08rem}"
              "li .m{display:block;color:var(--muted);font-size:.95rem}"
              f"</style></head><body><main>{theme.header(PREFIX)}"
              "<h1>Help</h1>"
-             f"<p class=lead>{_html_escape(desc)}</p>"
+             f"<p class=lead>{lead}</p>"
              f"<ul>{rows}</ul>"
              f"{ahint}"
              "</main></body></html>")
@@ -4339,16 +4338,16 @@ WHERE TO GET MORE
         )
         h = ("<!doctype html><html lang=en><head><meta charset=utf-8>"
              f"{_META_MOBILE}"
-             f"<title>{_html_escape(title)} — throway Help &amp; Docs</title>"
+             f"<title>{_html_escape(title)} — throway</title>"
              f"<meta name=description content='{_html_escape(desc)}'>"
              f"<link rel=canonical href='{_html_escape(canon)}'>"
              f"{card}"
              f"<script type='application/ld+json'>{ld}</script>"
              f"<style>{_BASE_CSS}"
-             ".crumb{font-size:.92rem;color:var(--muted);margin-bottom:.5rem;display:flex;gap:.4rem}"
+             ".crumb{font-size:.95rem;color:var(--muted);margin-bottom:.5rem;display:flex;gap:.4rem}"
              "pre{white-space:pre-wrap;overflow-x:auto;font:13px/1.65 var(--mono);background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:1.2rem}"
              "nav.topics{display:flex;flex-wrap:wrap;gap:0 1.2rem;margin-top:1.8rem;padding-top:.8rem;border-top:1px solid var(--line)}"
-             "nav.topics a{font-size:.92rem;color:var(--muted);text-decoration:none;min-height:40px;display:inline-flex;align-items:center}"
+             "nav.topics a{font-size:.95rem;color:var(--muted);text-decoration:none;min-height:40px;display:inline-flex;align-items:center}"
              "nav.topics a:hover,nav.topics .cur{color:var(--ink)}nav.topics .cur{font-weight:600}"
              f"</style></head><body><main>{theme.header(PREFIX)}"
              f"<nav class=crumb aria-label='Breadcrumb'><a href='{PREFIX}/'>throway</a><span>/</span>"

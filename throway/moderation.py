@@ -450,7 +450,7 @@ def with_admin_bar(kit, page):
     n = sum(1 for r in _load_flags(kit.root).values()
             if _lookup(kit, r.get("kind"), r.get("id")))
     bar = (f"<a id=adminbar href='{kit.prefix}/admin' style='display:block;margin:0 0 .6rem;"
-           f"font:{'600' if n else '400'} .78rem system-ui,sans-serif;text-align:right;"
+           f"font:{'600' if n else '400'} .8rem system-ui,sans-serif;text-align:right;"
            f"text-decoration:none;color:{'#d97706' if n else 'var(--muted)'}'>{flagged_text(n)}</a>")
     return re.sub(r"<main[^>]*>", lambda m: m.group(0) + bar, page, count=1)
 
@@ -545,7 +545,7 @@ def _login_page(kit, error=""):
     return (
         "<!doctype html><html lang=en><head><meta charset=utf-8>"
         f"{kit.meta_mobile}"
-        f"<title>throway — admin login</title><style>{kit.base_css}"
+        f"<title>Admin — throway</title><style>{kit.base_css}"
         ".card{max-width:420px}"
         ".card input{width:100%;min-height:44px;padding:.5rem .75rem;border:1px solid var(--line);border-radius:var(--r);margin:0 0 .8rem;background:var(--bg);color:var(--ink);font:inherit}"
         ".err{color:var(--danger)}"
@@ -629,9 +629,9 @@ def _admin_page(kit, flagged, public_items, msg=""):
     return (
         "<!doctype html><html lang=en><head><meta charset=utf-8>"
         f"{kit.meta_mobile}"
-        f"<title>throway — admin moderation</title><style>{kit.base_css}"
+        f"<title>Admin — throway</title><style>{kit.base_css}"
         ".top{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap}"
-        ".notice{padding:.55rem .85rem;border-radius:8px;background:var(--card);border-left:3px solid var(--brand);margin:.6rem 0;font-size:.9rem}"
+        ".notice{padding:.55rem .85rem;border-radius:8px;background:var(--card);border-left:3px solid var(--brand);margin:.6rem 0;font-size:.85rem}"
         "h2 small{color:var(--muted);font-weight:normal}"
         "ul.mod{list-style:none;padding:0;margin:0}"
         "ul.mod li{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.6rem 1rem;padding:.65rem 0;border-bottom:1px solid var(--line)}"
@@ -639,15 +639,15 @@ def _admin_page(kit, flagged, public_items, msg=""):
         "ul.mod .info{flex:1 1 260px;min-width:0}"
         "ul.mod .title{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem}"
         "ul.mod .title a{font-weight:600;text-decoration:none;overflow-wrap:anywhere}"
-        "ul.mod .meta{font-size:.76rem;color:var(--muted);margin-top:.15rem}"
-        "ul.mod .reasons{font-size:.82rem;margin-top:.2rem;color:var(--ink)}"
-        ".badge,.fcnt{color:var(--muted);font-size:.9rem}.hbadge{color:var(--danger);font-size:.9rem;font-weight:650}"
+        "ul.mod .meta{font-size:.8rem;color:var(--muted);margin-top:.15rem}"
+        "ul.mod .reasons{font-size:.85rem;margin-top:.2rem;color:var(--ink)}"
+        ".badge,.fcnt{color:var(--muted);font-size:.85rem}.hbadge{color:var(--danger);font-size:.85rem;font-weight:650}"
         ".acts{display:flex;gap:.35rem;flex-wrap:wrap}"
         ".actf{display:inline;margin:0}"
         ".abtn{min-height:36px;padding:.28rem .75rem;border-radius:var(--r);border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:.8rem;cursor:pointer;font-weight:500}"
         ".abtn:hover{border-color:var(--accent)}"
         ".abtn.danger{color:var(--danger)}"
-        "p.empty{color:var(--muted);font-size:.88rem}"
+        "p.empty{color:var(--muted);font-size:.85rem}"
         f"</style></head><body><main>{theme.header(prefix)}"
         "<div class='top'>"
         "<h1>Admin</h1>"
@@ -772,8 +772,8 @@ def api_endpoints(public_base):
 
 HELP_TOPICS = {
     "moderation": {
-        "title": "Public spam flagging & admin takedown",
-        "summary": "report any link (/report or POST /browse/flag); auto-hide at threshold; admin review & delete/unlist at /admin",
+        "title": "Reports and moderation",
+        "summary": "Report a link, and what happens then",
         "body": """MODERATION — SPAM FLAGGING & ADMIN TAKEDOWN (since 1.78.0)
 
 REPORT ANY LINK (anyone — web or agent):

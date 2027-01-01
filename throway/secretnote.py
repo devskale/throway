@@ -73,7 +73,7 @@ def page(prefix, limit, expires, nonce):
             ".nhead{display:flex;align-items:center;justify-content:space-between;min-height:44px}.nhead h1{margin:0}"
             "#copy{margin-right:-12px;min-width:44px;min-height:44px;border:0;background:none;color:var(--muted);cursor:pointer}#copy:hover{color:var(--ink)}"
             "#note{white-space:pre-wrap;overflow-wrap:anywhere;font:1rem/1.6 var(--mono);margin:.8rem 0;padding:1rem;background:var(--card);border:1px solid var(--line);border-radius:var(--r)}"
-            "#lead{color:var(--muted);margin:.3rem 0 1.2rem}#msg{color:var(--muted);font-size:.9rem}#msg.bad{color:var(--danger)}[hidden]{display:none!important}"
+            "#lead{color:var(--muted);margin:.3rem 0 1.2rem}#msg{color:var(--muted);font-size:.85rem}#msg.bad{color:var(--danger)}[hidden]{display:none!important}"
             f"</style></head><body><main>{theme.header(_html.escape(prefix))}"
             f"<div class=nhead><h1>Private note</h1><button type=button id=copy hidden {theme.label('Copy text')}>{theme.icon('copy')}</button></div>"
             f"<p id=lead{'' if lead else ' hidden'}>{lead}</p><pre id=note hidden tabindex=0></pre>"

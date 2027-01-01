@@ -185,8 +185,8 @@ def start(public_base, version):
 
 HELP_TOPICS = {
     "safebrowsing": {
-        "title": "Safe Browsing watchdog",
-        "summary": "throway checks its own host against Google Safe Browsing every few hours; GET /api shows safe_browsing (clear | listed | unknown) and the operator gets a mail when it flips",
+        "title": "Safe Browsing",
+        "summary": "Is this host on Google's warning list?",
         "body": """SAFE BROWSING WATCHDOG (since 1.72.0)
 
 Why: a foreign Quishing upload put skale.dev/throway on Google's list on

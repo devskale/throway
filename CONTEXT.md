@@ -132,6 +132,7 @@ laufen nicht. Uploads bekommen ihre Header von `throway/guard.py`.
 **Theme** — das Aussehen aller eigenen Seiten (`throway/theme.py`, 1.94.0):
 Farben, Schrift, Buttons, Listen (`BASE`) und die Kopfzeile (`header()`).
 Seiten ergänzen nur ihr Besonderes und definieren keine eigenen Farben.
+Regeln für Aussehen, Verhalten und Wortwahl: `docs/UX.md`.
 Ausnahme ist die Galerie-Einbettung, sie liegt auf fremden Seiten.
 
 **Login-Bremse** — zählt nur Fehlversuche, je Netz und je Konto. Lebt in
