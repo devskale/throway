@@ -1,11 +1,19 @@
 # throway — Releases
 
-**Current version:** `1.99.0`
+**Current version:** `1.99.1`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.99.1 — 2027-01-01 — Herz und Stern ohne Kreis
+
+- **Geändert:** Herz und Stern auf den Galeriebildern sind nur noch kleine
+  Symbole ohne Kreis. Mit der Maus erscheinen sie erst auf dem Bild, auf das
+  man zeigt. Gewählte und Like-Zahlen bleiben sichtbar, auf Touch-Geräten
+  immer. Großansicht und Kommentare ebenso.
+- **Behoben:** ein Klick auf den Stern öffnete zusätzlich die Großansicht.
 
 ## 1.99.0 — 2027-01-01 — Gute Link-Vorschauen
 

@@ -148,3 +148,13 @@ def test_share_is_on_every_page_with_a_link_and_copies_it(srv):
     assert f'LB[k].i==="{p["id"]}"' in h
     assert srv.get(f"/pics/g/{gid}?pic=nope", headers=NAV)[0] == 200
     assert "sh.setAttribute" not in srv.get(f"/pics/g/{gid}/{g['token']}", headers=NAV)[2].decode()
+
+
+def test_gallery_icons_have_no_circles_and_show_on_hover():
+    """1.99.1: they covered the photos; touch screens have no hover and always show them."""
+    from throway import pics
+    css = pics._SOCIAL_CSS
+    assert "backdrop-filter" not in css and "border-radius:17px" not in css
+    hover = css[css.index("@media(hover:hover)"):]
+    assert "opacity:0" in hover and ".grid .lk.on" in hover and ":focus-visible" in hover
+    assert "opacity:0" not in css[:css.index("@media(hover:hover)")]

@@ -1149,18 +1149,11 @@ _LB_CSS = (
     "#lb .lbcap{color:#e5e7eb;font-size:.85rem;margin-top:.6rem;text-align:center;max-width:92vw;"
     "overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"
     "@media(max-width:560px){#lb{padding:1rem 2.8rem .8rem}}"
-    "#lb .lblk{display:inline-flex;align-items:center;gap:6px;margin-top:.55rem;"
-    "background:rgba(255,255,255,.12);color:#fff;border:0;border-radius:999px;"
-    "padding:8px 15px;font:600 14px/1 system-ui,-apple-system,sans-serif;cursor:pointer}"
-    "#lb .lblk svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2}"
-    "#lb .lblk.on{background:#f43f5e}"
-    "#lb .lblk.on svg{fill:#fff}"
-    "#lb .lbsst{display:inline-flex;align-items:center;gap:6px;margin-top:.55rem;"
-    "background:rgba(255,255,255,.12);color:#fff;border:0;border-radius:999px;"
-    "padding:8px 15px;font:600 14px/1 system-ui,-apple-system,sans-serif;cursor:pointer}"
-    "#lb .lbsst svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2}"
-    "#lb .lbsst.on{background:#f59e0b}"
-    "#lb .lbsst.on svg{fill:#fff}"
+    "#lb .lblk,#lb .lbsst{display:inline-flex;align-items:center;justify-content:center;gap:6px;margin-top:.55rem;min-height:44px;min-width:44px;"
+    "background:none;color:#fff;border:0;padding:0 .4rem;font:600 14px/1 system-ui,-apple-system,sans-serif;cursor:pointer}"
+    "#lb .lblk svg,#lb .lbsst svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2}"
+    "#lb .lblk.on svg{fill:#f43f5e;stroke:#f43f5e}"
+    "#lb .lbsst.on svg{fill:#f59e0b;stroke:#f59e0b}"
     "#lb .lbacts{display:flex;gap:.9rem;align-items:center;justify-content:center}"
     "#lb .lbshare{background:none;border:0;color:#fff;min-height:44px;margin-top:.55rem;padding:0 .3rem;cursor:pointer;"
     "font:600 15px/1 system-ui,-apple-system,sans-serif;text-decoration:underline;text-underline-offset:4px}"
@@ -1311,7 +1304,7 @@ def _lb_script(imgs, admin_post=None, share=None, start=None):
         "document.addEventListener('click',function(e){"
         "var a=e.target&&e.target.closest?e.target.closest('.grid a'):null;"
         "if(!a)return;"
-        "if(e.target.closest&&e.target.closest('.lk'))return;"
+        "if(e.target.closest&&e.target.closest('.lk,.st'))return;"      # 1.99.1: the star opened the viewer, too
         "var as=document.querySelectorAll('.grid a');"
         "for(var i=0;i<as.length;i++){if(as[i]===a){e.preventDefault();opener=a;open(i);lb.focus();return;}}"
         "},false);"
@@ -1350,16 +1343,21 @@ def _lb_script(imgs, admin_post=None, share=None, start=None):
 
 _SOCIAL_CSS = (
     ".grid a{position:relative}"
-    ".lk,.clk,.st{display:inline-flex;align-items:center;justify-content:center;gap:4px;border:0;border-radius:17px;"
-    "min-height:34px;min-width:34px;padding:4px 8px;font:600 12px/1.1 system-ui,-apple-system,sans-serif;"
-    "background:rgba(17,24,39,.62);color:#fff;cursor:pointer;backdrop-filter:blur(3px)}"
-    ".lk svg,.clk svg,.st svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2}"
-    ".lk.on,.clk.on{background:#f43f5e}"
-    ".lk.on svg,.clk.on svg{fill:#fff}"
-    ".st.on{background:#f59e0b}"
-    ".st.on svg{fill:#fff}"
-    ".grid .lk{position:absolute;left:6px;bottom:6px}"
-    ".grid .st{position:absolute;right:6px;bottom:6px}"
+    # 1.99.1: plain icons, no circles. The tap area stays 34px, a shadow keeps
+    # them readable on any photo.
+    ".lk,.clk,.st{display:inline-flex;align-items:center;justify-content:center;gap:4px;border:0;"
+    "min-height:34px;min-width:34px;padding:4px 6px;font:600 12px/1.1 system-ui,-apple-system,sans-serif;"
+    "background:none;color:#fff;cursor:pointer}"
+    ".lk svg,.clk svg,.st svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2}"
+    ".lk.on svg,.clk.on svg{fill:#f43f5e;stroke:#f43f5e}"
+    ".st.on svg{fill:#f59e0b;stroke:#f59e0b}"
+    ".grid .lk,.grid .st{position:absolute;bottom:0;filter:drop-shadow(0 0 2px rgba(0,0,0,.75))}"
+    ".grid .lk{left:0}.grid .st{right:0}"
+    # with a mouse they appear on the photo you point at; chosen ones and
+    # like counts stay, and touch screens always show them
+    "@media(hover:hover){.grid .lk,.grid .st{opacity:0;transition:opacity .15s}"
+    ".grid a:hover .lk,.grid a:hover .st,.grid a:focus-visible .lk,.grid a:focus-visible .st,.grid button:focus-visible,"
+    ".grid .lk.on,.grid .st.on,.grid .lk:has(.n:not(:empty)){opacity:1}}"
     ".grid a.starred,.grid a[data-star]{outline:2px solid #f59e0b;outline-offset:-2px}"
     "@media(prefers-reduced-motion:no-preference){"
     "@keyframes typop{0%{transform:scale(1)}40%{transform:scale(1.28)}100%{transform:scale(1)}}"
@@ -1383,8 +1381,7 @@ _SOCIAL_CSS = (
     ".cmt .ch{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}"
     ".cmt .ch b{font-size:.92rem}"
     ".cmt .ts{color:#6b7280;font-size:.78rem;margin-right:auto}"
-    ".clk{background:#f3f4f6;color:#374151;padding:3px 8px 3px 6px}"
-    ".clk.on{background:#f43f5e;color:#fff}"
+    ".clk{color:#374151}"
     ".cmtx{margin:.35rem 0 0;font-size:.95rem;overflow-wrap:anywhere}"
     ".cfp{color:#6b7280;font-size:.78rem;margin:.8rem 0 0}"
 )
@@ -1398,7 +1395,7 @@ _SOCIAL_PAGE_CSS = _SOCIAL_CSS + (
     ".cform input,.cform textarea{background:var(--bg);color:var(--ink);border-color:var(--line);border-radius:var(--r)}"
     ".cform button{background:var(--accent);color:var(--on)}"
     ".cmt{border-color:var(--line)}.cstat{color:var(--danger)}"
-    ".clk{background:var(--card2);color:var(--ink)}")
+    ".clk{color:var(--ink)}")
 
 _EMBED_CSS = (
     "*{box-sizing:border-box}"
