@@ -1106,7 +1106,7 @@ def index_html(kit, gals, created=None):
     days = max(1, PICS_TTL // 86400)
     return _page(kit, "pics — galleries",
                  "<h1>Galleries</h1>"
-                 + f"<p class=meta>Create your own photo gallery. Images expire after {days} days, "
+                 + f"<p class=meta>Images last {days} days, "
                  + f"max {_fmt(PICS_MAX_FILE)} per image. You get an admin link to "
                  + "hide, delete and sort them.</p>"
                  + "<form class=cnew method=post action='" + kit.prefix + "/pics?create=1'>"
@@ -1175,8 +1175,8 @@ _LB_HTML = (
     "<div class=lbcap id=lbcap aria-live=polite></div>"
     "<div class=lbacts><button type=button class='lblk lk' id=lblk hidden aria-pressed=false aria-label='Like image'>" + _HEART_SVG + "<span class=n></span></button>"
     "<button type=button class='lbsst st' id=lbsst hidden aria-pressed=false aria-label='Star image'>" + _STAR_SVG + "</button>"
-    "<button type=button class=lbshare id=lbshare hidden data-share=''>Copy link</button>"
-    "<a class=lbshare id=lbdl hidden download>Download</a></div>"
+    "<button type=button class=lbshare id=lbshare hidden data-share='' " + theme.label("Copy link") + ">" + theme.icon("link") + "</button>"
+    "<a class=lbshare id=lbdl hidden download " + theme.label("Download") + ">" + theme.icon("download") + "</a></div>"
     "</div>"
 )
 
@@ -1278,7 +1278,7 @@ def _lb_script(imgs, admin_post=None, share=None, start=None):
         + ("lbCap();" if admin_post else
            "lbcap.textContent=(lbi+1)+' / '+LB.length+' \u2014 '+(LB[lbi].n||'');"
            "if(window.__tyLbSync)window.__tyLbSync(LB,lbi);") +
-        ("var sh=document.getElementById('lbshare');sh.hidden=!LB[lbi].i;sh.textContent='Copy link';"
+        ("var sh=document.getElementById('lbshare');sh.hidden=!LB[lbi].i;"
          "sh.setAttribute('data-share'," + json.dumps(share) + "+'?pic='+LB[lbi].i);"
          "var dl=document.getElementById('lbdl');dl.hidden=!LB[lbi].i;dl.href=LB[lbi].u+'?download=1';dl.download=LB[lbi].n||'';" if share else "") +
         "[lbi+1,lbi-1].forEach(function(j){var k=(j%LB.length+LB.length)%LB.length;"
@@ -1609,7 +1609,7 @@ def _star_bar(kit, sort_likes):
     """Motivation hint + live 'Copy link to set' button (hidden until >=1 star)."""
     hint = ("&#9733; The most liked images come first. Star your "
             "favourites and share them as a set." if sort_likes else
-            "&#9733; Star your favourite photos and share them as a set.")
+            "&#9733; Star photos to share them as a set.")
     return ("<div class=stbar>"
             f"<p class=starHint id=starHint>{hint}</p>"
             "<button type=button id=shareSet class=shareSet hidden>"
@@ -1699,10 +1699,9 @@ def _comments_html(kit, gid, cmts):
         "</textarea>"
         "<button type=submit>Send</button></form>"
         "<div class=clist>" + ("".join(rows) or
-        "<p class=cempty>No comments yet. Write the first one.</p>") +
+        "<p class=cempty>No comments yet.</p>") +
         "</div>"
-        "<p class=cfp>No account needed. Your name and comment stay online as long "
-        "as the gallery. Be kind.</p>"
+        "<p class=cfp>Your name and comment stay as long as the gallery.</p>"
         "</section>")
 
 
@@ -1872,7 +1871,8 @@ def gallery_html(kit, gid, g, items, page, pages, total,
     pgn = []
     if page > 1:
         pgn.append(f"<a class=btn href='?p={page-1}{sp}'>&#8249; newer</a>")
-    pgn.append(f"<span class=meta>Page {page} of {pages}</span>")
+    if pages > 1:
+        pgn.append(f"<span class=meta>Page {page} of {pages}</span>")
     if page < pages:
         pgn.append(f"<a class=btn href='?p={page+1}{sp}'>older &#8250;</a>")
     days = max(1, PICS_TTL // 86400)
@@ -1884,19 +1884,18 @@ def gallery_html(kit, gid, g, items, page, pages, total,
                   "<rect x='3' y='3' width='18' height='18' rx='2'/>"
                   "<circle cx='8.5' cy='8.5' r='1.5'/>"
                   "<path d='M21 15l-5-5L5 21'/></svg>")
-    sort_note = ("sorted by <b>likes</b>, most liked first" if sort_likes else
-                 "curated order, <a href='?sort=likes'>sort by likes</a>")
+    sort_note = ("sorted by likes" if sort_likes else
+                 "<a href='?sort=likes'>sort by likes</a>")
     return _page(kit, f"pics — {title}",
                  f"<div class=ghead><h1>{e(title)}</h1>{theme.share(pub)}</div>"
-                 + f"<p class=meta>{total} image{'' if total == 1 else 's'} &#183; {sort_note} &#183; images expire after {days} days"
-                 + f" &#183; max {_fmt(PICS_MAX_FILE)} per image &#183; "
+                 + f"<p class=meta>{total} image{'' if total == 1 else 's'} &#183; {sort_note} &#183; images last {days} days &#183; "
                  + f"<a href='{kit.prefix}/pics'>all galleries</a></p>"
                  + "<label class=drop id=upDrop for=f>"
                  + "<input id=f type=file accept='image/*' multiple class=srinput>"
                  + _DROP_ICON
-                 + "<div class=big>Choose images — or drop them here</div>"
-                 + "<div class=sub>JPG &#183; PNG &#183; WebP &#183; GIF &#183; HEIC — many at once (1000+), max "
-                 + _fmt(PICS_MAX_FILE) + " per image. You can also drop or paste an image link, e.g. from Google Photos</div>"
+                 + "<div class=big>Choose images or drop them here</div>"
+                 + "<div class=sub>JPG, PNG, WebP, GIF or HEIC, up to "
+                 + _fmt(PICS_MAX_FILE) + " each. Image links work, too.</div>"
                  + "<div class=meta id=upstat></div>"
                  + "</label>"
                  + _star_bar(kit, sort_likes)
@@ -1904,7 +1903,7 @@ def gallery_html(kit, gid, g, items, page, pages, total,
                  + f"<div class=pgn>{''.join(pgn)}</div>"
                  + _comments_html(kit, gid, comments or [])
                  + "<details class=embedbox><summary>Embed this gallery</summary>"
-                 + "<p class=meta>Fits its height and loads more while scrolling. Copy both lines:</p>"
+                 + "<p class=meta>Copy both lines:</p>"
                  + "<input readonly id=embedcode value='"
                  + e(_embed_snippet(kit, gid, g.get("name") or gid))
                  + "'></details>"
@@ -1971,11 +1970,12 @@ def admin_html(kit, gid, g, secret, vis, hid, page, pages, used):
     pgn = []
     if page > 1:
         pgn.append(f"<a class=btn href='?p={page-1}'>&#8249;</a>")
-    pgn.append(f"<span class=meta>Page {page} of {pages}</span>")
+    if pages > 1:
+        pgn.append(f"<span class=meta>Page {page} of {pages}</span>")
     if page < pages:
         pgn.append(f"<a class=btn href='?p={page+1}'>&#8250;</a>")
     return _page(kit, "pics — admin",
-                 f"<div class=ghead><h1>{e(title)} &#183; admin</h1>{theme.share(f'{kit.public_base}/pics/g/{gid}', label='Copy gallery link')}</div>"
+                 f"<div class=ghead><h1>{e(title)} &#183; admin</h1>{theme.share(f'{kit.public_base}/pics/g/{gid}', text='Copy gallery link')}</div>"
                  + f"<p class=meta>{_fmt(used)} of {_fmt(PICS_POOL)} used (shared by all galleries)</p>"
                  + f"<div class=bar><i style='width:{pct:.1f}%'></i></div>"
                  + f"<h2>Visible ({len(vis)}{('…' if page < pages else '')})</h2>"

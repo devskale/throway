@@ -80,11 +80,11 @@ def test_result_has_share_and_open_buttons_and_equal_areas(srv):
     """1.96.0: Share and Open under every new link, one size for the areas of all tabs."""
     js = srv.get("/assets/index.js")[2].decode()
     css = srv.get("/assets/index.css")[2].decode()
-    assert ">Copy link</button>" in js and ">Share<" not in js and ">Open</a>" in js
+    assert "ic('link', 'Copy link')" in js and ">Share<" not in js and "ic('open', 'Open')" in js
     assert js.count("linkBox(d.url)") == 3                                          # result, two gallery results
     assert "#drop,.minidrop,#createText,#linkUrls{min-height:230px}" in css
     page = srv.get("/", headers={"User-Agent": "Mozilla/5.0", "Accept": "text/html"})[2].decode()
-    assert page.index("id='galDrop'") < page.index("id='galName'") and "video and audio open right" in page
+    assert page.index("id='galDrop'") < page.index("id='galName'") and "Anyone with the link can open it" in page
 
 
 def test_reset_link_opens_a_form_and_logs_in(srv):
@@ -313,7 +313,7 @@ def test_every_upload_opens_as_a_page_with_the_same_bar(srv):
         st, h, body = srv.get(url, headers=NAV)
         page = body.decode()
         assert st == 200 and h["Content-Type"].startswith("text/html") and tag in page and "comments.js" in page, name
-        assert ">Download</a>" in page and ">Copy link</button>" in page and f'src="/throway{url}?raw=1"' in page
+        assert "aria-label='Download'" in page and "aria-label='Copy link'" in page and f'src="/throway{url}?raw=1"' in page
         for path, who in (("", agent), ("?raw=1", NAV), ("?download=1", NAV), ("", {**NAV, "Accept": "image/avif,image/webp,*/*"}),
                           ("", {**NAV, "Sec-Fetch-Dest": "iframe"})):
             assert srv.get(url + path, headers=who)[2] == data, (name, path)
@@ -350,3 +350,27 @@ def test_result_is_two_lines_and_the_rest_opens_on_click(srv):
     js = srv.get("/assets/index.js")[2].decode()
     assert "var optsOpen = false" in js and 'data-show=".opts"' in js and 'data-show=".qr"' in js
     assert "<div class=ready>" in js and "class=under" in js and 'phone" hidden' in js
+
+
+def test_icon_controls_keep_their_names(srv):
+    """1.99.7: an icon-only control needs a name for hover and screen readers."""
+    import re
+    agent = {"User-Agent": "curl/8"}
+    _, d = srv.jpost("/?name=n.md", data=b"# Hi", headers=agent)
+    srv.jpost("/?dir=1&name=icon-dir&listed=1", data=b"", headers=agent)
+    srv.put("/d/icon-dir/a.txt", data=b"x", headers=agent)
+    for path in ("/" + d["id"], "/d/icon-dir", "/browse"):
+        page = srv.get(path, headers=NAV)[2].decode()
+        found = re.findall(r"<(?:a|button)\b([^>]*)><svg class=ic", page)
+        assert found, path
+        assert all("aria-label=" in a and "title=" in a for a in found), path
+
+
+def test_bar_leads_back(srv):
+    """1.99.7: to the folder a file lives in, else home."""
+    agent = {"User-Agent": "curl/8"}
+    _, d = srv.jpost("/?name=n.md", data=b"# Hi", headers=agent)
+    srv.jpost("/?dir=1&name=back-dir", data=b"", headers=agent)
+    srv.put("/d/back-dir/a.md", data=b"# x", headers=agent)
+    for path, goal in (("/" + d["id"], "/throway/"), ("/d/back-dir/a.md", "/throway/d/back-dir?listing=1")):
+        assert f'id="mdBackBtn" href="{goal}"' in srv.get(path, headers=NAV)[2].decode(), path

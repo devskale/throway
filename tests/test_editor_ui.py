@@ -43,11 +43,11 @@ def ws(srv):
 
 # Editor-Marker: (id/substring, Markdown-Editor, Text-Editor)
 EDITOR_MARKERS = [
-    ("id=save", True, True), ("id=append", True, True), ("id=gutter", True, True),
+    ("id=save", True, True), ("id=append", False, False), ("id=gutter", True, True),
     ("id=conflict", True, True), ("id=theirs", True, True), ("id=overwrite", True, True),
-    ("id=reload", True, True), ("id=fs", True, True), ("id=fontplus", True, True),
+    ("id=reload", True, True), ("id=fs", False, False), ("id=fontplus", False, False),
     ("throway-draft:", True, True), ("insert('  ')", True, True), ("If-Match", True, True),
-    ("/render", True, True), ("class=fmtdesk", True, True), ("data-wrap='**'", True, True),
+    ("/render", True, True), ("class=fmtdesk", True, False), ("data-wrap='**'", True, False),
     ("discard", True, True), ("id=pv ", True, False), ('"md": true', True, False),
 ]
 
@@ -63,7 +63,7 @@ def test_editor_markup_markdown_vs_text(ws):
     for marker, in_md, in_txt in EDITOR_MARKERS:
         assert (marker in pages["md"]) == in_md, marker
         assert (marker in pages["txt"]) == in_txt, marker
-    assert "preview" in pages["md"] and "view" in pages["md"] and "/history" in pages["md"]
+    assert "preview" in pages["md"] and '"view": "' in pages["md"]
     assert "# T" in pages["md"] and "body.editor" in pages["md"]
 
 
@@ -72,7 +72,7 @@ def test_single_file_editor_has_history_link_and_markdown_flag(srv):
     fid = json.loads(raw)["id"]
     st, _, body = srv.get(f"/{fid}?edit=1", headers=NAV)
     h = body.decode()
-    assert f"/{fid}/history" in h and '"md": true' in h and "id=pv " in h
+    assert '"md": true' in h and "id=pv " in h
     _node_check(h)
     srv.delete(f"/{fid}", headers=AGENT)
 

@@ -232,8 +232,7 @@ def test_md_easy_edit_bar_editor_save_and_view_and_js_syntax(srv):
     st, _, ed_raw = srv.get(f"/{fid}?edit=1", headers=BROWSER)
     assert st == 200
     ed = ed_raw.decode("utf-8")
-    assert "id=saveview" in ed
-    assert f"href='/throway/{fid}'>View</a>" in ed
+    assert f'"view": "/throway/{fid}"' in ed                      # 1.99.7: Save leads to the page
     assert f"id=back href='/throway/{fid}'" in ed
 
     # Retained .md hides Edit button (no misleading 401 trap)

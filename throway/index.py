@@ -69,20 +69,18 @@ def _status_line(stats):
     return "".join(out)
 
 
-def _options(ids, ttl_hours, folder=False, filename=False):
+def _options(ids, ttl_hours, folder=False):
     """The choices most uploads never need — collapsed under the input."""
     row = "<label class='mode'><input type='checkbox' id='{}'>{}</label>"
     return (
         "<details class='opts'><summary>Options</summary><div class='optgrid'>"
-        + (row.format("dirMode", "Make it a folder I can add to later") if folder else "")
+        + (row.format("dirMode", "Folder I can add to later") if folder else "")
         + row.format(ids["once"], "Delete after the first download")
-        + row.format(ids["pub"], "List publicly, so anyone can find it")
+        + row.format(ids["pub"], "List publicly")
         + f"<label class='field'>Keep for <select id='{ids['ttl']}'>"
         f"<option value=''>{ttl_hours} hours</option>"
         "<option value='24h'>24 hours</option><option value='7d'>7 days</option>"
         "<option value='14d'>14 days</option></select></label>"
-        + ("<label class='field'>File name <input id='createName' placeholder='note.md or script.py'></label>"
-           if filename else "")
         + f"<label class='field'>Link name <input id='{ids['share']}' placeholder='e.g. my-note' maxlength=32></label>"
         "</div></details>")
 
@@ -129,20 +127,20 @@ def _faq(stats):
     audio = f", audio up to {stats['max_audio_mb']} MB" if stats.get("max_audio_mb") else ""
     return [
         ("Do I need an account?",
-         f"No. Upload a file, a folder or photos and share the link. Files disappear after {stats['ttl_hours']} hours, "
-         "folders after 7 days without changes, photo galleries after 90 days. A free account keeps links for up to 14 days."),
+         f"No. Files last {stats['ttl_hours']} hours, folders 7 days after the last change, photo galleries 90 days. "
+         "A free account keeps links up to 14 days."),
         ("Who can see my upload?",
-         "Anyone who has the link, and nobody else finds it: uploads are not listed and search engines are told to stay out. "
-         "Only what you list publicly shows up under Public uploads. Anyone with the link can also change or delete the upload, "
-         "so do not share secrets here."),
+         "Anyone with the link, and they can change or delete it, too. Nobody else finds it unless you list it publicly."),
+        ("Can I share a password?",
+         "Yes, as a note. Your browser encrypts it, the key is only in the link and the server cannot read it. "
+         "It can delete itself after reading."),
         ("How large can a file be?",
-         f"Up to {stats['max_mb']} MB per file{audio}. Photos in a gallery can have up to 30 MB each."),
+         f"{stats['max_mb']} MB{audio}, gallery photos up to 30 MB."),
         ("Can I upload from the command line?",
-         f"Yes. curl --data-binary @notes.md '{(stats.get('public_base') or 'https://skale.dev/throway').rstrip('/')}/?name=notes.md' "
-         "returns the link. No key, no sign-up."),
+         f"Yes: curl --data-binary @notes.md '{(stats.get('public_base') or 'https://skale.dev/throway').rstrip('/')}/?name=notes.md'"),
         ("Does it work with AI agents?",
-         "Yes. Scripts and agents get a plain-text guide at the same address and a description of all functions at /api. "
-         "An agent can share a Markdown page, people comment on it, and the agent reads the comments as JSON."),
+         "Yes. They get a plain-text guide at this address and every function at /api. "
+         "People can comment on a page an agent shares, and the agent reads the comments."),
     ]
 
 
@@ -268,8 +266,8 @@ def page(stats):
          "<div class='panel' id='panel-files' role='tabpanel' aria-labelledby='tab-files'>"
          "<div id='drop' class='dropzone' role=button tabindex=0 aria-label='Choose files to upload'>"
          "<div class='dz-message'>"
-         "<div class='big'>Choose files — or drop them here</div>"
-         "<div class='sub'>One file or many, uploaded right away<span class='pastehint'>. Or paste an image.</span></div>"
+         "<div class='big'>Choose files or drop them here</div>"
+         "<div class='sub'>Uploaded right away<span class='pastehint'>. Pasting an image works, too.</span></div>"
          "</div></div>"
          # 1.60.0: No-JS-Fallback — Dropzone kommt aus einem CDN; ohne JS/CDN
          # blieb der Files-Tab tot. Plain-Formular (Dateien only), per
@@ -281,15 +279,21 @@ def page(stats):
          "</form>"
          + _options({"once": "onceSel", "pub": "pubSel", "ttl": "ttlSel", "share": "shareSel"},
                     ttl_hours, folder=True) +
-         f"<div class='limits'>Up to {stats['max_mb']} MB per file{audio_note}. Images, video and audio open right in the browser. Anyone with the link can open it."
-         f" <a href='{prefix}/help/account'>Free account</a>: keep links up to 14 days.</div>"
+         f"<div class='limits'>Up to {stats['max_mb']} MB per file{audio_note}. Anyone with the link can open it."
+         f" <a href='{prefix}/help/account'>Keep it up to 14 days</a></div>"
          "</div>"
          "<div class='panel' id='panel-text' role='tabpanel' aria-labelledby='tab-text' hidden>"
          "<textarea id='createText' aria-label='Note' placeholder='Write or paste a note…' rows=6></textarea>"
-         "<div class='controls'><button id='create'>Create link</button></div>"
-         + _options({"once": "createOnce", "pub": "createPub", "ttl": "createTtl", "share": "createShare"},
-                    ttl_hours, filename=True) +
-         "<div class='limits'>Anyone with the link can read and edit it. # makes a heading, - a list.</div>"
+         "<div class='noterow'><button id='create'>Create link</button>"
+         "<select id='createTtl' aria-label='Keep for'><option value='10m'>10 minutes</option><option value='1h' selected>1 hour</option>"
+         f"<option value='{ttl_hours}h'>{ttl_hours} hours</option><option value='24h'>24 hours</option><option value='7d'>7 days</option><option value='14d'>14 days</option></select>"
+         "<label class='mode'><input type='checkbox' id='createOnce'>Delete after reading</label>"
+         "<label class='mode'><input type='checkbox' id='createOpen'>Anyone can edit</label></div>"
+         "<details class='opts' id='createOpts' hidden><summary>Options</summary><div class='optgrid'>"
+         "<label class='mode'><input type='checkbox' id='createPub'>List publicly</label>"
+         "<label class='field'>File name <input id='createName' placeholder='note.md or script.py'></label>"
+         "<label class='field'>Link name <input id='createShare' placeholder='e.g. my-note' maxlength=32></label></div></details>"
+         "<div class='limits' id='noteHint' aria-live=polite>Encrypted in your browser. Only the full link opens it.</div>"
          "</div>"
          "<div class='panel' id='panel-link' role='tabpanel' aria-labelledby='tab-link' hidden>"
          "<textarea id='linkUrls' rows=6 spellcheck=false autocapitalize=off aria-label='Web addresses, one per line' "
@@ -303,7 +307,7 @@ def page(stats):
          "</div>"
          "<div class='panel' id='panel-gallery' role='tabpanel' aria-labelledby='tab-gallery' hidden>"
          "<div id='galDrop' class='minidrop'>"
-         "<div class=big>Choose photos — or drop them here</div>"
+         "<div class=big>Choose photos or drop them here</div>"
          "<div class=sub>JPG, PNG, WebP, GIF or HEIC, up to 30 MB each</div>"
          "</div>"
          "<div class='galbar'>"
@@ -315,7 +319,7 @@ def page(stats):
          "<input id='galFile' type='file' accept='image/*' multiple class=srinput>"
          "<div id='galRows'></div>"
          "<div id='galResult'></div>"
-         "<div class='limits'>Guests can add photos too. Photos stay for 90 days. You get a private admin link to hide, delete or reorder them.</div>"
+         "<div class='limits'>Anyone with the link can add photos. They stay 90 days. Your admin link hides, deletes and sorts them.</div>"
          "</div>"
          "</div>"
          "<div id='status'></div>"
@@ -335,6 +339,6 @@ def page(stats):
          f"<script src='{prefix}/assets/dropzone.min.js'></script>"
          f"<script src='{prefix}/assets/qrcode.min.js'></script>"
          f"<script src='{prefix}/assets/{_INDEX_JS_URL}?v={version}' defer></script>"
-         + theme.SHARE_JS +
+         + theme.SHARE_JS + "<script type='application/json' id='icons'>" + _json.dumps(theme.icons()).replace("</", "<\\/") + "</script>" +
          "</main></body></html>")
     return h

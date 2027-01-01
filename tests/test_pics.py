@@ -1293,8 +1293,7 @@ def test_dropzone_url_hint(srv):
     st, _, html = srv.get(f"/pics/g/{g['id']}", headers=BROWSER)
     p = html.decode()
     assert st == 200
-    assert "Google Photos" in p            # Stufe-0-Hinweis
-    assert "drop or paste an image link" in p
+    assert "Image links work, too" in p    # Stufe-0-Hinweis
 
 
 def test_deleting_a_pic_removes_every_thumb_width(tmp_path):

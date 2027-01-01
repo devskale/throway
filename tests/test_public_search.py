@@ -336,7 +336,7 @@ def test_lists_are_plain_text_and_menus_not_pills(srv):
         assert "999px" not in html and "class='chip" not in html and "badge" not in html
         assert "Tagged #docs (<a href=" in html and "<time datetime=" in html
     assert re.search(r"<option value='dir'>Folders \(1\)</option>", page) and "id='typeSel'" in page
-    assert "Folder · " in page and ">Report</button>" in page and s["d_pub"]["url"] in dirs
+    assert "Folder · " in page and "aria-label='Report'" in page and s["d_pub"]["url"] in dirs
     only = _browse(srv, "type=dir&sort=name", headers=BROWSER)[2].decode()
     assert "<option value='dir' selected>" in only and "<option value='name' selected>" in only
 

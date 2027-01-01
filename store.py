@@ -38,7 +38,7 @@ import html as _html
 from urllib.parse import unquote, quote, urlparse, urljoin
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from throway import authreg, browse, comments, contract, dirs, guard, htmlscan, index, moderation, og, options, pagecsp, pics, retain, safebrowse, slugid, storage as _storage, media, theme, throttle, warnpage
+from throway import authreg, browse, comments, contract, dirs, guard, htmlscan, index, moderation, og, options, pagecsp, pics, retain, safebrowse, slugid, storage as _storage, media, theme, throttle, warnpage, secretnote
 from throway import mailer as _mailer
 
 
@@ -207,12 +207,11 @@ def _html_404(msg, hint):
             f"{_META_MOBILE}<title>expired or not found — throway</title>"
             f"<style>{_BASE_CSS}</style></head><body><main>{theme.header(PREFIX)}"
             "<h1>Link expired or not found</h1>"
-            "<p>Files live 4 hours, folders 7 days — this one is gone, or the link never existed."
-            " Nothing here is permanent.</p>"
+            "<p>Files last 4 hours, folders 7 days.</p>"
             "<div style='display:flex;gap:.6rem;flex-wrap:wrap;margin-top:1rem'>"
-            f"<a class=btn href='{PREFIX}/'>Upload something new</a>"
-            f"<a class=back style='margin:0 .6rem' href='{PUBLIC_BASE}/help'>how throway works</a></div>"
-            "<details class=agenthint style='margin-top:1.2rem'><summary>For scripts &amp; AI agents</summary>"
+            f"<a class=btn href='{PREFIX}/'>Upload something</a>"
+            f"<a class=back style='margin:0 .6rem' href='{PUBLIC_BASE}/help'>Help</a></div>"
+            "<details class=agenthint style='margin-top:1.2rem'><summary>For scripts and agents</summary>"
             f"<pre style='white-space:pre-wrap'>{_html_escape(hint or msg)}</pre></details>"
             "</main></body></html>")
 
@@ -248,7 +247,7 @@ _RESET_FORM = (
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.99.6"
+VERSION = "1.99.7"
 _PAGE_IMAGES = ("image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "image/svg+xml")
 TEXT_PAGE_MAX = 1_000_000                       # bigger text opens as the bare file
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
@@ -1046,7 +1045,10 @@ def _valid_tag(t):
     return bool(t) and len(t) <= MAX_TAG_LEN and re.fullmatch(r"[a-z0-9-]+", t)
 
 
-def _ttl_or_400(handler, qp, kind="file"):
+FILE_MIN_TTL = 60          # 1.99.7: a file can live for minutes; dirs keep their own minimum
+
+
+def _ttl_or_400(handler, qp, kind="file", single=None):
     """&ttl= strikt (Retro 1.53.4): unparsebare Werte sind 400
     bad_request statt stiller Default. None = Parameter nicht
     gegeben (Default gilt). False = Fehler bereits gesendet.
@@ -1058,10 +1060,10 @@ def _ttl_or_400(handler, qp, kind="file"):
     raw = (qp.get("ttl") or [""])[0]
     if not raw:
         return None
-    secs = dirs.parse_ttl(raw)
+    secs = dirs.parse_ttl(raw, FILE_MIN_TTL if (kind == "file" if single is None else single) else None)
     if secs is None:
         handler._err(400, "invalid ttl: " + repr(raw)
-                    + " — use hours (12, 12h) or days (7d)")
+                    + " — use minutes (10m), hours (12, 12h) or days (7d)")
         return False
     if not handler._session_user():
         anon_cap = TTL_HOURS * 3600 if kind == "file" else 7 * 24 * 3600
@@ -1094,9 +1096,23 @@ def _parse_tags(query_tags):
 # Bodies use .format() placeholders ({PUBLIC_BASE}, {TTL_HOURS}, …) resolved
 # at serve time against the live values.
 # ---------------------------------------------------------------------------
-HELP_ORDER = ["overview", "files", "bundles", "dirs", "markdown", "view", "edit", "delete", "limits", "account", "contract"]
+HELP_ORDER = ["overview", "files", "secret", "bundles", "dirs", "markdown", "view", "edit", "delete", "limits", "account", "contract"]
 
 HELP = {
+    "secret": {
+        "title": "Private notes",
+        "summary": "encrypted notes the server cannot read, gone in minutes",
+        "body": """PRIVATE NOTES (since 1.99.7) — the store keeps bytes it cannot read
+   POST {PUBLIC_BASE}/?secret=1[&once=1][&ttl=10m]   raw body = encrypted bytes
+   -> AES-128-GCM: 12 random bytes nonce + ciphertext with tag. Put the key
+      (16 bytes, base64url, 22 characters) behind the # of the link:
+      {PUBLIC_BASE}/<id>#<key>. Never send the key to the server.
+   GET  /<id>         browsers: page that decrypts; scripts: JSON with "raw"
+   GET  /<id>?raw=1   the encrypted bytes; with once=1 this deletes the note
+   Read-only, no comments, never public: listed=, share=, tag=, comments=1
+   and move= are 400. Lost link = lost note.
+   ttl= takes minutes (10m), hours (1h) or days; files live at least 1 minute.""",
+    },
     "overview": {
         "title": "Overview",
         "summary": "What throway is and isn't",
@@ -1336,7 +1352,7 @@ CREATE / PREPEND / RENAME / HISTORY / RENDER (since 1.64.0):
         "body": """LIMITS
 - URL lifetime:  {TTL_HOURS} hours by default; anonymous ttl= capped at
   {TTL_HOURS}h (dirs 7d) — longer needs a free registered session
-  (POST /api/auth/register): files and dirs then clamp to [4h, 14d],
+  (POST /api/auth/register): files then live 1m to 14d, dirs 4h to 14d,
   and PUT /<id>?ttl= (empty body) extends a file's life any time
 - Dir lifetime: sliding, default 7 days, MAX 14 days via ttl= (clamped
   [4h, 14d] for registered sessions; 7d anonymous);
@@ -1534,7 +1550,7 @@ def _agent_hint(*lines):
         return ""
     body = "\n".join(_html_escape(l) for l in lines)
     return ("<details class=agenthint>"
-            "<summary>For scripts &amp; AI agents — curl commands for this page</summary>"
+            "<summary>For scripts and agents</summary>"
             f"<pre>{body}</pre></details>")
 
 
@@ -2449,12 +2465,25 @@ class Handler(BaseHTTPRequestHandler):
                                         history_url=history_url,
                                         comments_html=cmt_html,
                                         csp_nonce=nonce, plain=plain,
+                                        back_url=f"{PREFIX}/{DIR_NS}/{key}?listing=1" if scope == "dir" and key else PREFIX + "/",
                                         list_edit=bool(edit_url) and not ((meta or {}).get("write_token") and not meta.get("open"))),
                    "text/html; charset=utf-8",
                    {"Vary": "User-Agent, Accept",
                     "Content-Security-Policy": csp,
                     "Referrer-Policy": "no-referrer"})
         return True
+
+    def _serve_secret(self, fid, meta):
+        """1.99.7: the page that decrypts. Nothing but ?raw=1 gets the bytes."""
+        url, once = f"{PUBLIC_BASE}/{fid}", bool(meta.get("once"))
+        hdrs = {"Cache-Control": "no-store", "Vary": "User-Agent, Accept", "Referrer-Policy": "no-referrer"}
+        if og.is_crawler(self.headers.get("User-Agent")):
+            return self._send(200, secretnote.card(url), "text/html; charset=utf-8", hdrs)
+        if self._is_agent() or "text/html" not in (self.headers.get("Accept") or ""):
+            return self._send(200, secretnote.describe(url, once, _fmt_exp(meta.get("expires"))), "application/json", hdrs)
+        nonce = secrets.token_urlsafe(16)
+        return self._send(200, secretnote.page(PREFIX, once, meta.get("expires"), nonce), "text/html; charset=utf-8",
+                          {**hdrs, "Content-Security-Policy": self._page_csp(nonce)})
 
     @staticmethod
     def _page_csp(nonce):
@@ -2487,7 +2516,7 @@ class Handler(BaseHTTPRequestHandler):
         facts = f"{kind.capitalize()} \u00b7 {_fmt_size(size)}"
         self._send(200, mdrender.media_page(
             kind, name, facts, path + "?raw=1", link, path + "?download=1", nonce,
-            files_url=f"{PREFIX}/{DIR_NS}/{key}?listing=1" if scope == "dir" and key else None,
+            back_url=f"{PREFIX}/{DIR_NS}/{key}?listing=1" if scope == "dir" and key else PREFIX + "/",
             card=og.meta(title=name, description=facts, url=link, image=og.image_for(link, ctype, size)),
             comments_html=self._comments_html(meta, scope, key) if key else ""),
             "text/html; charset=utf-8",
@@ -2645,7 +2674,7 @@ class Handler(BaseHTTPRequestHandler):
         bar = mdrender.html_bar(
             og.canonical(PUBLIC_BASE, PREFIX, self._public_path()), raw_url=path + "?raw=1", history_url=base + "/history",
             edit_url=None if (meta or {}).get("retain") else path + "?edit=1",
-            files_url=base + "?listing=1" if scope == "dir" else None)
+            back_url=base + "?listing=1" if scope == "dir" else PREFIX + "/")
         at = htmlscan.first_tag_end("body", html)
         return html[:at] + bar + html[at:] if at else html + bar
 
@@ -3029,6 +3058,8 @@ class Handler(BaseHTTPRequestHandler):
                 f_listed = bool(f_meta.get("listed"))
             except Exception:
                 f_meta = {}
+        if f_meta.get("secret") and "raw=1" not in query.split("&"):
+            return self._serve_secret(fid, f_meta)
         # once=1 files: auto-delete after the first successful read, so the
         # link works exactly once (burn-after-reading). The file is removed
         # before the body is written; a concurrent second GET gets 404.
@@ -3144,6 +3175,10 @@ class Handler(BaseHTTPRequestHandler):
         want_dir = ("dir=1" in query)
         share = (qp.get("share") or [""])[0].strip()
         once = ("once=1" in query)
+        secret = (qp.get("secret") or ["0"])[0] == "1"
+        if secret and (want_dir or "create=1" in query or self.path.split("?", 1)[0].strip("/")
+                       or (self.headers.get("Content-Type") or "").startswith("multipart/")):
+            return self._err(400, secretnote.reject(0, multipart=True), hint=f"see {PUBLIC_BASE}/help/secret")
         tags = _parse_tags(qp.get("tag", []))
         ok, slug = self._want_slug(qp)
         if not ok:
@@ -3403,7 +3438,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._store_bundle(named, retained=retained, slug=slug, listed=listed,
                                           comments_enabled=cmt_flag)
             n, d, c = named[0]
-            ttl = _ttl_or_400(self, qp, kind="dir")
+            ttl = _ttl_or_400(self, qp, kind="dir", single=not share)
             if ttl is False:
                 return
             if share:
@@ -3435,9 +3470,15 @@ class Handler(BaseHTTPRequestHandler):
         else:
             if ctype.startswith("multipart") or "boundary" in ctype:
                 ctype = "application/octet-stream"
-        ttl = _ttl_or_400(self, qp)
+        ttl = _ttl_or_400(self, qp, single=not share)
         if ttl is False:
             return
+        if secret:
+            why = secretnote.reject(len(data), listed=listed, share=share, retain=retained, tag=tags, comments=cmt_flag)
+            if why:
+                return self._err(400, why, hint=f"see {PUBLIC_BASE}/help/secret")
+            return self._store(data, secretnote.NAME, secretnote.CTYPE, ttl_seconds=ttl, once=once, slug=slug,
+                               comments_enabled=False, secret=True)
         if share:
             return dirs.share_store(self._kit(), data, name_hint or None, ctype, share, ttl,
                                       retained=retained, comments_enabled=cmt_flag)
@@ -3656,7 +3697,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _store(self, data, name_hint, ctype, tags=None, ttl_seconds=None, once=False,
                retained=False, slug=False, skip_guard=False, generated=False, listed=False,
-               comments_enabled=None):
+               comments_enabled=None, secret=False):
         # 1.75.0: ein Browser labelt .m4b gern als application/octet-stream —
         # der Name eines Medienfiles weiss es besser. Alles andere bleibt.
         ctype = media.effective_ctype(ctype, name_hint) or "application/octet-stream"
@@ -3678,7 +3719,7 @@ class Handler(BaseHTTPRequestHandler):
         fid = slugid.new_id(exists=lambda k: os.path.exists(_id_path(k)), slug=slug)
         fp = _id_path(fid)
         _storage.atomic_bytes(fp, data)
-        lifetime = ttl_seconds or TTL_HOURS * 3600  # default 4h; ttl= override (clamped 4h..14d)
+        lifetime = ttl_seconds or TTL_HOURS * 3600  # default 4h; ttl= override (1m..14d)
         meta = {
             "ctype": ctype or "application/octet-stream",
             "name": name_hint or fid,
@@ -3690,6 +3731,8 @@ class Handler(BaseHTTPRequestHandler):
             meta["expires"] = time.time() + lifetime
         if once:
             meta["once"] = True
+        if secret:
+            meta["secret"] = True
         if listed:
             meta["listed"] = True        # 1.76.0: public index /browse — default bleibt unlisted
         if comments_enabled is not None:
@@ -3715,6 +3758,7 @@ class Handler(BaseHTTPRequestHandler):
             **guard.response_fields(meta, guard.is_document_html(meta["ctype"])),
             "listed": bool(meta.get("listed")),
             **({"once": True} if meta.get("once") else {}),
+            **({"secret": True} if meta.get("secret") else {}),
             "comments_enabled": comments.enabled_for(meta),
             **({"tags": meta["tags"]} if meta.get("tags") else {}),
             "persistence": _persistence_block("single", meta.get("expires")),
@@ -3880,6 +3924,7 @@ class Handler(BaseHTTPRequestHandler):
             **guard.response_fields(meta, guard.is_document_html(meta.get("ctype"))),
             "listed": bool(meta.get("listed")),
             **({"once": True} if meta.get("once") else {}),
+            **({"secret": True} if meta.get("secret") else {}),
             "comments_enabled": comments.enabled_for(meta),
             "persistence": _persistence_block("single", meta.get("expires")),
             "expires_at": _fmt_exp(meta.get("expires")),
@@ -4387,9 +4432,9 @@ document.getElementById('copy').onclick = function() {{
             "endpoints": {
                 "upload": {
                     "method": "POST",
-                    "url": PUBLIC_BASE + "/?name=<filename>[&ttl=<h|d>][&share=<name>][&once=1][&listed=1][&comments=0|1][&slug=1]",
+                    "url": PUBLIC_BASE + "/?name=<filename>[&ttl=<m|h|d>][&share=<name>][&once=1][&secret=1][&listed=1][&comments=0|1][&slug=1]",
                     "body": "raw file bytes (or multipart/form-data with a file part)",
-                    "note": "POST a file (raw/multipart), get a URL (&slug=1). Comments default ON on private uploads (&comments=0 disables; listed=1 defaults OFF). &ttl= capped at {TTL_HOURS}h (account: {TTL_MAX_D}d, /help/account). &share=, &once=1, retain token. Edits: ETag/If-Match. Details: /help/files, /help/comments",
+                    "note": "POST a file (raw/multipart), get a URL (&slug=1). Comments default ON on private uploads (&comments=0 disables; listed=1 defaults OFF). &ttl= capped at {TTL_HOURS}h (account: {TTL_MAX_D}d, /help/account). &share=, &once=1, &secret=1 (encrypted note, /help/secret), retain token. Edits: ETag/If-Match. Details: /help/files, /help/comments",
                     "response": {"id": "str", "url": "str", "size": "int", "name": "str", "content_type": "str", "editable": "bool (content: text payload, PUT/PATCH work)", "writable": "bool (permission: writes accepted without token)", "listed": "bool (listed in the public index /browse)", "comments_enabled": "bool (default true on private uploads, false on listed=1; override with &comments=0|1)", "tags?": ["str"], "persistence": {"type": "single|dir|bundle", "expires_at": "str|null", "extendable_by": "none|activity", "max_age": "int|null", "retention?": "indefinite"}, "expires_in": "int|null", "expires_at": "str|null"},
                 },
                 "upload_bundle": {
@@ -4603,5 +4648,13 @@ if __name__ == "__main__":
     except Exception:
         pass
     print(f"store on :{PORT} root={ROOT} ttl={TTL_HOURS}h")
+    def _sweep_forever():                       # 1.99.7: expired means gone from disk, visitors or not
+        while True:
+            time.sleep(60)
+            try:
+                maybe_sweep()
+            except Exception as e:
+                print(f"sweep: {e}", file=sys.stderr)
+    threading.Thread(target=_sweep_forever, daemon=True).start()
     safebrowse.start(PUBLIC_BASE, VERSION)   # 1.72.0: Safe-Browsing-Watchdog
     StoreServer(("0.0.0.0", PORT), Handler).serve_forever()

@@ -1,11 +1,32 @@
 # throway — Releases
 
-**Current version:** `1.99.6`
+**Current version:** `1.99.7`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.99.7 — 2027-01-01 — Private Notizen, Symbole statt Wörter
+
+- **Neu:** Notizen von der Startseite sind privat. Der Browser verschlüsselt sie,
+  der Schlüssel steht nur hinter dem `#` im Link; der Server kann sie nicht lesen.
+  Ablauf ab 10 Minuten, auf Wunsch `Delete after reading`. Mit `Anyone can edit`
+  entsteht eine offene Notiz wie bisher.
+- **Neu:** `?secret=1` für Skripte, siehe `/help/secret`.
+- **Neu:** `ttl=` nimmt Minuten (`10m`). Dateien können kürzer als 4 Stunden leben;
+  `ttl=1h` wurde bisher still auf 4 Stunden verlängert.
+- **Geändert:** Abgelaufenes wird auch ohne Besucher jede Minute gelöscht.
+- **Geändert:** Bearbeiten, Verlauf, Link kopieren, Herunterladen, Löschen und
+  die übrigen Nebenaktionen sind Symbole (Lucide, im Quelltext eingebettet). Der
+  Name steht im Hinweis beim Zeigen und für Vorleseprogramme.
+- **Geändert:** nach dem Kopieren wird das Symbol kurz zu einem Haken.
+- **Neu:** links in der Leiste führt ein Pfeil zurück zum Ordner oder zur Startseite.
+- **Geändert:** Texte auf Startseite, Galerien und Fehlerseiten gekürzt, Doppeltes entfernt.
+- **Geändert:** der Editor hat eine Zeile: zurück, Name, Formate, Vorschau, `Save`.
+  `Save` führt zur fertigen Seite, Strg/⌘+S speichert und bleibt. Entfallen sind
+  `Append`, `View`, `History`, Vollbild und Schriftgröße; anhängen geht weiter
+  per `PATCH`.
 
 ## 1.99.6 — 2027-01-01 — Eine Seite für alle Uploads, kompaktes Ergebnis
 

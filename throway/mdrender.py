@@ -36,13 +36,12 @@ MD_EDIT_BAR = _env_bool("THROWAWAY_MD_EDIT_BAR", True)
 
 _CSS = theme.TOKENS + theme.CORE + (
     "body{line-height:1.65}main{padding-bottom:4rem}"
-    "nav.mdbar{display:flex;flex-wrap:wrap;gap:0 1.3rem;align-items:center;justify-content:flex-end;margin:0 0 1.8rem;"
+    "nav.mdbar{display:flex;flex-wrap:wrap;gap:0;align-items:center;justify-content:flex-end;margin:0 0 1.8rem;"
     "padding-bottom:.3rem;border-bottom:1px solid var(--line);font-size:.94rem}"
-    "nav.mdbar .mdbtn{display:inline-flex;align-items:center;min-height:44px;padding:0;border:0;background:none;"
+    "nav.mdbar .mdbtn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0;border:0;background:none;"
     "color:var(--muted);text-decoration:none;cursor:pointer;font:inherit;transition:color .15s}"
-    "nav.mdbar .mdbtn:hover,nav.mdbar .mdbtn.primary{color:var(--ink)}nav.mdbar .mdbtn.primary{font-weight:600}"
-    "nav.mdbar .mdbtn:hover{text-decoration:underline;text-underline-offset:3px}"
-    "@media print{nav.mdbar,p.raw{display:none}}"
+    "nav.mdbar .mdbtn:hover{color:var(--ink)}nav.mdbar .mdbtn:last-child{margin-right:-12px}nav.mdbar #mdBackBtn{margin:0 auto 0 -12px}"
+    "@media print{nav.mdbar{display:none}}"
     "h1,h2,h3,h4,h5,h6{line-height:1.25;margin:1.5em 0 .5em}"
     "h1{font-size:clamp(1.55rem,3.6vw,2rem);font-weight:650;letter-spacing:-.025em;line-height:1.2;margin-top:0}h2,h3{letter-spacing:-.015em}"
     "h2{font-size:1.25rem;font-weight:620}h3{font-size:1.06rem;font-weight:600}"
@@ -66,7 +65,7 @@ _CSS = theme.TOKENS + theme.CORE + (
     "ul.links .host{color:var(--muted);font-size:.84rem;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"
     "ul.links li>button,.lmsg button,.ladd .no{border:0;background:none;color:var(--muted);font:inherit;font-size:.88rem;min-height:44px;padding:0;cursor:pointer}"
     "ul.links li>button:hover,.lmsg button,.ladd .no:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}"
-    "ul.links li>.lrm{font-size:1.25rem;min-width:32px;text-decoration:none}"
+    "ul.links li>button{display:inline-flex;align-items:center;justify-content:center;min-width:40px;margin-left:-.5rem}"
     ".ladd{display:flex;flex-wrap:wrap;gap:.5rem;margin:1rem 0 0;width:100%}li .ladd{margin:.5rem 0}"
     ".ladd input{flex:2 1 220px;min-width:0;min-height:44px;padding:0 .8rem;border:1px solid var(--line);border-radius:var(--r);background:var(--bg);color:var(--ink);font:inherit;font-size:16px;box-sizing:border-box}"
     ".ladd input[name=t]{flex:1 1 150px}"
@@ -79,8 +78,6 @@ _CSS = theme.TOKENS + theme.CORE + (
     "h1.file{font-size:1.06rem;font-weight:600;letter-spacing:0;overflow-wrap:anywhere}"
     "pre.txt{background:none;border:0;padding:0;margin:0;overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere;"
     "font:.9rem/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;tab-size:4}"
-    "p.raw{margin-top:2.5rem;font-size:.85rem}"
-    "p.raw a{color:var(--muted)}"
 )
 
 _FENCE_RE = re.compile(r"^```(\w*)\s*$")
@@ -305,7 +302,7 @@ def _links_html(title, items, editable):
         return (f'<li data-line="{e(line)}" data-url="{e(url)}" data-title="{e(name or "")}">'
                 f'<a href="{e(url)}" rel="noopener noreferrer nofollow">{e(name or short)}</a>'
                 + (f"<span class=host>{e(host)}</span>" if name else "")
-                + (f'<button type=button class=led>Edit</button><button type=button class=lrm aria-label="Remove {e(name or short)}" title=Remove>&#215;</button>'
+                + (f'<button type=button class=led {theme.label('Edit')}>{theme.icon('edit', 18)}</button><button type=button class=lrm aria-label="Remove {e(name or short)}" title=Remove>{theme.icon('remove', 18)}</button>'
                    if editable else "") + "</li>")
     return (f"<h1>{_inline(title or 'Links')}</h1><ul class=links>" + "".join(row(*i) for i in items) + "</ul>"
             + ("<form class=ladd><input name=u inputmode=url autocapitalize=off autocomplete=off spellcheck=false placeholder='Add a link' aria-label='Web address'>"
@@ -357,19 +354,20 @@ def fragment(text):
     return _blocks(lines)[0]
 
 
-def _bar(link, edit_url=None, history_url=None, raw_url=None, copy_text=False, download_url=None, files_url=None):
+def _bar(link, edit_url=None, history_url=None, raw_url=None, copy_text=False, download_url=None, back_url=None):
     """The one bar on top of every upload that opens as a page (1.99.6)."""
-    def a(url, label, more=""):
-        return f'<a class="mdbtn{more} href="{_html.escape(url, quote=True)}">{label}</a>' if url else ""
+    def a(url, name, text, more=""):
+        return f'<a class="mdbtn" {theme.label(text)}{more} href="{_html.escape(url, quote=True)}">{theme.icon(name)}</a>' if url else ""
     return ('<nav class="mdbar" aria-label="Document actions">'
-            + a(edit_url, "Edit", ' primary" title="Edit (press e)" id="mdEditBtn"')
-            + a(files_url, "Files", '"') + a(history_url, "History", '"') + a(raw_url, "Raw", '"')
-            + ('<button type="button" class="mdbtn" id="mdCopyBtn">Copy text</button>' if copy_text and raw_url else "")
-            + a(download_url, "Download", '" download')
+            + a(back_url, "back", "Back to the folder" if "/d/" in (back_url or "") else "Back to throway", ' id="mdBackBtn"')
+            + a(edit_url, "edit", "Edit (press e)", ' id="mdEditBtn"')
+            + a(history_url, "history", "History") + a(raw_url, "raw", "Raw file")
+            + (f'<button type="button" class="mdbtn" id="mdCopyBtn" {theme.label("Copy text")}>{theme.icon("copy")}</button>' if copy_text and raw_url else "")
+            + a(download_url, "download", "Download", " download")
             + (theme.share(link, "mdbtn") if link else "") + "</nav>")
 
 
-def media_page(kind, name, facts, src, link, download_url, csp_nonce, files_url=None, card="", comments_html=""):
+def media_page(kind, name, facts, src, link, download_url, csp_nonce, back_url=None, card="", comments_html=""):
     """An image, video or audio file with the bar and comments (1.99.6).
     src is the bare file; kind is image, video or audio."""
     e = lambda t: _html.escape(t, quote=True)                         # noqa: E731
@@ -380,29 +378,28 @@ def media_page(kind, name, facts, src, link, download_url, csp_nonce, files_url=
     return ("<!doctype html><html lang=en><head><meta charset=utf-8>"
             "<meta name=viewport content='width=device-width,initial-scale=1'>"
             f"{_og.icon_links()}{card}<title>{e(name)}</title><style>{_CSS}</style></head><body class=view><main>"
-            + _bar(link, raw_url=src if kind == "image" else None, download_url=download_url, files_url=files_url)
+            + _bar(link, raw_url=src if kind == "image" else None, download_url=download_url, back_url=back_url)
             + f"<h1 class=file>{e(name)}</h1><p class=facts>{e(facts)}</p><figure data-cmt={kind}>{player}</figure></main>{share}{comments_html}</body></html>")
 
 
 def html_bar(link, **urls):
     """The bar for an uploaded HTML page. It sits in front of <body> in a shadow
     root: neither side's styles reach the other, the page keeps its layout."""
-    css = ("nav{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:0 1.2rem;padding:0 1rem;background:#fff;color:#62625d;"
+    css = ("nav{display:flex;flex-wrap:wrap;justify-content:flex-end;padding:0 .5rem;background:#fff;color:#62625d;"
            "border-bottom:1px solid #dcdcd7;font:15px/1.4 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}"
-           "a,button{display:inline-flex;align-items:center;min-height:44px;padding:0;border:0;background:none;color:inherit;font:inherit;"
-           "text-decoration:none;cursor:pointer}a:hover,button:hover{color:#141414;text-decoration:underline;text-underline-offset:3px}"
-           ".primary{color:#141414;font-weight:600}"
-           "@media(prefers-color-scheme:dark){nav{background:#121211;color:#a5a59e;border-color:#373734}a:hover,button:hover,.primary{color:#f2f2ef}}"
+           "a,button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0;border:0;background:none;color:inherit;font:inherit;"
+           "text-decoration:none;cursor:pointer}a:hover,button:hover{color:#141414}#mdBackBtn{margin-right:auto}"
+           "@media(prefers-color-scheme:dark){nav{background:#121211;color:#a5a59e;border-color:#373734}a:hover,button:hover{color:#f2f2ef}}"
            "@media print{nav{display:none}}")
     doc = _json.dumps(f"<style>{css}</style>{_bar(link, **urls)}").replace("<", "\\u003c")
     return (theme.SHARE_JS + "<script>(function(){var h=document.createElement('div');h.id='throway-bar';h.style.cssText='all:initial;display:block';"
             f"var r=h.attachShadow({{mode:'open'}});r.innerHTML={doc};document.documentElement.insertBefore(h,document.body);"
             "var b=r.querySelector('[data-share]');b.onclick=function(){throwayCopy(b.getAttribute('data-share'),function(){"
-            "b.textContent='Link copied';setTimeout(function(){b.textContent='Copy link';},1800);});};})();</script>").encode()
+            "throwayDone(b,'Link copied');});};})();</script>").encode()
 
 
 def render(text, title=None, raw_url=None, og=None, edit_url=None,
-           history_url=None, comments_html="", csp_nonce=None, plain=False, list_edit=False):
+           history_url=None, comments_html="", csp_nonce=None, plain=False, list_edit=False, back_url=None):
     """Render markdown text as a full, self-contained HTML page.
     title: filename (page <title> fallback if no `# ` heading exists).
     raw_url: if given, links to the raw markdown source.
@@ -431,7 +428,7 @@ def render(text, title=None, raw_url=None, og=None, edit_url=None,
     bar = ""
     bar_js = ""
     if MD_EDIT_BAR and (edit_url or history_url or raw_url):
-        bar = _bar(og and og.get("url"), edit_url=edit_url, history_url=history_url, raw_url=raw_url, copy_text=True)
+        bar = _bar(og and og.get("url"), edit_url=edit_url, history_url=history_url, raw_url=raw_url, copy_text=True, back_url=back_url)
         cfg = _json.dumps({"edit": edit_url or "", "raw": raw_url or ""}).replace("<", "\\u003c")
         script_open = ('<script nonce="%s">' % _html.escape(csp_nonce, quote=True)
                        if csp_nonce else pagecsp.SCRIPT)
@@ -448,19 +445,15 @@ def render(text, title=None, raw_url=None, og=None, edit_url=None,
             "if(cb&&C.raw){cb.addEventListener('click',function(){"
             "fetch(C.raw,{headers:{'Accept':'text/plain'}}).then(function(r){return r.text();})"
             ".then(function(txt){return navigator.clipboard.writeText(txt);})"
-            ".then(function(){cb.textContent='Copied';setTimeout(function(){cb.textContent='Copy text';},1500);})"
-            ".catch(function(){cb.textContent='Copy failed';});"
+            ".then(function(){throwayDone(cb,'Text copied');})"
+            ".catch(function(){cb.title='Copy failed';cb.style.color='var(--danger)';});"
             "});}"
             "})();</script>"
             + (f"{script_open}{_LINKS_JS}</script>" if links and list_edit else "")
         ) + theme.SHARE_JS.replace(pagecsp.SCRIPT, script_open)
-    raw = ""
-    if raw_url and not plain and not links:
-        raw = ('<p class=raw>raw: <a href="%s">markdown</a></p>'
-               % _html.escape(raw_url, quote=True))
     return ("<!doctype html><html lang=en><head><meta charset=utf-8>"
             "<meta name=viewport content='width=device-width,initial-scale=1'>"
             + _og.icon_links() +
             "%s<title>%s</title><style>%s</style></head><body><main>"
-            "%s%s%s</main>%s%s</body></html>"
-            % (card, page_title, _CSS, bar, body, raw, bar_js, comments_html or ""))
+            "%s%s</main>%s%s</body></html>"
+            % (card, page_title, _CSS, bar, body, bar_js, comments_html or ""))

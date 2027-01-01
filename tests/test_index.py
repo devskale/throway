@@ -38,7 +38,7 @@ def test_markers_present():
         "v9.9.9", ">4 hours<",
         "'/throway/pics'", "'/throway/api'", "'/throway/help'",
         "https://github.com/devskale/throway",
-        "Choose files — or drop them here",
+        "Choose files or drop them here",
     ):
         assert m in h, m
     assert "noindex" not in h
@@ -53,7 +53,7 @@ def test_the_drop_area_is_the_only_upload_control():
     """1.90.0: choosing files uploads them; a second button only repeated it."""
     h = index.page(STATS)
     assert "before you choose files" not in h                # 1.91.0: changeable afterwards
-    assert "id='up'" not in h and "role=button tabindex=0" in h and "uploaded right away" in h
+    assert "id='up'" not in h and "role=button tabindex=0" in h and "Uploaded right away" in h
     assert "<button type='submit'>Upload</button>" in h      # the form without JavaScript stays
 
 
@@ -70,7 +70,7 @@ def test_actions_come_first():
     order = [h.index(m) for m in ("class='uploader'", "id='drop'", "id='onceSel'", "id='result'",
                                   "id='homeSearchForm'", "id='latestUploads'", "class='links'", "class='status'")]
     assert order == sorted(order)
-    assert h.count("<details class='opts'>") == 2 and "<details class='opts' open" not in h
+    assert h.count("<details class='opts'") == 2 and "id='createOpts' hidden" in h and "<details class='opts' open" not in h
     assert "latestUploads" not in index.page(STATS)          # nothing public: no empty box
 
 

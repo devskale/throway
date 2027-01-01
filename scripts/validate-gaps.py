@@ -91,7 +91,7 @@ def main():
     api = call("/api")
     file_max, dir_max = 14 * 86400, api["dir_ttl_seconds"]["max"]
     j = call("/?name=t.txt&ttl=1h", b"x")
-    check("ttl=1h -> clamp min 4h", j["expires_in"] == 14400, j["expires_in"])
+    check("ttl=1h -> one hour", j["expires_in"] == 3600, j["expires_in"])
     code, ej = err("/?name=t.txt&ttl=24h", b"x")
     check("anonym ttl=24h -> 403 + hint", code == 403 and "hint" in ej, (code, ej))
     code, ej = err("/?name=t.txt&ttl=30d", b"x")

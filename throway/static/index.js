@@ -85,8 +85,8 @@
     linkName.placeholder = copy ? 'File name, optional' : 'Title, optional';
     linkName.setAttribute('aria-label', linkName.placeholder);
     linkHint.textContent = copy
-      ? (many ? 'A folder with a copy of each page or file.' : 'A copy of this page or file.') + ' Only the address itself is saved, not what it links to. Public addresses, up to ' + MAX_MB + ' MB each.'
-      : many ? 'One page with all the links, up to 250. Anyone with the link can add, change and remove them there.' : 'A link that shows where it leads before it opens. Add more lines for a list.';
+      ? (many ? 'A folder with a copy of each address' : 'A copy of this page or file') + ', without what it links to. Up to ' + MAX_MB + ' MB each.'
+      : many ? 'One page with up to 250 links. Anyone with the link can edit it.' : 'Shows where it leads before it opens. More lines make a list.';
   }
   linkUrls.addEventListener('input', linkState);
   [].forEach.call(document.querySelectorAll('[name=linkMode]'), function (r) { r.addEventListener('change', linkState); });
@@ -181,10 +181,13 @@
       });
     });
   }
+  /* 1.99.7: an icon (theme.icon) with its name on hover and for screen readers */
+  var ICONS = JSON.parse(document.getElementById('icons').textContent);
+  function ic(name, text) { return ' title="' + text + '" aria-label="' + text + '">' + ICONS[name]; }
   /* the finished link: Copy link copies it (theme.SHARE_JS), Open shows it */
   function linkBox(url) {
     return '<div class=ready><div class=urlbox><input readonly aria-label="Link" value="' + esc(url) + '"></div>'
-      + '<button type=button class="btn share" data-share="' + esc(url) + '">Copy link</button><a class="btn small" href="' + esc(url) + '" target=_blank>Open</a></div>';
+      + '<button type=button class="btn share" data-share="' + esc(url) + '"' + ic('link', 'Copy link') + '</button><a class="btn small" href="' + esc(url) + '" target=_blank' + ic('open', 'Open') + '</a></div>';
   }
   /* 1.91.0: the options stay changeable after the upload. Most keep the link;
      a folder or a new link name moves the object, and the old link ends. */
@@ -201,16 +204,18 @@
     }).join('');
     return '<details class=opts' + (optsOpen ? ' open' : '') + '><summary>Options</summary><div class=optgrid>'
       + (d.dir || d.bundle ? '' : box('once', 'Delete after the next download'))
-      + box('listed', 'List publicly, so anyone can find it')
+      + box('listed', 'List publicly')
       + '<label class=field>Keep until <select data-opt=ttl><option value="">' + esc(fmtWhen(d.expires_at)) + '</option>' + times + '</select></label>'
       + '<div class=field><label for=optMove>Link name</label><input id=optMove data-opt=move maxlength=32 placeholder="e.g. my-note" value="' + esc(d.dir && d.name || '') + '"' + off + '>'
       + '<button type=button class=btn data-opt=go' + off + '>Change link</button></div>'
-      + (d.dir ? '' : '<div class=field><button type=button class=btn data-opt=folder' + off + '>Make it a folder I can add to</button></div>')
+      + (d.dir ? '' : '<div class=field><button type=button class=btn data-opt=folder' + off + '>Turn into a folder</button></div>')
       + '<div class=hint>' + (d.once ? 'The link works once. Opening it yourself uses it up.' : 'A new link name' + (d.dir ? '' : ' or a folder') + ' changes the link; the old one stops working.') + '</div>'
       + '</div></details>';
   }
   /* 1.99.6: "in 4 hours" in the line below the link, the exact time is in the options */
   function endsIn(iso) {
+    var m = Math.round((new Date(iso) - Date.now()) / 6e4);
+    if (m < 60) return 'expires in ' + Math.max(m, 1) + (m > 1 ? ' minutes' : ' minute');
     var h = Math.round((new Date(iso) - Date.now()) / 36e5), n = h < 48 ? Math.max(h, 1) : Math.round(h / 24);
     return 'expires in ' + n + (h < 48 ? ' hour' : ' day') + (n === 1 ? '' : 's');
   }
@@ -272,6 +277,7 @@
       more = filesBlock(d.files);
     } else {
       facts = d.link ? 'Goes to ' + esc(d.link.replace(/^https?:\/\/|\/$/g, '')) + ' \u00b7 ' + ends
+        : d.secret ? 'Private note' + (d.once ? ' \u00b7 opens once' : '') + ' \u00b7 ' + ends
         : esc(d.name) + ' \u00b7 ' + fmtSize(d.size) + ' \u00b7 ' + ends;
       /* 1.75.0: Hoerbuch/Clip direkt anhoeren — der naechste Klick ist Play */
       if (/^audio\//.test(d.content_type)) {
@@ -281,15 +287,15 @@
       }
     }
     var acts = '';
-    if (!d.dir && !d.bundle && d.editable && !d.link) acts += '<a href="' + esc(d.url) + '?edit=1" target=_blank>Edit</a>';
+    if (!d.dir && !d.bundle && d.editable && !d.link) acts += '<a href="' + esc(d.url) + '?edit=1" target=_blank' + ic('edit', 'Edit') + '</a>';
     /* 1.63.0: QR der URL — Desktop-Nutzer scannen sich den Link aufs Handy.
        Kommt aus dem qrcodejs-CDN (progressive enhancement: fehlt das Skript,
        gibt es einfach keinen QR). Seit 1.99.6 auf Klick. */
     var qr = (window.QRCode && !d.bundle) ? '<div class=qr id=qr title="scan to open on your phone" hidden></div>' : '';
-    var opts = optionsHtml(d);
-    if (opts) acts += '<button type=button data-show=".opts" aria-expanded=' + optsOpen + '>Options</button>';
-    if (qr) acts += '<button type=button data-show=".qr" aria-expanded=false>QR code</button>';
-    acts += '<button type=button data-del>Delete</button>';
+    var opts = d.secret ? '' : optionsHtml(d);
+    if (opts) acts += '<button type=button data-show=".opts" aria-expanded=' + optsOpen + ic('options', 'Options') + '</button>';
+    if (qr) acts += '<button type=button data-show=".qr" aria-expanded=false' + ic('qr', 'QR code') + '</button>';
+    acts += '<button type=button data-del' + ic('delete', 'Delete') + '</button>';
     html += '<div class=under><p class=facts>' + facts + '</p><div class=acts>' + acts + '</div></div>' + more + opts + qr;
     resultEl.innerHTML = html;
     resultEl.style.display = 'block';
@@ -411,9 +417,36 @@
     if (e.target === this && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); dz.hiddenFileInput.click(); }
   });
 
+  /* 1.99.7: a note is encrypted here; the key goes behind the # of the link and nowhere else */
+  var createOpen = $('createOpen');
+  function noteState() {
+    $('createOpts').hidden = !createOpen.checked;
+    $('noteHint').textContent = createOpen.checked ? 'Anyone with the link can read and edit it. # makes a heading, - a list.'
+      : 'Encrypted in your browser. Only the full link opens it.';
+  }
+  createOpen.addEventListener('change', noteState); noteState();
+  function b64(a) { return btoa(String.fromCharCode.apply(null, a)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+  function createSecret(text) {
+    if (!(window.crypto && crypto.subtle)) { setStatus('This browser cannot encrypt. Tick "Anyone can edit" for an open note.', true); return; }
+    var key = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12)), q = { secret: 1, ttl: createTtl.value };
+    if (createOnce.checked) q.once = 1;
+    resultEl.style.display = 'none'; setStatus('Creating…'); createBtn.disabled = true;
+    crypto.subtle.importKey('raw', key, 'AES-GCM', false, ['encrypt'])
+      .then(function (k) { return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, k, new TextEncoder().encode(text)); })
+      .then(function (c) { return fetch(PREFIX + '/' + qs(q), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: new Blob([iv, c]) }); })
+      .then(function (r) { return r.json().catch(function () { return { error: 'HTTP ' + r.status }; }); })
+      .then(function (d) {
+        createBtn.disabled = false;
+        if (!d.url || !d.secret) { setStatus('Error: ' + (d.error || 'create failed'), true); return; }
+        d.url += '#' + b64(key); setStatus(''); showResult(d); createText.value = '';
+      })
+      .catch(function (e) { createBtn.disabled = false; setStatus('Error: ' + e, true); });
+  }
+
   createBtn.addEventListener('click', function () {
     var text = createText.value;
     if (!text.trim()) { setStatus('Write something first', true); return; }
+    if (!createOpen.checked) { createSecret(text); return; }
     var q = {};
     /* 1.99.5: a note is a page with Edit; only a name with an ending makes it something else */
     q.name = createName.value.trim() || 'note';
@@ -784,7 +817,7 @@
         var o = sel.options[i];
         if (longTtls.indexOf(o.value) !== -1) o.disabled = !user;
       }
-      if (!user && longTtls.indexOf(sel.value) !== -1) sel.value = '';
+      if (!user && longTtls.indexOf(sel.value) !== -1) sel.value = id === 'createTtl' ? '1h' : '';
     });
     if (!user) closePop();
   }

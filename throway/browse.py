@@ -167,7 +167,7 @@ LIST_CSS = (
     "ul.pub li .meta{font-size:.88rem;color:var(--muted);margin-top:.15rem;white-space:normal}"
     "ul.pub .meta a,ul.pub .flagbtn{color:inherit;font:inherit;text-decoration:underline;text-underline-offset:2px;"
     "text-decoration-color:var(--line)}"
-    "ul.pub .flagbtn{border:0;background:none;padding:0;cursor:pointer}"
+    "ul.pub .flagbtn{border:0;background:none;padding:6px;margin:-6px;cursor:pointer;vertical-align:-3px;text-decoration:none}ul.pub .flagbtn svg{display:block}"
     "ul.pub .meta a:hover,ul.pub .flagbtn:hover{color:var(--accent)}"
     "ul.pub .flagbtn:disabled{cursor:default;text-decoration:none;color:inherit}"
     "ul.pub audio{display:block;width:100%;max-width:420px;margin:.4rem 0}"
@@ -581,9 +581,9 @@ def _render_page(kit, items, counts, *, q_raw, terms, want_type,
                                 sort=sort, order=order, explicit_sort=explicit_sort)
             facts.append(f"<a href='{thref}'>#{esc(t)}</a>")
         n_flags = f" ({e['flags']})" if e.get("flags") else ""
-        facts.append(theme.share(e["url"], "flagbtn"))
+        facts.append(theme.share(e["url"], "flagbtn", size=16))
         facts.append(f"<button type='button' class='flagbtn' data-flag-kind='{esc(kind)}' "
-                     f"data-flag-id='{esc(e['id'])}'>Report{n_flags}</button>")
+                     f"data-flag-id='{esc(e['id'])}' {theme.label('Report')}>{theme.icon('report', 16)}{n_flags}</button>")
         rows.append(
             f"<li data-kind='{esc(kind)}' data-id='{esc(e['id'])}'>{media}<div class='res'>"
             f"<a class='name' href='{url}'>{title_html}</a>{snippet}{player}"
@@ -646,7 +646,7 @@ def _render_page(kit, items, counts, *, q_raw, terms, want_type,
         f"<title>throway — public search</title><style>{kit.base_css}"
         f"{LIST_CSS}</style></head><body><main>{theme.header(prefix)}"
         f"<h1>Public uploads <small>{total}</small></h1>"
-        "<p class='sub'>Only uploads that someone listed publicly. Every other link stays secret.</p>"
+        "<p class='sub'>Every other upload stays secret.</p>"
         f"<form class='sbar' id='searchForm' method='get' action='{prefix}/browse'>"
         f"{''.join(hidden_inputs)}"
         f"<input type='search' id='qInput' name='q' value='{esc(q_raw)}' placeholder='Search' aria-label='Search public uploads' autocomplete='off'>"

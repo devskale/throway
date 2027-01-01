@@ -66,9 +66,9 @@ def test_dir_page_is_a_workspace(ws):
     _node_check(h)
     assert "<form class=add" in h and "enctype=multipart/form-data" in h
     assert "name=f multiple" in h and "Add files" in h
-    for needle in ("?edit=1'>edit</a>", "?download=1'>raw</a>", "data-del='note.txt'",
-                   "data-del='pic.png'", "data-del='.'", "Delete folder", ">Copy link</button>", "data-share=",
-                   "<time datetime=", "expires ", "Download zip", "History"):
+    for needle in ("?edit=1' title='Edit'", "?download=1' title='Download'", "data-del='note.txt'",
+                   "data-del='pic.png'", "data-del='.'", "Delete folder", "title='Copy link'", "data-share=",
+                   "<time datetime=", "expires ", "Download all as zip", "History"):
         assert needle in h, needle
     # edit nur fuer Text, raw/delete fuer alle
     assert h.count("?edit=1") >= 1 and h.count("data-del='") == 3
@@ -133,7 +133,7 @@ def test_edit_page_for_dir_file_and_single_file(ws):
     _node_check(h)
     assert "<textarea id=t" in h and "hello\n" in h
     assert "'put':" in h.replace('"put":', "'put':") or '"put":' in h
-    assert "ws-dir-1/note.txt" in h and "/history" in h and ">Save</button>" in h and "Append</button>" in h
+    assert "ws-dir-1/note.txt" in h and ">Save</button>" in h and "Append</button>" not in h
     # die Stockierung bleibt unveraendert: roh weiter verfuegbar
     st, _, got = ws.get("/d/ws-dir-1/note.txt", headers=AGENT)
     assert st == 200 and got == b"hello\n"
@@ -197,7 +197,7 @@ def test_404_is_html_for_navigations_and_json_for_everyone_else(srv):
         st, _, body = srv.get(path, headers=NAV)
         assert st == 404 and body.startswith(b"<!doctype html>"), path
         h = body.decode()
-        assert "Link expired or not found" in h and "Upload something new" in h
+        assert "Link expired or not found" in h and "Upload something" in h
         _node_check(h)
         st, _, body = srv.get(path, headers=FETCH)
         assert st == 404 and json.loads(body)["code"] == "not_found", path
@@ -245,7 +245,7 @@ def test_polish_161(srv):
     human = _re.sub(r"<details class='agents'>.*?</details>", "", h, flags=_re.S)
     assert "ttl=" not in human                                        # kein Jargon in Menschen-Text
     assert h.count(">v" + store_version(srv)) == 1 and h.index("class='status'") > h.index("<nav class='links'")
-    assert "Choose files — or drop them here" in h and "class='pastehint'" in h
+    assert "Choose files or drop them here" in h and "class='pastehint'" in h
     assert "All galleries" in h
     srv.post("/?dir=1&name=polish-1")
     body, ctype = multipart([("n.txt", b"hi", "text/plain"), ("p.png", b"\x89PNG", "image/png")])
@@ -261,14 +261,14 @@ def test_polish_161(srv):
     st, _, body = srv.get("/d/polish-1/n.txt?edit=1", headers=NAV)
     h = body.decode()
     _node_check(h)
-    assert ">Save</button>" in h and "Append</button>" in h and "id=back" in h
+    assert ">Save</button>" in h and "id=back" in h
     assert "e.metaKey||e.ctrlKey" in h                       # ⌘S dokumentweit
     assert "beforeunload" not in h and "confirm(" not in h  # 1.65: keine Leave-site-Dialogs mehr (Draft-Autosave)
     assert "height:100%" in h   # 1.65: Editor fuellt den Viewport
     st, _, body = srv.get("/nope-161", headers=NAV)
     h = body.decode()
-    assert "Link expired or not found" in h and "how throway works" in h
-    assert "<details class=agenthint" in h and "For scripts &amp; AI agents" in h
+    assert "Link expired or not found" in h and ">Help</a>" in h
+    assert "<details class=agenthint" in h and "For scripts and agents" in h
 
 
 def test_dark_and_qr_163(srv):

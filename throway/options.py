@@ -41,7 +41,7 @@ def _parse(kit, qp, kind):
         if ttl is False:
             return None
         if ttl is None:
-            kit.err(400, "ttl needs a value — use hours (12h) or days (7d)")
+            kit.err(400, "ttl needs a value — use minutes (10m), hours (12h) or days (7d)")
             return None
         want["ttl"] = ttl
     if "move" in qp:
@@ -66,6 +66,9 @@ def _gate(kit, m, want):
     denied = kit.retain_write_denied(m)
     if denied:
         kit.send(denied[0], json.dumps(denied[1]), "application/json")
+        return True
+    if m.get("secret") and (want.get("listed") or "move" in want):
+        kit.err(400, "a private note cannot be listed or moved")
         return True
     if m.get("retain") and ("ttl" in want or want.get("once")):
         kit.err(400, "retained objects never expire — ttl= and once=1 do not apply")

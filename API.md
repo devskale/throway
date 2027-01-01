@@ -747,7 +747,7 @@ serves) — do not edit by hand. Bodies, notes and response shapes: `GET /api`.
 <!-- gen:endpoints -->
 | Key | Method | Path | Help |
 |---|---|---|---|
-| `upload` | POST | `/?name=<filename>[&ttl=<h\|d>][&share=<name>][&once=1][&listed=1][&comments=0\|1][&slug=1]` | [`files`](https://skale.dev/throway/help/files) |
+| `upload` | POST | `/?name=<filename>[&ttl=<m\|h\|d>][&share=<name>][&once=1][&secret=1][&listed=1][&comments=0\|1][&slug=1]` | [`files`](https://skale.dev/throway/help/files) |
 | `upload_bundle` | POST | `/` | [`bundles`](https://skale.dev/throway/help/bundles) |
 | `download` | GET | `/<id>` | [`view`](https://skale.dev/throway/help/view) |
 | `import_url` | POST | `/?url=<url>[&name=<name>][&link=1][&tag=<t>]` | [`files`](https://skale.dev/throway/help/files) |
@@ -834,7 +834,7 @@ curl -A "curl" "https://skale.dev/throway/help"
 curl -A "curl" "https://skale.dev/throway/help/markdown"
 ```
 <!-- gen:topics -->
-Topics: `overview`, `files`, `bundles`, `dirs`, `markdown`, `view`, `edit`, `delete`, `limits`, `account`, `contract`, `errors`, `pics`, `videos`, `audio`, `retention`, `comments`, `rendering`, `safebrowsing`, `moderation`.
+Topics: `overview`, `files`, `secret`, `bundles`, `dirs`, `markdown`, `view`, `edit`, `delete`, `limits`, `account`, `contract`, `errors`, `pics`, `videos`, `audio`, `retention`, `comments`, `rendering`, `safebrowsing`, `moderation`.
 <!-- /gen:topics -->
 
 `errors` (P3, since 1.47.0): every error `code` + retry strategy — only

@@ -164,14 +164,13 @@ def report_page(kit):
         url = kit.public_base[:len(kit.public_base) - len(kit.prefix)] + url
     body = (
         "<h1>Report abuse</h1>"
-        "<p>Report phishing, malware, illegal or infringing content. The operator reviews reports "
-        "and removes content that breaks the law.</p>"
+        "<p>Phishing, malware, illegal or infringing content. Every report is reviewed.</p>"
         f"<form id=rep method=post action='{kit.prefix}/browse/flag'>"
         f"<label for=url>Link</label><input id=url name=url required maxlength=500 value='{_html.escape(url)}'>"
         "<label for=reason>What is wrong with it?</label>"
         "<textarea id=reason name=reason rows=4 maxlength=200 required></textarea>"
         "<div class=row><button type=submit>Send report</button></div></form>"
-        "<p class=note id=msg role=status>Reports are anonymous. Your IP address is stored only as a hash.</p>"
+        "<p class=note id=msg role=status>Anonymous. Your IP address is stored only as a hash.</p>"
         f"<script nonce='{nonce}'>document.getElementById('rep').addEventListener('submit',function(ev){{"
         "ev.preventDefault();var f=ev.target,m=document.getElementById('msg'),b=f.querySelector('button');"
         "b.disabled=true;fetch(f.action,{method:'POST',headers:{'Content-Type':'application/json',"
