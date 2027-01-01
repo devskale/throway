@@ -1326,3 +1326,52 @@ def test_gallery_with_an_all_digit_id_is_reachable(tmp_path, monkeypatch):
     gid, _, _ = pics.create_gallery(str(tmp_path), None, False, "1", slug=False)
     assert pics.load_gallery(str(tmp_path), gid)["id"] == gid
     assert not pics._valid_gid("12345")           # digits alone are still no name
+
+
+# --- 1.99.22: delete a whole gallery ----------------------------------------
+
+def test_delete_gallery_needs_the_token_and_takes_everything(srv):
+    g, other = _mk_gal(srv, "gone-soon"), _mk_gal(srv, "stays-here")
+    pid, keep = _up(srv, "gone-soon")["id"], _up(srv, "stays-here")["id"]
+    srv.post("/pics/g/gone-soon?comment=1", data=_cform("N", "old words"), headers=_browser_form())
+    st, _, b = srv.request("DELETE", "/pics/g/gone-soon", headers=AGENT)
+    assert st == 401 and "admin_url" in json.loads(b)["hint"]
+    for bad in ("nope", other["token"]):
+        assert srv.request("DELETE", "/pics/g/gone-soon/" + bad, headers=AGENT)[0] == 404
+    assert srv.get("/pics/g/gone-soon", headers=AGENT)[0] == 200
+    assert srv.request("DELETE", f"/pics/g/gone-soon/{g['token']}", headers=AGENT)[0] == 200
+    assert srv.get("/pics/g/gone-soon", headers=AGENT)[0] == 404
+    assert srv.get(f"/pics/i/{pid}", headers=AGENT)[0] == 404
+    assert srv.request("DELETE", f"/pics/g/gone-soon/{g['token']}", headers=AGENT)[0] == 404
+    # the same name starts empty, the neighbour is untouched
+    assert _mk_gal(srv, "gone-soon")["token"] != g["token"]
+    d = json.loads(srv.get("/pics/g/gone-soon", headers=AGENT)[2])
+    assert d["images"] == [] and d["comments"] == []
+    assert srv.get(f"/pics/i/{keep}", headers=AGENT)[0] == 200
+
+
+def test_upload_running_during_the_delete_leaves_nothing(tmp_path, monkeypatch):
+    from throway import pics
+    root = str(tmp_path)
+    gid, g, _ = pics.create_gallery(root, "race-gallery", False, "ip")
+    real = pics.save_meta
+
+    def save_then_delete(r, pid, meta):
+        pics.delete_gallery(r, gid)                       # the delete wins the race...
+        pics.create_gallery(r, "race-gallery", False, "ip")   # ...and the name is taken again
+        real(r, pid, meta)
+    monkeypatch.setattr(pics, "save_meta", save_then_delete)
+    with pytest.raises(pics.PicError) as ex:
+        pics.store_pic(root, jpeg(), "a.jpg", "ip", gid)
+    assert ex.value.code == 404 and pics.all_pics(root, gid) == []
+
+
+def test_admin_page_offers_delete_and_actions_never_fake_success(srv):
+    g = _mk_gal(srv, "adm-del")
+    html = srv.get(f"/pics/g/adm-del/{g['token']}", headers=BROWSER)[2].decode()
+    assert "Delete gallery" in html and "confirm(" in html
+    assert "Delete gallery" not in srv.get("/pics/g/adm-del", headers=BROWSER)[2].decode()
+    for form in ({"action": "delete"}, {"action": "hide", "id": "0123456789abcdef"}, {"action": "cdel", "id": "x"}):
+        st, _, _ = srv.post(f"/pics/g/adm-del/{g['token']}", data=urlencode(form),
+                            headers={**AGENT, "Content-Type": "application/x-www-form-urlencoded"})
+        assert st == 404, form

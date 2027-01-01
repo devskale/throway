@@ -242,7 +242,7 @@ _RESET_FORM = (
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.99.21"
+VERSION = "1.99.22"
 _PAGE_IMAGES = ("image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "image/svg+xml")
 TEXT_PAGE_MAX = config.TEXT_PAGE_MAX                       # bigger text opens as the bare file
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
@@ -3943,6 +3943,8 @@ class Handler(BaseHTTPRequestHandler):
             if len(parts) == 4 and parts[2] == "comments":
                 return comments.delete(self._kit(), parts[1], parts[3], scope="dir")
             return dirs.delete(self._kit(), parts[1], parts[1:])
+        if parts[0] == pics.NS and len(parts) > 1:
+            return pics.delete(self._kit(), parts[1:])
         if len(parts) == 3 and parts[1] == "comments" and parts[0] not in (DIR_NS, pics.NS):
             return comments.delete(self._kit(), parts[0], parts[2], scope="file", ttl_hours=TTL_HOURS)
         fid = parts[0]

@@ -412,13 +412,7 @@ def _apply_delete(root, kind, obj_id):
         return dirs.admin_delete(obj_id)
 
     if kind == "gallery":
-        g = pics.load_gallery(root, obj_id)
-        if not g:
-            return False
-        for pid, _ in pics.all_pics(root, obj_id):
-            pics.remove_pic(root, pid)
-        pics.remove_gallery(root, obj_id)
-        return True
+        return pics.delete_gallery(root, obj_id)
 
     return False
 

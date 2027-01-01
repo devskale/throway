@@ -235,6 +235,9 @@ curl -A curl "$BASE/pics/g/<gid>/<secret>/json"
 # actions: hide | unhide | delete | up | down | cdel  (form-encoded id + action;
 # cdel removes a comment, id carries the comment id)
 curl -A "Mozilla" -d "id=<id>&action=hide&p=1" "$BASE/pics/g/<gid>/<secret>"
+
+# the whole gallery with images and comments, for good (since 1.99.22)
+curl -X DELETE "$BASE/pics/g/<gid>/<secret>"
 ```
 
 Re-creating an existing named gallery returns it WITHOUT the token
@@ -806,6 +809,7 @@ serves) — do not edit by hand. Bodies, notes and response shapes: `GET /api`.
 | `pics_comment` | POST | `/pics/g/<gid>?comment=1` | [`pics`](https://skale.dev/throway/help/pics) |
 | `pics_comment_like` | POST | `/pics/g/<gid>?clike=<cid>` | [`pics`](https://skale.dev/throway/help/pics) |
 | `pics_admin` | GET/POST | `/pics/g/<gid>/<secret>` | [`pics`](https://skale.dev/throway/help/pics) |
+| `pics_delete` | DELETE | `/pics/g/<gid>/<secret>` | [`pics`](https://skale.dev/throway/help/pics) |
 | `pics_admin_json` | GET | `/pics/g/<gid>/<secret>/json` | [`pics`](https://skale.dev/throway/help/pics) |
 | `contract` | GET | `/api[?ns=core\|pics\|account\|meta]` | [`contract`](https://skale.dev/throway/help/contract) |
 | `write_for_agents` | GET | `/write_for_agents` | [`contract`](https://skale.dev/throway/help/contract) |

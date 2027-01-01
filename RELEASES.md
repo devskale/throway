@@ -1,11 +1,17 @@
 # throway — Releases
 
-**Current version:** `1.99.21`
+**Current version:** `1.99.22`
 
 **Disposable File Sharing, Temp URLs & Agent API.** Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.99.22 — 2027-01-01 — Galerien löschen
+
+- **Ganze Galerie löschen:** über den Admin-Link, im Browser mit Rückfrage, für Skripte mit `DELETE /pics/g/<gid>/<token>`. Fotos, Kommentare und Likes gehen mit.
+- **Uploads während des Löschens** lassen keine Fotos zurück, auch nicht in einer neuen Galerie mit demselben Namen.
+- **Klare Fehler für Skripte:** Eine Admin-Aktion auf ein Foto oder einen Kommentar, den es nicht gibt, ist jetzt `404` statt ein stiller Erfolg.
 
 ## 1.99.21 — 2027-01-01 — `/api` ist kürzer
 

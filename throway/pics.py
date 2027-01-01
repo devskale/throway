@@ -568,7 +568,12 @@ def store_pic(root, data, name, ip, gid, dedupe=True, bump=None, slug=True):
         "sha256": sha,
     }
     save_meta(root, pid, meta)
-    touch_gallery(root, gid, now)              # sliding gallery lifetime
+    with _storage.lock_for("pics"):            # 1.99.22: deleted while this upload ran?
+        still = load_gallery(root, gid)
+        if not still or still["token"] != g["token"]:
+            remove_pic(root, pid)
+            raise PicError(404, "gallery not found")
+        touch_gallery(root, gid, now)          # sliding gallery lifetime
     try:                                        # count into the shared stats
         if bump:                                # kit.bump_stats (request paths)
             bump(1, len(out))
@@ -669,6 +674,18 @@ def remove_gallery(root, gid):
             os.remove(p)
         except OSError:
             pass
+
+
+@_storage.locked("pics")
+def delete_gallery(root, gid):
+    """Delete one gallery with its images, comments and likes (1.99.22).
+    Under the lock, so a new gallery of the same name never inherits images."""
+    if not load_gallery(root, gid):
+        return False
+    remove_gallery(root, gid)
+    for pid, _ in all_pics(root, gid):
+        remove_pic(root, pid)
+    return True
 
 
 @_storage.locked("pics")
@@ -1921,7 +1938,7 @@ def gallery_html(kit, gid, g, items, page, pages, total,
 
 
 _ADMIN_CSS = (
-    ".ghead{display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:.4rem}.ghead h1{margin:0;min-width:0}.ghead .btn{flex:none}"
+    ".ghead{display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:.4rem}.ghead h1{margin:0;min-width:0;flex:1}.ghead .btn{flex:none}.ghead .btn.danger{color:var(--danger)}"
     ".grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:1rem 0}"
     ".card{background:var(--card);border:1px solid var(--line);border-radius:8px;"
     "padding:.4rem;display:flex;flex-direction:column;gap:.35rem}"
@@ -1975,7 +1992,8 @@ def admin_html(kit, gid, g, secret, vis, hid, page, pages, used):
     if page < pages:
         pgn.append(f"<a class=btn href='?p={page+1}'>&#8250;</a>")
     return _page(kit, "pics — admin",
-                 f"<div class=ghead><h1>{e(title)} &#183; admin</h1>{theme.share(f'{kit.public_base}/pics/g/{gid}', text='Copy gallery link')}</div>"
+                 f"<div class=ghead><h1>{e(title)} &#183; admin</h1>{theme.share(f'{kit.public_base}/pics/g/{gid}', text='Copy gallery link')}"
+                 + f"<button class='btn small danger' type=button id=gdel {theme.label('Delete gallery')}>{theme.icon('delete')}</button></div>"
                  + f"<p class=meta>{_fmt(used)} of {_fmt(PICS_POOL)} used (shared by all galleries)</p>"
                  + f"<div class=bar><i style='width:{pct:.1f}%'></i></div>"
                  + f"<h2>Visible ({len(vis)}{('…' if page < pages else '')})</h2>"
@@ -1987,6 +2005,12 @@ def admin_html(kit, gid, g, secret, vis, hid, page, pages, used):
                  + f"<a class=back href='{kit.prefix}/pics/g/{gid}'>Back to the gallery</a>"
                  + _LB_HTML
                  + theme.SHARE_JS
+                 + pagecsp.SCRIPT
+                 + "document.getElementById('gdel').onclick=function(){"
+                   "if(!confirm('Delete this gallery with all its photos and comments?'))return;"
+                   f"fetch({json.dumps(f'{kit.prefix}/pics/g/{gid}/{secret}')},{{method:'DELETE'}})"
+                   f".then(function(r){{if(r.ok||r.status===404)location.href={json.dumps(kit.prefix + '/pics')};else alert('Could not delete the gallery')}})"
+                   ".catch(function(x){alert(''+x)})};</script>"
                  + _lb_script(lb_imgs,
                               admin_post=f"{kit.prefix}/pics/g/{gid}/{secret}"),
                  _ADMIN_CSS + _LB_CSS + _SOCIAL_PAGE_CSS)
@@ -2048,6 +2072,19 @@ def post(kit, rest, qp):
                 return kit.send(404, "not found\n")
             return _admin_action(kit, root, gid, secret)
     return kit.send(404, "not found\n")
+
+
+def delete(kit, rest):
+    """DELETE /pics/g/<gid>/<secret> — the whole gallery (1.99.22)."""
+    from urllib.parse import unquote
+    if len(rest) == 2 and rest[0] == "g" and load_gallery(kit.root, unquote(rest[1])):
+        return kit.err(401, "deleting a gallery needs its admin token",
+                       hint="DELETE /pics/g/<gid>/<token> — the admin_url from creation")
+    if len(rest) == 3 and rest[0] == "g":
+        gid = unquote(rest[1])
+        if gallery_admin_ok(kit.root, gid, unquote(rest[2])) and delete_gallery(kit.root, gid):
+            return kit.send(200, "deleted\n")
+    return kit.err(404, "not found")
 
 
 def _page_of(query, default=1):
@@ -2485,14 +2522,18 @@ def _admin_action(kit, root, gid, secret):
     pid = _form_value(form, "id")
     action = _form_value(form, "action")
     page = _form_value(form, "p", "1")
+    done = True
     if action in ("up", "down"):
         reorder(root, pid, -1 if action == "up" else 1, gid=gid)
     elif action == "cdel":
-        del_comment(root, gid, pid)            # pid holds the comment id here
+        done = del_comment(root, gid, pid)     # pid holds the comment id here
     elif action in ("hide", "unhide", "delete"):
-        moderate(root, pid, action, gid=gid)
+        done = moderate(root, pid, action, gid=gid)
     else:
-        return kit.send(400, "unknown action\n")
+        return kit.err(400, "unknown action", hint="action = hide | unhide | delete | up | down | cdel")
+    if not done and kit.is_agent():            # 1.99.22: never a success for nothing
+        return kit.err(404, "no such image or comment in this gallery",
+                       hint="id = image id (cdel: comment id); the whole gallery: DELETE /pics/g/<gid>/<token>")
     kit.send(303, b"", extra={
         "Location": f"{kit.prefix}/pics/g/{gid}/{secret}?p={page}"})
 
@@ -2558,7 +2599,7 @@ def api_endpoints(store_base):
         "pics_create": {
             "method": "POST",
             "url": store_base + "/pics?create=1[&name=<name>][&listed=1]",
-            "note": f"create a gallery; its admin token is returned ONCE. A name of 5-32 chars [a-z0-9-] becomes the link /pics/g/<name>; an existing one is returned without its token. Other names are only a title. Unlisted unless &listed=1; &slug=1 gives a readable id. You cannot delete it (only its images): it ends {PICS_TTL // 86400}d after the last upload",
+            "note": f"create a gallery; its admin token is returned ONCE. A name of 5-32 chars [a-z0-9-] becomes the link /pics/g/<name>; an existing one is returned without its token. Other names are only a title. Unlisted unless &listed=1; &slug=1 gives a readable id. Ends {PICS_TTL // 86400}d after the last upload",
             "response": {"id": "str", "url": "str", "admin_url": "str",
                          "token": "str", "existed?": "bool",
                          "expires_at": "str"},
@@ -2622,6 +2663,11 @@ def api_endpoints(store_base):
             "method": "GET/POST",
             "url": store_base + "/pics/g/<gid>/<secret>",
             "note": "admin of one gallery; <secret> is the token from creation. POST form: id, action = hide | unhide | delete | up | down | cdel (delete a comment). Wrong secret -> 404",
+        },
+        "pics_delete": {
+            "method": "DELETE",
+            "url": store_base + "/pics/g/<gid>/<secret>",
+            "note": "delete the whole gallery with its images and comments, at once and for good; <secret> is the token from creation",
         },
         "pics_admin_json": {
             "method": "GET",
@@ -2723,6 +2769,8 @@ ADMIN (per-gallery token or the server superadmin token, as path segment)
    GET  {PUBLIC_BASE}/pics/g/<gid>/<secret>          admin page
    GET  {PUBLIC_BASE}/pics/g/<gid>/<secret>/json     listing incl. hidden
    POST {PUBLIC_BASE}/pics/g/<gid>/<secret>          form: id, action=hide|unhide|delete|up|down
+                                             (cdel: id is a comment)
+   DELETE {PUBLIC_BASE}/pics/g/<gid>/<secret>        the whole gallery, for good
 
 Hidden images: 404 for everyone but the admin. Deleted images: gone
 for good (bytes + meta).""",

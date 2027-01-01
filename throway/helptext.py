@@ -62,7 +62,7 @@ PLAIN = {
         "This page is for programs. In the browser, an error says what is wrong and what helps.",),
     "pics": (
         "Create a gallery, pass the link on, and everyone adds their photos.",
-        "You get a second link as the admin. With it you hide, delete and sort photos. It is shown only once, so save it.",
+        "You get a second link as the admin. With it you hide, delete and sort photos, or delete the whole gallery. It is shown only once, so save it.",
         "Photos stay {PICS_DAYS} days. Location data is removed."),
     "videos": (
         "A video plays in the browser, just open the link.",
