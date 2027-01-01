@@ -55,6 +55,15 @@ def test_comments_client_assets(srv):
     assert b"#cmt-pop" in b and b"#cmt-dock" in b
 
 
+def test_plain_clicks_stay_with_the_page(srv):
+    """1.99.17 — kommentiert wird nur mit Cmd/Strg oder ueber den +-Knopf."""
+    js = srv.get("/assets/comments.js", AGENT)[2].decode()
+    assert "return MAC ? e.metaKey : e.ctrlKey" in js
+    for start in ("document.addEventListener('pointerdown'", "document.addEventListener('click'"):
+        assert "!mod(e)) return;" in js.split(start, 1)[1][:1100], start
+    assert "plus.id = 'cmt-new'" in js
+
+
 def test_comments_help_names_the_one_tag(srv):
     """Die Hilfe traegt das eine Tag — mit der echten Basis, nicht hartkodiert."""
     st, _, b = srv.get("/help/comments", AGENT)

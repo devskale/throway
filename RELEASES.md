@@ -1,11 +1,22 @@
 # throway — Releases
 
-**Current version:** `1.99.16`
+**Current version:** `1.99.17`
 
 **Disposable File Sharing, Temp URLs & Agent API.** Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.99.17 — 2027-01-01 — Kommentieren stört nicht mehr beim Lesen und Bearbeiten
+
+- **Geändert:** ein normaler Klick setzt keinen Kommentar mehr. Klicken, Text markieren und
+  kopieren gehen auf kommentierbaren Seiten wieder wie gewohnt.
+- **Neu:** mit gedrückter Cmd-Taste (Mac) oder Strg-Taste wird der Zeiger zum `+`: Klick setzt
+  einen Kommentar, Ziehen markiert einen Bereich.
+- **Neu:** Knopf `+` neben `Comments`, auch am Handy. Ist Text markiert, kommentiert er ihn.
+- **Neu:** ein Klick neben ein leeres Kommentarfeld schließt es.
+- **Behoben:** in der Liste stand die Nummer der Nadel im Text der kommentierten Stelle.
+- **Geändert:** Nadeln und Zeiger sind überall blau statt grün.
 
 ## 1.99.16 — 2027-01-01 — Anzahl der Aufrufe wählbar
 

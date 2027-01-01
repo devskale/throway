@@ -684,8 +684,10 @@ PRIVATE vs. PUBLIC POLICY (all env-tunable via THROWAWAY_*):
 
 THE CLIENT (auto-injected by default; also usable manually):
    <script src="{PUBLIC_BASE}/assets/comments.js" defer></script>
-   Loads {PUBLIC_BASE}/assets/comments.css itself; click pins a comment, drag
-   marks an area, list sits behind the "Comments" button.
+   Loads {PUBLIC_BASE}/assets/comments.css itself; Cmd-click (Mac) or
+   Ctrl-click pins a comment, with a drag it marks an area. The + button does
+   the same without a key; with text selected it comments that text. Plain
+   clicks stay with the page. The list sits behind the "Comments" button.
 
 LIMITS (all build-/env-configurable via THROWAWAY_*)
    Private: text <= {CMT_MAX_TEXT} chars, author <= {CMT_MAX_AUTHOR}, {CMT_MAX_PER_DIR} per object, {CMT_COOLDOWN}s cooldown/IP.

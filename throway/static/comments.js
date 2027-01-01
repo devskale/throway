@@ -6,9 +6,11 @@
  * its stylesheet (assets/comments.css) and builds the UI when that has arrived.
  * Outside a dir (file://, a single upload) it does nothing.
  *
- * UX (the Figma / Vercel-comments pattern): the cursor IS the marker, a click
- * drops a pin and opens a small composer right there (Enter sends, Esc
- * discards), a drag marks an area. The dock is only the list. No name field —
+ * UX: the page stays a page — click, select and copy work as always. Holding
+ * Cmd (Mac) or Ctrl turns the cursor into the marker: a click drops a pin and
+ * opens a small composer right there (Enter sends, Esc discards), a drag marks
+ * an area. The + button does the same without a key; with text selected it
+ * comments that text. The dock is only the list. No name field —
  * a name is opt-in behind one small button. Agents read the comments back
  * with GET /d/<key>/comments and ack with PATCH (see /help/comments).
  *
@@ -37,8 +39,8 @@
   var TARGET_RE = /^[A-Za-z0-9 #_.:\[\]=~*>,'"()%-]{1,120}$/;
   var CANDIDATES = 'section, article, figure, table, pre, blockquote, .card, .band, li';
   var BLOCKISH = CANDIDATES + ', div, p, h1, h2, h3, h4, h5, tr, ul, ol, dl, main, header, footer, nav, aside';
-  var INTERACTIVE = '#cmt-dock, #cmt-toggle, #cmt-pop, #cmt-armed, a, button, input, textarea, select, label, summary, [contenteditable]';
-  var OVERLAY = '#cmt-dock, #cmt-toggle, #cmt-pop, #cmt-armed, .cmt-pin, .cmt-area, .cmt-draw';
+  var INTERACTIVE = '#cmt-dock, #cmt-bar, #cmt-pop, #cmt-armed, a, button, input, textarea, select, label, summary, [contenteditable]';
+  var OVERLAY = '#cmt-dock, #cmt-bar, #cmt-pop, #cmt-armed, .cmt-pin, .cmt-area, .cmt-draw';
 
   // ── where am I? ────────────────────────────────────────────────────────
   // 1.79.0: prefer explicit <meta name="throway:comments-api"> (works for
@@ -76,6 +78,10 @@
   function start() {
   sheet.onload = sheet.onerror = null;
   var COARSE = !!(window.matchMedia && window.matchMedia('(hover: none), (pointer: coarse)').matches);
+
+  var MAC = /Mac|iP(hone|ad|od)/.test(navigator.platform || '');
+  var KEY = MAC ? '\u2318' : 'Ctrl';
+  function mod(e) { return MAC ? e.metaKey : e.ctrlKey; }   // the comment key (Ctrl-click on a Mac is the context menu)
 
   // ── helpers ────────────────────────────────────────────────────────────
   function $(s, r) { return (r || document).querySelector(s); }
@@ -146,12 +152,17 @@
     if (!h && elm && elm !== block && block.contains(elm) && elm.children.length === 0) h = elm;
     return h || block;
   }
+  function textOf(e) {   // the page's own text, without the numbers of our pins
+    var c = e.cloneNode(true);
+    $$('.cmt-pin', c).forEach(function (p) { p.remove(); });
+    return (c.textContent || '').replace(/\s+/g, ' ').trim();
+  }
   function labelOf(t) {
     var a = resolve(t);
     if (!a) return '';
     if (a.block === document.body) return document.title || 'page';
     var h = a.block.querySelector('h1,h2,h3,h4,th,caption,.kicker,.val');
-    return (((h || a.block).textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60)) || a.id;
+    return textOf(h || a.block).slice(0, 60) || a.id;
   }
   function zone(x, y) {
     var h = x < 33 ? 'left' : (x > 66 ? 'right' : 'centre');
@@ -181,7 +192,7 @@
       var names = coveredBy(a).map(function (b) { return '"' + labelOf(b.getAttribute('data-cmt')) + '"'; });
       tail = ' — area' + (names.length ? ': ' + names.slice(0, 3).join(', ') + (names.length > 3 ? ' +' + (names.length - 3) : '') : '');
     } else if (a.geo) {
-      own = a.host !== a.block ? ' · "' + (a.host.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40) + '"' : '';
+      own = a.host !== a.block ? ' · "' + textOf(a.host).slice(0, 40) + '"' : '';
       tail = ' — ' + zone(a.geo[0], a.geo[1]);
     }
     return labelOf(t) + own + tail;
@@ -299,11 +310,16 @@
   as.title = 'Name shown with your comments (optional)';
   function asLabel() { as.textContent = author || 'Name'; }
   asLabel();
-  var add = btn('+', function () { arm('point'); }, 'cmt-add');
-  add.title = 'Pin a comment: tap the spot';
+  var addTitle = COARSE ? 'Add a comment' : 'Add a comment (' + KEY + '-click)';
+  var add = btn('+', addComment, 'cmt-add'), plus = btn('+', addComment);
+  plus.id = 'cmt-new';
+  add.title = plus.title = addTitle;
+  add.setAttribute('aria-label', 'Add a comment');
+  plus.setAttribute('aria-label', 'Add a comment');
+  add.onmousedown = plus.onmousedown = function (e) { e.preventDefault(); };   // keeps the selected text selected
   var frameBtn = btn('▭', function () { arm('frame'); }, 'cmt-frame');
   frameBtn.title = 'Frame an area without dragging: tap the first corner, then the opposite one';
-  add.hidden = frameBtn.hidden = !COARSE;   // with a mouse the page itself is the tool: click = pin, drag = area
+  frameBtn.hidden = !COARSE;   // with a mouse a drag marks the area
   var close = btn('×', closeDock, 'cmt-x');
   close.title = 'Close (Esc)';
   var head = el('div', 'cmt-head');
@@ -346,7 +362,11 @@
   var armedMsg = el('span', 'cmt-armed-msg', '');
   armed.appendChild(armedMsg);
   armed.appendChild(btn('Cancel', function (e) { e.stopPropagation(); arm(false); }, 'cmt-armed-x'));
-  document.body.appendChild(toggle);
+  var bar = el('div');
+  bar.id = 'cmt-bar';
+  bar.appendChild(toggle);
+  bar.appendChild(plus);
+  document.body.appendChild(bar);
   document.body.appendChild(dock);
   document.body.appendChild(pop);
   document.body.appendChild(armed);
@@ -374,7 +394,7 @@
     armedMode = mode === 'frame' ? 'frame' : 'point';
     if (mode) armedMsg.textContent = armedMode === 'frame'
       ? 'Tap the first corner, then the opposite one. Esc cancels.'
-      : 'Click the spot — or drag a frame around the area. Esc cancels.';
+      : (COARSE ? 'Tap' : 'Click') + ' a spot, or drag over an area';
     corner = null;
     if (draw) { draw.remove(); draw = null; }
     armed.classList.toggle('show', !!mode);
@@ -399,7 +419,7 @@
     var target = encodeTarget(block.getAttribute('data-cmt'), relPath(block, host), geo);
     if (target.length > 120) target = encodeTarget(block.getAttribute('data-cmt'), '', geo);   // contract: ≤ 120 chars
     draft = { anchor: block, host: host, geo: geo, target: target };
-    if (quote && !text.value) text.value = '> ' + quote + '\n\n';
+    if (quote && !text.value) text.value = draft.quote = '> ' + quote + '\n\n';
     say('');
     renderPins();
     placePop();
@@ -423,6 +443,17 @@
     say('');
     renderPins();
     placePop();
+  }
+  function addComment() {   // the + button: the selected text if there is one, else the next spot
+    var s = window.getSelection && window.getSelection(), q = selText(), r = null;
+    if (q && s.rangeCount && !(s.anchorNode.parentElement || document.body).closest(OVERLAY)) {
+      r = s.getRangeAt(0).getClientRects();
+      r = r[r.length - 1];
+    }
+    if (!r || r.bottom < 0 || r.top > window.innerHeight) { arm('point'); return; }
+    closeDock();
+    lastSel = q;
+    newPoint(r.right - 1, r.top + r.height / 2);
   }
   function newPoint(x, y) {
     var elm = elementAt(x, y), a = anchorFor(elm), host = hostForPoint(elm, a);
@@ -526,8 +557,8 @@
     if (!list.length && !queue.length && !draft) {
       var empty = el('div', 'cmt-empty');
       empty.appendChild(document.createTextNode('No comments yet. '));
-      empty.appendChild(el('b', null, COARSE ? 'Tap +' : 'Click the page'));
-      empty.appendChild(document.createTextNode(COARSE ? ' to pin one.' : ' to pin one, drag for an area.'));
+      empty.appendChild(el('b', null, COARSE ? 'Tap +' : KEY + '-click'));
+      empty.appendChild(document.createTextNode(COARSE ? ' to add one.' : ' a spot to add one, ' + KEY + '-drag for an area.'));
       listEl.appendChild(empty);
     }
     var resolved = el('div', 'cmt-resolved-list');
@@ -692,8 +723,8 @@
   setInterval(function () { if (!document.hidden && !busy) load(false); }, POLL_MS);
   setInterval(tick, 1000);
 
-  // ── the gestures: + travels with the cursor · click = point · drag = area ──
-  var mouse = { x: 0, y: 0 }, down = null, draw = null, dragEnd = null;   // dragEnd: where a frame ended — its phantom click is swallowed
+  // ── the gestures, all with the comment key held: click = point · drag = area ──
+  var under = null, down = null, draw = null, dragEnd = null;   // dragEnd: where a frame ended — its phantom click is swallowed
   var hovered = null;
   function hoverBlock(t) {   // outline the annotated block under the cursor — read-only, never enrols one
     var b = t && t.closest ? t.closest('[data-cmt]') : null;
@@ -709,20 +740,22 @@
     if (draw) { draw.remove(); draw = null; }
     document.body.classList.remove('cmt-drawing');
   }
-  document.addEventListener('pointermove', function (e) {
+  function showPlus(on) {
     if (COARSE || draw) return;
-    mouse.x = e.clientX; mouse.y = e.clientY;
-    var t = e.target;
-    if (!t || (t.closest && t.closest(INTERACTIVE))) { hidePlus(); hoverBlock(null); return; }
-    hoverBlock(t);
+    if (!on || !under || (under.closest && under.closest(INTERACTIVE))) { hidePlus(); hoverBlock(null); return; }
+    hoverBlock(under);
     document.documentElement.classList.add('cmt-can');   // the cursor itself is the marker — its tip is where the pin lands
-  }, true);
+  }
+  document.addEventListener('pointermove', function (e) { under = e.target; showPlus(mod(e)); }, true);
+  document.addEventListener('keydown', function (e) { if (e.key === (MAC ? 'Meta' : 'Control')) showPlus(true); });
+  document.addEventListener('keyup', function (e) { if (e.key === (MAC ? 'Meta' : 'Control')) showPlus(false); });
   document.addEventListener('pointerleave', hidePlus, true);
-  window.addEventListener('blur', hidePlus);
+  window.addEventListener('blur', function () { showPlus(false); });
 
   document.addEventListener('pointerdown', function (e) {
-    if (COARSE || e.pointerType === 'touch' || e.button !== 0 || e.altKey) return;   // Alt-drag keeps text selection
     var t = e.target;
+    if (draft && !mod(e) && t && t.closest && !t.closest(OVERLAY) && (!text.value.trim() || text.value === draft.quote)) cancelDraft();   // a click beside an empty composer closes it
+    if (COARSE || e.pointerType === 'touch' || e.button !== 0 || !mod(e)) return;   // without the key the page is just a page
     if (!t || (t.closest && t.closest(INTERACTIVE))) return;
     down = { x: e.clientX, y: e.clientY, t: Date.now() };
     lastSel = selText();   // read before this click collapses the selection
@@ -767,7 +800,7 @@
   document.addEventListener('pointerup', endDrag, true);
   document.addEventListener('pointercancel', cancelDrag, true);
   window.addEventListener('blur', cancelDrag);
-  document.addEventListener('click', function (e) {   // a plain click on the page places (or moves) the draft pin
+  document.addEventListener('click', function (e) {   // a click with the comment key places (or moves) the draft pin
     // the phantom click a finished frame leaves behind (same spot, same instant) is not a comment —
     // any other click passes, whatever the browser fired after the drag
     if (dragEnd && Date.now() - dragEnd.t < 400 && Math.abs(e.clientX - dragEnd.x) < 8 && Math.abs(e.clientY - dragEnd.y) < 8) {
@@ -776,7 +809,7 @@
       e.preventDefault();
       return;
     }
-    if (COARSE) return;
+    if (COARSE || !mod(e)) return;
     var t = e.target;
     if (!t || (t.closest && t.closest(INTERACTIVE))) return;
     var x = e.clientX, y = e.clientY;
@@ -836,7 +869,6 @@
   });
   window.addEventListener('scroll', placePop, true);
   window.addEventListener('resize', placePop);
-  add.onclick = function () { arm('point'); };
   frameBtn.onclick = function () { arm('frame'); };
 
   annotate();
