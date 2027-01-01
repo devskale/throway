@@ -23,7 +23,10 @@ Interface:
     substitute(text, lim)   placeholder substitution that leaves unknown
                             placeholders (and literal braces) untouched —
                             safe to run over any note string
+    dump_lines(spec)        /api as JSON, one endpoint per line
 """
+
+import json
 
 from throway import config
 
@@ -137,3 +140,18 @@ class _Keep(dict):
 def substitute(text, lim):
     """Placeholders ersetzen, alles Unbekannte bleibt stehen."""
     return text.format_map(_Keep(lim))
+
+
+def dump_lines(spec):
+    """1.99.21: the /api JSON with one line per limit, error and endpoint —
+    a third smaller than indent=2, and `curl …/api | grep '"upload"'` works."""
+    def one(v):
+        return json.dumps(v, ensure_ascii=False)
+    out = []
+    for k, v in spec.items():
+        if k in ("endpoints", "errors"):
+            rows = ",\n".join(f"{one(name)}: {one(entry)}" for name, entry in v.items())
+            out.append(f"{one(k)}: {{\n{rows}\n}}")
+        else:
+            out.append(f"{one(k)}: {one(v)}")
+    return "{\n" + ",\n".join(out) + "\n}\n"

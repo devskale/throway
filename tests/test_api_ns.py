@@ -1,6 +1,7 @@
 """1.62.0 (A6) — /api geschichtet: namespaces, ns + help je Route, ?ns=-Filter,
 kurze Notes mit Topic-Pointer. Default bleibt die volle Liste (kompatibel)."""
 import json
+import re
 
 import pytest
 
@@ -58,3 +59,17 @@ def test_long_notes_are_trimmed_with_topic_pointers(srv):
         assert "/help/account" in eps[k]["note"] and "capped at 4h" in eps[k]["note"] or k == "create_dir"
     assert "Details: /help/files" in eps["upload"]["note"] and "Details: /help/dirs" in eps["create_dir"]["note"]
     assert "at most 14d" in eps["create_dir"]["note"]
+
+
+def test_api_is_short_and_one_endpoint_per_line(srv):
+    """1.99.21: agents read /api first — it has to stay small and greppable."""
+    _, _, raw = srv.get("/api", headers=AGENT)
+    text = raw.decode("utf-8")
+    d = json.loads(text)
+    assert len(raw) < 26_000, len(raw)
+    for k, e in d["endpoints"].items():
+        line = next(ln for ln in text.splitlines() if ln.startswith(json.dumps(k) + ": {\"method\""))
+        assert json.loads("{" + line.rstrip(",") + "}")[k] == e
+        assert len(e.get("note", "")) <= 400, (k, len(e["note"]))
+        assert "since 1." not in e.get("note", ""), k       # history belongs in RELEASES.md
+        assert not re.search(r"\{[A-Z_]+\}", e.get("note", "")), k

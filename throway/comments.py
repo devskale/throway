@@ -611,10 +611,7 @@ def api_endpoints(store_base):
         "comments_list": {
             "method": "GET",
             "url": store_base + "/d/<key>/comments (or /<id>/comments)",
-            "note": "element-bound comments of a dir or single file/bundle: every comment carries a "
-                    "`target` (CSS selector or free anchor) the client pins it to. "
-                    "Always 200 with comments: [] on a live object; "
-                    "strong ETag over the list (If-None-Match -> 304). Carries comments_enabled and active limits.",
+            "note": "comments of a dir, file or bundle; target says where on the page each one sits (a CSS selector or a short label). ETag: If-None-Match -> 304",
             "response": {"id": "str", "comments": [{"id": "str", "target": "str", "text": "str",
                                                     "author": "str", "status": "open|done", "created": "ISO-8601"}],
                          "total": "int", "open": "int", "comments_enabled": "bool",
@@ -623,33 +620,25 @@ def api_endpoints(store_base):
         "comments_add": {
             "method": "POST",
             "url": store_base + "/d/<key>/comments (or /<id>/comments)",
-            "body": 'JSON {"target": "#sel|anchor", "text": "...", "author": "optional"}',
-            "note": f"add a comment (201). Private (unlisted) links have comments ON by default "
-                    f"(text <= {MAX_TEXT}, {MAX_PER_DIR} per object, {COOLDOWN}s cooldown). "
-                    f"Public (listed=1) links have comments OFF by default (403) unless enabled "
-                    f"with ?comments=1, with stricter limits (text <= {PUBLIC_MAX_TEXT}, "
-                    f"{PUBLIC_MAX_PER_OBJ} per object, {PUBLIC_COOLDOWN}s cooldown). "
-                    f"If-Match = ETag -> 412 on a lost race.",
+            "body": 'JSON {"target": "#intro", "text": "...", "author": "optional"}',
+            "note": f"add a comment (201). On for private links (text <= {MAX_TEXT}, {MAX_PER_DIR} per object, {COOLDOWN}s apart); public links answer 403 unless turned on with ?comments=1 (text <= {PUBLIC_MAX_TEXT}, {PUBLIC_MAX_PER_OBJ} per object, {PUBLIC_COOLDOWN}s apart). If-Match: <etag> -> 412 if the list changed",
             "response": {"comments": "list (updated)", "total": "int", "open": "int", "created_id": "str"},
         },
         "comments_status": {
             "method": "PATCH",
             "url": store_base + "/d/<key>/comments/<id> (or /<fid>/comments/<id>)",
-            "body": 'JSON {"status": "open|done"}',
-            "note": "mark a comment done (the agent acks it) or reopen it. Text is "
-                    "immutable — delete and re-comment. Write-/retain-/admin-token rules apply.",
+            "body": 'JSON {"status": "done"} or {"status": "open"}',
+            "note": "mark a comment done or reopen it; the text cannot be changed. Protected objects need their token",
         },
         "comments_delete": {
             "method": "DELETE",
             "url": store_base + "/d/<key>/comments/<id> (or /<fid>/comments/<id>)",
-            "note": "remove one comment. Write-/retain-/admin-token rules apply.",
+            "note": "remove one comment. Protected objects need their token",
         },
         "comments_toggle": {
             "method": "POST",
             "url": store_base + "/d/<key>?comments=1|0 (or /<id>?comments=1|0)",
-            "note": "explicitly allow (comments=1) or disable (comments=0) comments on an existing "
-                    "dir, file or bundle. Required to enable comments on public (listed=1) objects. "
-                    "Write-/retain-/admin-token rules apply.",
+            "note": "turn comments on or off for an existing object. Protected objects need their token",
             "response": {"id": "str", "url": "str", "comments_enabled": "bool", "listed": "bool", "limits": "dict"},
         },
     }

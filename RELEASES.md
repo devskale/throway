@@ -1,11 +1,16 @@
 # throway — Releases
 
-**Current version:** `1.99.20`
+**Current version:** `1.99.21`
 
 **Disposable File Sharing, Temp URLs & Agent API.** Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.99.21 — 2027-01-01 — `/api` ist kürzer
+
+- **Ein Endpunkt pro Zeile:** `curl …/api | grep '"upload"'` liefert genau einen Eintrag.
+- **Kürzere Hinweise:** Was ausführlich in `/help/<topic>` steht, wird in `/api` nur noch knapp genannt. Alle Endpunkte und Felder sind geblieben.
 
 ## 1.99.20 — 2027-01-01 — Hilfe in einfachen Sätzen
 

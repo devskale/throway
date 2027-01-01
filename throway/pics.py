@@ -2558,13 +2558,7 @@ def api_endpoints(store_base):
         "pics_create": {
             "method": "POST",
             "url": store_base + "/pics?create=1[&name=<name>][&listed=1]",
-            "note": "create a gallery: you become its admin via a per-gallery "
-                    "token (returned once — store it!). A dir-style name "
-                    "(5-32 chars [a-z0-9-], >=1 letter, not reserved) becomes "
-                    "the gallery's key at /pics/g/<name> (create-or-get, "
-                    "idempotent; an existing named gallery is returned WITHOUT "
-                    "its token). Anything else is a display name on a fresh id (slug via "
-                    "?slug=1). Unlisted by default; &listed=1 puts it in GET /pics.",
+            "note": f"create a gallery; its admin token is returned ONCE. A name of 5-32 chars [a-z0-9-] becomes the link /pics/g/<name>; an existing one is returned without its token. Other names are only a title. Unlisted unless &listed=1; &slug=1 gives a readable id. You cannot delete it (only its images): it ends {PICS_TTL // 86400}d after the last upload",
             "response": {"id": "str", "url": "str", "admin_url": "str",
                          "token": "str", "existed?": "bool",
                          "expires_at": "str"},
@@ -2572,69 +2566,40 @@ def api_endpoints(store_base):
         "pics_index": {
             "method": "GET",
             "url": store_base + "/pics",
-            "note": "gallery index: JSON for agents (listed galleries only), "
-                    "HTML with create form for browsers",
+            "note": "public galleries",
         },
         "pics_gallery": {
             "method": "GET",
             "url": store_base + "/pics/g/<gid>",
-            "note": "one gallery: HTML grid for browsers (paginated ?p=N), "
-                    "JSON for agents (images[], selected[], pool, limits, "
-                    "upload how-to). Hidden images never appear. ?embed=1 "
-                    "renders a minimal, chrome-less view (transparent bg, no "
-                    "uploader) for <iframe> embedding. ?stars=<pid1>,<pid2> "
-                    "(since 1.43.0) sorts starred pids first in link order, "
-                    "then the rest (unknown/hidden/expired pids are silently "
-                    "skipped); agent JSON mirrors them as selected[]. ?pic=<pid> "
-                    "(since 1.98.0) is the link to one image: the page opens the "
-                    "viewer there and link previews show that image.",
+            "note": "one gallery with images[], limits and how to upload. ?pic=<pid> links to one image, ?stars=<pid1>,<pid2> puts those first (selected[]), ?sort=likes ranks by likes, ?p=<n> is the page for browsers, ?embed=1 a bare view for an <iframe>",
         },
         "pics_upload": {
             "method": "POST",
             "url": store_base + "/pics/g/<gid>?name=<filename>",
             "body": "raw image bytes (or multipart/form-data for batches)",
-            "note": f"free upload into a gallery, public instantly (pic ids: &slug=1). Images at or "
-                    f"under {PICS_EDGE}px are stored byte-identical (JPEG metadata "
-                    f"stripped losslessly); only larger images are downscaled to "
-                    f"{PICS_EDGE}px WebP starting at q{PICS_QUALITY}, quality stepped "
-                    f"down only while the result exceeds ~{PICS_TARGET // 1024} kB "
-                    f"(alpha preserved; GIFs pass through). Fixed lifetime "
-                    f"{PICS_TTL // 86400}d (slides the gallery's lifetime), "
-                    f"shared pool {PICS_POOL // 1024**3} GB — full pool rejects "
-                    f"with 507, never evicts. Max {PICS_MAX_FILE // 1024**2} MB "
-                    f"per upload. Accepts jpeg/png/webp/gif"
-                    + ("/heic." if pillow_heif else " (heic needs pillow-heif on the server)."),
+            "note": f"add images, no login; public at once. Kept {PICS_TTL // 86400}d, max {PICS_MAX_FILE // 1024**2} MB each, jpeg/png/webp/gif{'/heic' if pillow_heif else ''}. Over {PICS_EDGE}px they are scaled down to WebP; location data is removed. Shared pool {PICS_POOL // 1024**3} GB, full -> 507",
         },
         "pics_import_url": {
             "method": "POST",
             "url": store_base + "/pics/g/<gid>?url=<image-url>",
-            "note": "server-side import of a remote image into a gallery "
-                    "(drag a picture from another site into the dropzone, or "
-                    "call directly). Public http(s) hosts only, images only, "
-                    "max {PICS_MAX_FILE_MB} MB — then the normal pics pipeline applies "
-                    "(pixel rule, EXIF/GPS strip, pool).",
+            "note": "the server fetches one public image address into the gallery, max {PICS_MAX_FILE_MB} MB",
             "response": "same JSON as pics_upload",
         },
         "pics_image": {
             "method": "GET",
             "url": store_base + "/pics/i/<id>",
-            "note": "serve one image inline; ?thumb=1 (or ?thumb=160|320|640) for a small cached WebP "
-                    "preview. Hidden or expired images -> 404.",
+            "note": "one image; ?thumb=1 (or 160|320|640) gives a small WebP preview. Hidden or expired -> 404",
         },
         "pics_like": {
             "method": "POST",
             "url": store_base + "/pics/i/<id>?like=1",
-            "note": "toggle an image like. One like per visitor "
-                    "(pseudonymous fingerprint from IP+UA, keyed by the "
-                    "gallery's secret — the same visitor toggles off). "
-                    "Hidden/expired images -> 404.",
+            "note": "like an image, again takes it back; one per visitor",
             "response": {"id": "str", "likes": "int", "liked": "bool"},
         },
         "pics_likes_json": {
             "method": "GET",
             "url": store_base + "/pics/g/<gid>?likes=1",
-            "note": "cheap counters for polling / live ranking: image likes, "
-                    "comment likes, comment count — no image payloads.",
+            "note": "only the counts of likes and comments, cheap to poll",
             "response": {"likes": {"<id>": "int"}, "cl": {"<cid>": "int"},
                          "comments": "int"},
         },
@@ -2643,31 +2608,20 @@ def api_endpoints(store_base):
             "url": store_base + "/pics/g/<gid>?comment=1",
             "body": "urlencoded form (or JSON): name (<=40 chars, optional — "
                     "defaults to Guest), text (<=500 chars)",
-            "note": f"guestbook comment, no login. Cooldown "
-                    f"{PICS_COMMENT_COOLDOWN}s per visitor, max "
-                    f"{PICS_MAX_COMMENTS} per gallery (env-tunable). Browsers "
-                    f"posting the form get redirected back to #comments; JSON "
-                    f"clients get the created comment.",
+            "note": f"guestbook comment, no login; {PICS_COMMENT_COOLDOWN}s between two, max {PICS_MAX_COMMENTS} per gallery",
             "response": {"id": "str", "name": "str", "text": "str",
                          "ts": "float", "likes": "int"},
         },
         "pics_comment_like": {
             "method": "POST",
             "url": store_base + "/pics/g/<gid>?clike=<cid>",
-            "note": "toggle a comment like — same fingerprint model as "
-                    "pics_like.",
+            "note": "like a comment, again takes it back",
             "response": {"id": "str", "likes": "int", "liked": "bool"},
         },
         "pics_admin": {
             "method": "GET/POST",
             "url": store_base + "/pics/g/<gid>/<secret>",
-            "note": "admin of ONE gallery: the per-gallery token from creation "
-                    "(path segment, never a query param) or the server-wide "
-                    "superadmin token (env THROWAWAY_PICS_ADMIN_TOKEN). GET: "
-                    "admin page (/json for listing incl. hidden). POST form "
-                    "(id, action): hide | unhide | delete | up | down | "
-                    "cdel (delete a comment). Wrong "
-                    "secret -> 404.",
+            "note": "admin of one gallery; <secret> is the token from creation. POST form: id, action = hide | unhide | delete | up | down | cdel (delete a comment). Wrong secret -> 404",
         },
         "pics_admin_json": {
             "method": "GET",

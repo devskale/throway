@@ -764,7 +764,7 @@ serves) — do not edit by hand. Bodies, notes and response shapes: `GET /api`.
 | `dir_zip` | GET | `/d/<key>?zip=1` | [`dirs`](https://skale.dev/throway/help/dirs) |
 | `get_dir_history` | GET | `/d/<key>/history` | [`dirs`](https://skale.dev/throway/help/dirs) |
 | `edit_dir_file` | PUT | `/d/<key>/<file>` | [`dirs`](https://skale.dev/throway/help/dirs) |
-| `append_dir_file` | PATCH | `/d/<key>/<file>` | [`dirs`](https://skale.dev/throway/help/dirs) |
+| `append_dir_file` | PATCH | `/d/<key>/<file>[?mode=prepend]` | [`dirs`](https://skale.dev/throway/help/dirs) |
 | `delete_dir_file` | DELETE | `/d/<key>/<file>` | [`dirs`](https://skale.dev/throway/help/dirs) |
 | `delete_dir` | DELETE | `/d/<key>` | [`dirs`](https://skale.dev/throway/help/dirs) |
 | `list_dirs` | GET | `/d` | [`dirs`](https://skale.dev/throway/help/dirs) |
@@ -775,7 +775,7 @@ serves) — do not edit by hand. Bodies, notes and response shapes: `GET /api`.
 | `show_dir` | POST | `/?dir=1&show=1[&name=<slug>]` | [`retention`](https://skale.dev/throway/help/retention) |
 | `retain` | POST | `/<id>?retain=1` | [`retention`](https://skale.dev/throway/help/retention) |
 | `edit_text` | PUT | `/<id>` | [`edit`](https://skale.dev/throway/help/edit) |
-| `append_text` | PATCH | `/<id>` | [`edit`](https://skale.dev/throway/help/edit) |
+| `append_text` | PATCH | `/<id>[?mode=prepend]` | [`edit`](https://skale.dev/throway/help/edit) |
 | `report_page` | GET | `/report?url=<link>` | [`moderation`](https://skale.dev/throway/help/moderation) |
 | `render_flip` | POST | `/<id>?render=1` | [`rendering`](https://skale.dev/throway/help/rendering) |
 | `comments_list` | GET | `/d/<key>/comments (or /<id>/comments)` | [`comments`](https://skale.dev/throway/help/comments) |

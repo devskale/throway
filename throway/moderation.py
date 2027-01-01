@@ -747,24 +747,19 @@ def api_endpoints(public_base):
             "method": "POST",
             "url": public_base + "/browse/flag",
             "body": "JSON or form: url (any throway link) or kind (file|bundle|dir|gallery) + id, reason? (<=200 chars)",
-            "note": f"report any live object, listed or not (since 1.82.0); missing or expired -> 404. "
-                    f"Deduplicated per reporter (pseudonymous IP hash). At {HIDE_THRESHOLD} distinct reporters, "
-                    f"non-retained objects auto-hide from /, /browse, /d and /pics until an admin reviews them. "
-                    f"See /help/moderation.",
+            "note": f"report any live object, listed or not; counted once per reporter. After {HIDE_THRESHOLD} reports it is hidden from public lists until an admin looks",
             "response": {"flagged": True, "already_flagged": "bool", "kind": "str", "id": "str", "flags": "int", "hidden": "bool", "threshold": "int"},
         },
         "admin_queue": {
             "method": "GET",
             "url": public_base + "/admin",
-            "note": "admin moderation dashboard (HTML login/UI for browsers, JSON for agents with Authorization: Bearer <token> or X-Throway-Admin). "
-                    "Lists flagged queue + all live public items across files, bundles, dirs and galleries. See /help/moderation.",
+            "note": "reported and public objects; needs the admin token (Authorization: Bearer or X-Throway-Admin)",
         },
         "admin_action": {
             "method": "POST",
             "url": public_base + "/admin/action",
             "body": "JSON or form: action (delete|unlist|dismiss), kind (file|bundle|dir|gallery), id",
-            "note": "admin takedown (token or admin session cookie): delete removes the object permanently; "
-                    "unlist sets listed=false; dismiss clears flags and un-hides. See /help/moderation.",
+            "note": "needs the admin token. delete is final, unlist takes it out of public lists, dismiss clears the reports",
             "response": {"ok": True, "action": "str", "kind": "str", "id": "str"},
         },
     }
