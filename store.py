@@ -217,8 +217,38 @@ def _html_404(msg, hint):
             "</main></body></html>")
 
 
+def _auth_page(title, text, body=""):
+    """1.97.0: the pages behind the links in our account mails."""
+    return ("<!doctype html><html lang=en><head><meta charset=utf-8>"
+            f"{_META_MOBILE}<meta name=referrer content=no-referrer><title>{title} — throway</title>"
+            f"<style>{_BASE_CSS}form.auth{{display:grid;gap:.7rem;max-width:360px;margin-top:1.2rem}}"
+            "form.auth input{min-height:44px;padding:.5rem .75rem;border:1px solid var(--line);border-radius:var(--r);"
+            "background:var(--bg);color:var(--ink);font:inherit;font-size:16px}#msg{color:var(--danger);margin:0}</style></head>"
+            f"<body><main>{theme.header(PREFIX)}<h1>{title}</h1><p class=lead>{text}</p>{body}</main></body></html>")
+
+
+_HOME_BTN = f"<a class=btn href='{PREFIX}/'>Go to throway</a>"
+
+# The token leaves the address bar at once and is only used up on submit, so a
+# mail scanner that opens the link does not burn it.
+_RESET_FORM = (
+    "<form class=auth id=reset><input type=password id=p1 minlength=8 required autofocus autocomplete=new-password "
+    "aria-label='New passphrase' placeholder='New passphrase, 8 characters or more'>"
+    "<button class=btn>Save and log in</button><p id=msg role=alert></p></form>"
+    "<noscript><p>This form needs JavaScript.</p></noscript>" + pagecsp.SCRIPT +
+    "(function(){var t=new URLSearchParams(location.search).get('token'),f=document.getElementById('reset'),"
+    "b=f.querySelector('button'),m=document.getElementById('msg');history.replaceState(null,'',location.pathname);"
+    "f.addEventListener('submit',function(e){e.preventDefault();b.disabled=true;m.textContent='';"
+    "fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},"
+    "body:JSON.stringify({token:t,passphrase:document.getElementById('p1').value})})"
+    ".then(function(r){return r.json().then(function(j){if(!r.ok)throw j.error||'could not save';"
+    f"location.href='{PREFIX}/';}});}})"
+    ".catch(function(x){b.disabled=false;m.textContent=/invalid or expired/.test(x)?"
+    "'This link has expired or was already used. Ask for a new one under Log in, Forgot passphrase.':(x.message||x);});});})();</script>")
+
+
 # semantic version + single source of truth for release notes
-VERSION = "1.96.0"
+VERSION = "1.97.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -1365,6 +1395,7 @@ HELP["account"] = {
    WHOAMI     GET  /api/auth/whoami -> "user": email or null, ttl_max_registered
               GET  /api/auth/config -> registration mode, mail_configured
    RESET      POST /api/auth/reset-request with "email" -> mailed link;
+              open it to set a new passphrase, or
               POST /api/auth/reset with "token" + "passphrase".
 
    WHAT IT UNLOCKS
@@ -1935,23 +1966,23 @@ class Handler(BaseHTTPRequestHandler):
             token = (qp.get("token") or [""])[0]
             r = authreg.verify_registration(token)
             if not r:
-                return self._send(400, "<!doctype html><meta charset=utf-8><body "
-                    "style=font-family:system-ui;padding:2rem>Link invalid or "
-                    "expired — request a new one.</body>", "text/html")
+                return self._send(400, _auth_page(
+                    "This link no longer works", "It has expired or was already used. Register again "
+                    "to get a new one, or just log in if you already have an account.", _HOME_BTN), "text/html")
             authreg.maybe_send_welcome(r["email"], r["was_pending"])
             tok = authreg.issue_session(r["user"])
-            body = ("<!doctype html><meta charset=utf-8><body style=font-family:"
-                    "system-ui;padding:2rem>Verified — you are signed in. "
-                    "Lifetimes up to 14d unlocked.</body>")
-            return self._send(200, body + '<p><a href="' + PUBLIC_BASE + '">back to throway</a></p>', "text/html",
+            return self._send(200, _auth_page("You are logged in", "Your account is ready. "
+                              "Your links can now live up to 14 days.", _HOME_BTN), "text/html",
                               extra=self._session_cookie_headers(tok))
         if path == "/api/auth/reset":
             token = (qp.get("token") or [""])[0]
-            if not token:
-                return self._send(200, "<!doctype html><meta charset=utf-8><body "
-                    "style=font-family:system-ui;padding:2rem>Use the link from "
-                    "your mail with a client that sends the token to "
-                    "POST /api/auth/reset.</body>", "text/html")
+            if not token and not self._is_agent():
+                return self._send(200, _auth_page(
+                    "Reset your passphrase", "Open the link from your mail. No mail yet? Ask for one "
+                    "on the start page under Log in, Forgot passphrase.", _HOME_BTN), "text/html")
+            if self._browser_nav():
+                return self._send(200, _auth_page("Set a new passphrase", "You are logged in right after. "
+                                  "All other sessions end.", _RESET_FORM), "text/html")
             return self._auth_json(400, {"error": "POST the token as JSON to /api/auth/reset with your new passphrase"})
         return False
 

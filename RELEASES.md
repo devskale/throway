@@ -1,11 +1,20 @@
 # throway — Releases
 
-**Current version:** `1.96.0`
+**Current version:** `1.97.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.97.0 — 2027-01-01 — Passwort vergessen
+
+- **Neu:** im Anmeldefenster gibt es `Forgot passphrase?`. Der Link aus der
+  Mail öffnet ein Formular für das neue Passwort und meldet danach an. Vorher
+  stand dort nur ein Hinweis für Skripte.
+- **Geändert:** bei falscher Anmeldung steht da, woran es liegen kann: falsche
+  Angaben oder noch kein Konto.
+- **Geändert:** die Seiten hinter den Konto-Mails sehen aus wie der Rest.
 
 ## 1.96.0 — 2027-01-01 — Teilen und Öffnen, gleich große Flächen
 

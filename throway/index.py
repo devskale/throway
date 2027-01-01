@@ -238,6 +238,7 @@ def page(stats):
          "<input id='acctPass' type='password' placeholder='Passphrase, 8 characters or more' autocomplete='current-password'>"
          "<button type=button class='go' id='popGo'>Log in</button>"
          "<div class='hint' id='acctMsg'></div>"
+         "<button type=button class='switch' id='popForgot'>Forgot passphrase?</button>"
          "<button type=button class='switch' id='popSwitch'>No account? Register</button>"
          "</div>"
          "</div>"

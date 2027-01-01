@@ -737,10 +737,18 @@
     if (menu) {
       $('popTitle').textContent = 'Account';
     } else {
-      $('popTitle').textContent = mode === 'reg' ? 'Register for free' : 'Log in';
-      $('popGo').textContent = mode === 'reg' ? 'Send verify mail' : 'Log in';
-      $('popSwitch').textContent = mode === 'reg' ? 'Have an account? Log in' : 'No account? Register';
-      authMsg(mode === 'reg' ? 'We mail you a link, valid for 30 minutes. Then your links can live up to 14 days.' : '');
+      var words = {                         /* title, button, switch, hint */
+        login: ['Log in', 'Log in', 'No account? Register', ''],
+        reg: ['Register for free', 'Send verify mail', 'Have an account? Log in', 'We mail you a link, valid for 30 minutes. Then your links can live up to 14 days.'],
+        reset: ['Forgot passphrase', 'Send reset mail', 'Back to log in', 'We mail you a link to set a new passphrase, valid for 30 minutes.']
+      }[mode];
+      $('popTitle').textContent = words[0];
+      $('popGo').textContent = words[1];
+      $('popSwitch').textContent = words[2];
+      authMsg(words[3]);
+      $('acctPass').hidden = mode === 'reset';
+      $('acctPass').autocomplete = mode === 'reg' ? 'new-password' : 'current-password';
+      $('popForgot').hidden = mode !== 'login';
     }
     var p = $('authPop'); p.hidden = false;
     if (!menu) $('acctEmail').focus();
@@ -753,22 +761,32 @@
       .catch(function () { applyAuth(null); });
     $('hLogin').onclick = function () { openPop('login'); };
     $('hReg').onclick = function () { openPop('reg'); };
-    $('popSwitch').onclick = function () { openPop(popMode === 'reg' ? 'login' : 'reg'); };
+    $('popSwitch').onclick = function () { openPop(popMode === 'login' ? 'reg' : 'login'); };
+    $('popForgot').onclick = function () { openPop('reset'); };
     $('popGo').onclick = function () {
-      api(popMode === 'reg' ? 'register' : 'login',
-          { email: $('acctEmail').value.trim(), passphrase: $('acctPass').value })
+      var mode = popMode, mail = $('acctEmail').value.trim();
+      if (!mail) { authMsg('Enter your email address.', false); $('acctEmail').focus(); return; }
+      $('popGo').disabled = true;
+      api({ reg: 'register', reset: 'reset-request', login: 'login' }[mode],
+          mode === 'reset' ? { email: mail } : { email: mail, passphrase: $('acctPass').value })
         .then(function (r) {
-          if (r.ok && popMode === 'login') { applyAuth(r.j.user); authMsg(''); }
+          if (mode !== popMode) return;
+          if (r.ok && mode === 'login') { applyAuth(r.j.user); authMsg(''); closePop(); }
+          else if (r.ok && mode === 'reset') authMsg('If this address has an account, a mail is on its way. Nothing there? Check spam, or register.');
           else if (r.ok) authMsg(r.j.message || 'Check your mail — the verify link is valid 30 min.');
+          else if (r.j.error === 'invalid credentials') authMsg('Wrong email or passphrase, or there is no account for this address yet.', false);
           else authMsg(r.j.error || 'failed', false);
-        });
+        })
+        .catch(function () { authMsg('No connection. Try again.', false); })
+        .then(function () { $('popGo').disabled = false; });
     };
     $('popClose').onclick = closePop;
     $('acctPass').addEventListener('keydown', function (e) {
       if (e.key === 'Enter') $('popGo').click();
     });
     $('acctEmail').addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') $('acctPass').focus();
+      if (e.key !== 'Enter') return;
+      if (popMode === 'reset') $('popGo').click(); else $('acctPass').focus();
     });
     $('hauthUser').onclick = function (e) {
       e.stopPropagation();

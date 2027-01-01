@@ -85,3 +85,40 @@ def test_result_has_share_and_open_buttons_and_equal_areas(srv):
     assert "#drop,.minidrop,#createText{min-height:230px}" in css
     page = srv.get("/", headers={"User-Agent": "Mozilla/5.0", "Accept": "text/html"})[2].decode()
     assert page.index("id='galDrop'") < page.index("id='galName'") and "video and audio open right" in page
+
+
+def test_reset_link_opens_a_form_and_logs_in(srv):
+    """1.97.0: the mailed link is for people; scripts still POST the token."""
+    import hashlib
+    import json
+    import os
+    import time
+    tok = "t" * 43
+    with open(os.path.join(srv.root, ".users-auth.json"), "w") as f:
+        json.dump({"users": [{"email": "a@example.org", "norm": "a@example.org", "hash": "", "status": "active",
+                              "created": "2027-01-01T00:00:00Z", "invite": None}], "sessions": [],
+                   "tokens": [{"hash": hashlib.sha256(tok.encode()).hexdigest(), "purpose": "reset",
+                               "norm": "a@example.org", "expires_ms": (time.time() + 600) * 1000}]}, f)
+    url = "/api/auth/reset?token=" + tok
+    for _ in range(2):                                                    # opening it does not use it up
+        st, _, b = srv.get(url, headers=NAV)
+        assert st == 200 and b"id=reset" in b and theme.TOKENS.encode() in b and tok.encode() not in b
+    assert srv.get(url, headers={"User-Agent": "curl/8"})[0] == 400
+    js = {"Content-Type": "application/json"}
+    st, j = srv.jpost("/api/auth/reset", data=json.dumps({"token": tok, "passphrase": "new-secret-1"}).encode(), headers=js)
+    assert st == 200 and j["user"] == "a@example.org"
+    assert srv.jpost("/api/auth/login", data=b'{"email":"a@example.org","passphrase":"new-secret-1"}', headers=js)[0] == 200
+    tok2 = "v" * 43
+    f = os.path.join(srv.root, ".users-auth.json")
+    d = json.load(open(f))
+    d["users"][0]["status"] = "pending"
+    d["tokens"].append({"hash": hashlib.sha256(tok2.encode()).hexdigest(), "purpose": "verify", "norm": "a@example.org",
+                        "expires_ms": (time.time() + 600) * 1000})
+    json.dump(d, open(f, "w"))
+    os.utime(f, (time.time() + 5, time.time() + 5))
+    st, hd, b = srv.get("/api/auth/verify?token=" + tok2, headers=NAV)
+    assert st == 200 and b"up to 14 days" in b and "Set-Cookie" in hd
+    st, _, b = srv.get("/api/auth/verify?token=nope", headers=NAV)
+    assert st == 400 and b"no longer works" in b and b"class=logo" in b
+    home = srv.get("/", headers=NAV)[2].decode()
+    assert "id='popForgot'" in home
