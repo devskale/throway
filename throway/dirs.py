@@ -53,27 +53,23 @@ import os
 import re
 import secrets
 
-from throway import storage as _storage
+from throway import config, storage as _storage
 import time
 from urllib.parse import quote, quote_plus, unquote, unquote_plus, urlparse
 
 from throway import guard, htmlscan, og, pagecsp, retain, slugid, warnpage, theme
 
 
-def _env_int(name, default):
-    try:
-        return int(os.environ.get(name, default))
-    except (TypeError, ValueError):
-        return default
+_env_int = config.number
 
 
 NS = "d"
 ROOT = os.environ.get("THROWAWAY_ROOT", "/srv/storage2/throway")
 
-MIN_AGE = _env_int("THROWAWAY_DIR_MIN_AGE", 60)                     # min sliding lifetime (1m, since 1.99.8)
-MAX_AGE = _env_int("THROWAWAY_DIR_MAX_AGE", 14 * 24 * 3600)         # max sliding lifetime (14 days)
-DEFAULT_AGE = _env_int("THROWAWAY_DIR_DEFAULT_AGE", 7 * 24 * 3600)  # default when &ttl= not given
-ABS_MAX = _env_int("THROWAWAY_DIR_ABS_MAX", 30 * 24 * 3600)         # absolute lifetime ceiling (30d)
+MIN_AGE = config.DIR_MIN_AGE                     # min sliding lifetime (1m, since 1.99.8)
+MAX_AGE = config.DIR_MAX_AGE         # max sliding lifetime (14 days)
+DEFAULT_AGE = config.DIR_DEFAULT_AGE  # default when &ttl= not given
+ABS_MAX = config.DIR_ABS_MAX         # absolute lifetime ceiling (30d)
 HISTORY_LIMIT = _env_int("THROWAWAY_HISTORY_LIMIT", 50)             # history entries kept per dir
 
 RESERVED_NAMES = {
@@ -221,8 +217,8 @@ def new_key(slug=True):
     return slugid.new_id(exists=lambda k: os.path.exists(_path(k)), slug=slug)
 
 
-def parse_ttl(s, floor=None):
-    """Parse a &ttl= value into seconds, clamped to [floor or MIN_AGE, MAX_AGE].
+def parse_ttl(s, floor=None, cap=None):
+    """Parse a &ttl= value into seconds, clamped to [floor or MIN_AGE, cap or MAX_AGE].
     Accepts plain hours (number) or an 'm', 'h' or 'd' suffix. Returns None if unparseable."""
     if not s:
         return None
@@ -240,7 +236,7 @@ def parse_ttl(s, floor=None):
         secs = n * 3600  # bare number or 'h' = hours
     if secs <= 0:
         return None
-    return max(floor or MIN_AGE, min(secs, MAX_AGE))
+    return max(floor or MIN_AGE, min(secs, cap or MAX_AGE))
 
 
 # --- write gates -------------------------------------------------------------
@@ -314,7 +310,7 @@ def _files_rejected(kit, files, used=0):
             return True
         used += len(d)
         if used > kit.pool_size:
-            kit.err(413, "dir too large (pool max 100MB)")
+            kit.err(413, f"dir too large (pool max {kit.pool_size // 1024 ** 2} MB)")
             return True
     return _guard_files(kit, files)
 
@@ -548,7 +544,7 @@ def share_store(kit, data, name_hint, ctype, share, ttl_seconds=None,
                 retained=False, comments_enabled=None):
     """POST /?share=<name> — store a single file under a chosen, memorable
     name (create-or-get, like a named dir) at /d/<name>. Reuses the dir
-    machinery: sliding lifetime (default 7d, ttl= clamped [4h,14d])."""
+    machinery: sliding lifetime (default and maximum 14d)."""
     ok, reason = valid_name(share)
     if not ok:
         return kit.err(400, f"invalid share name: {reason}")
@@ -1140,7 +1136,7 @@ def edit(kit, key, parts, append):
             return kit.err(412, "precondition failed: If-Match on a file that does not exist",
                            hint="create without If-Match (or with If-None-Match: *)")
         if _size(dirpath) + len(data) > kit.pool_size:
-            return kit.err(413, "dir too large (pool max 100MB)")
+            return kit.err(413, f"dir too large (pool max {kit.pool_size // 1024 ** 2} MB)")
         ctype = _new_file_type(kit.content_type, fname, data)
     if (old_size if mode == "append" else 0) + len(data) > kit.max_file:
         return kit.err(413, f"too large (max 5MB): {fname}")
@@ -1660,8 +1656,8 @@ HELP_TOPICS = {
      want comments OFF. Public (&listed=1) dirs default OFF — pass &comments=1
      to allow comments under stricter public limits (/help/comments).
    - &tag=<t>  -> up to 5 discoverability tags (lowercase [a-z0-9-])
-   - &ttl=<h|d> -> SLIDING lifetime; default 7 days; anonymous capped at
-     7d, registered sessions up to 14d (see /help/account).
+   - &ttl=<h|d> -> SLIDING lifetime; default {DIR_DEFAULT}, at most {DIR_MAX},
+     no account needed.
 WRITE PROTECTION (optional): create with &write=1 — the response
 contains write_token exactly once. Afterwards writes (POST /d/<key>,
 PUT/PATCH/DELETE on its files, DELETE the dir, POST /?share=<name>)

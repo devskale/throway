@@ -231,9 +231,9 @@ def test_anonymous_ttl_cap_and_authed_14d(srv, tmp_path):
 
 
 def test_dir_ttl_gate(srv):
-    st, _, b = srv.post("/?dir=1&ttl=14d", b"", AGENT)
-    assert st == 403 and "register" in json.loads(b)["error"].lower()
-    st, _, b = srv.post("/?dir=1&ttl=7d", b"", AGENT)          # dir-default bleibt anonym frei
+    st, _, b = srv.post("/?dir=1&ttl=15d", b"", AGENT)
+    assert st == 403 and "14d" in json.loads(b)["error"]
+    st, _, b = srv.post("/?dir=1&ttl=14d", b"", AGENT)          # dir-default bleibt anonym frei
     assert st == 200, b
 
 

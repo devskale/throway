@@ -1,11 +1,23 @@
 # throway — Releases
 
-**Current version:** `1.99.8`
+**Current version:** `1.99.9`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.99.9 — 2027-01-01 — Ordner leben 14 Tage, alles einstellbar
+
+- **Geändert:** Ordner leben 14 Tage ab der letzten Änderung statt 7, auch ohne
+  Konto; mehr geht nicht. Bestehende Ordner behalten ihre Zeit.
+- **Behoben:** wer einen Linknamen einträgt, sieht im Feld `Keep` die Zeit, die für
+  Ordner gilt.
+- **Neu:** `throway/config.py` sammelt alle Zeiten und Grenzen. Jede lässt sich per
+  Umgebungsvariable ändern, auch mit Einheit (`14d`, `5mb`); Texte und Hilfe nennen
+  immer den eingestellten Wert. `python store.py --config` zeigt alles.
+- **Neu:** getrennte Grenzen für Dateien ohne Konto (`THROWAWAY_FILE_MAX_TTL`) und
+  mit Konto (`THROWAWAY_FILE_ACCOUNT_MAX_TTL`).
 
 ## 1.99.8 — 2027-01-01 — Kleinere Optionen, freie Ablaufzeit
 

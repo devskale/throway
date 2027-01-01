@@ -27,6 +27,8 @@ import time
 import urllib.parse
 import urllib.request
 
+from throway import config
+
 STATE = {"status": "unknown", "source": None, "checked_at": None,
          "detail": None, "alert_error": None}
 _LOCK = threading.Lock()
@@ -47,11 +49,7 @@ def host_of(public_base):
 
 
 def _env_seconds(name, default, minimum):
-    try:
-        v = int(os.environ.get(name, "").strip() or default)
-    except ValueError:
-        v = default
-    return max(minimum, v)
+    return config.number(name, default, lo=minimum)
 
 
 def official_body(public_base, version):

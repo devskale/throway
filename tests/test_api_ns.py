@@ -57,4 +57,4 @@ def test_long_notes_are_trimmed_with_topic_pointers(srv):
         assert len(eps[k]["note"]) <= limit, (k, len(eps[k]["note"]))
         assert "/help/account" in eps[k]["note"] and "capped at 4h" in eps[k]["note"] or k == "create_dir"
     assert "Details: /help/files" in eps["upload"]["note"] and "Details: /help/dirs" in eps["create_dir"]["note"]
-    assert "capped at 7d" in eps["create_dir"]["note"] and "/help/account" in eps["create_dir"]["note"]
+    assert "at most 14d" in eps["create_dir"]["note"]

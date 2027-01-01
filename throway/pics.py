@@ -61,17 +61,17 @@ import secrets
 import threading
 import time
 
-from throway import dirs as _dirs, og, pagecsp, slugid, theme
+from throway import config, dirs as _dirs, og, pagecsp, slugid, theme
 from throway import storage as _storage
 
 # --- config (own env family, like THROWAWAY_*) ----------------------------
 
 NS = "pics"
-PICS_TTL = int(os.environ.get("THROWAWAY_PICS_TTL", "") or 90 * 24 * 3600)
-PICS_POOL = int(os.environ.get("THROWAWAY_PICS_POOL_BYTES", "") or 20 * 1024**3)
-PICS_MAX_FILE = int(os.environ.get("THROWAWAY_PICS_MAX_FILE_BYTES", "") or 30 * 1024**2)
+PICS_TTL = config.number("THROWAWAY_PICS_TTL", 90 * 24 * 3600)
+PICS_POOL = config.number("THROWAWAY_PICS_POOL_BYTES", 20 * 1024**3)
+PICS_MAX_FILE = config.number("THROWAWAY_PICS_MAX_FILE_BYTES", 30 * 1024**2)
 PICS_RETRY_AFTER = 300          # 507 Retry-After — eine Quelle, help + _err nutzen sie (CR 1.48.2)
-PICS_EDGE = int(os.environ.get("THROWAWAY_PICS_EDGE_PX", "") or 2048)
+PICS_EDGE = config.number("THROWAWAY_PICS_EDGE_PX", 2048)
 # 1.39.2: erlaubte srcset-Thumb-Breiten (?thumb=N). Der Default (thumb=1)
 # bleibt store.THUMB_PX (96px); grid-zellen liefern 3 Kandidaten.
 THUMB_WIDTHS = (160, 320, 640)
@@ -82,16 +82,16 @@ THUMB_WIDTHS = (160, 320, 640)
 # URL; eine zu kleine Quote erzwingt genau das (verifiziert).
 #   ~<420px: 2 Spalten (46vw)  |  ~420-900: 3 (30vw)  |  >900: 5-7 (17vw)
 _SIZES = "(max-width:420px) 46vw, (max-width:900px) 30vw, 17vw"
-PICS_QUALITY = int(os.environ.get("THROWAWAY_PICS_QUALITY", "") or 90)
-PICS_QUALITY_FLOOR = int(os.environ.get("THROWAWAY_PICS_QUALITY_FLOOR", "") or 65)
-PICS_TARGET = int(os.environ.get("THROWAWAY_PICS_TARGET_BYTES", "") or 1024 * 1024)  # HQ cap
-PICS_MAX_PIXELS = int(os.environ.get("THROWAWAY_PICS_MAX_PIXELS", "") or 50_000_000)
+PICS_QUALITY = config.number("THROWAWAY_PICS_QUALITY", 90)
+PICS_QUALITY_FLOOR = config.number("THROWAWAY_PICS_QUALITY_FLOOR", 65)
+PICS_TARGET = config.number("THROWAWAY_PICS_TARGET_BYTES", 1024 * 1024)  # HQ cap
+PICS_MAX_PIXELS = config.number("THROWAWAY_PICS_MAX_PIXELS", 50_000_000)
 PICS_ADMIN_TOKEN = os.environ.get("THROWAWAY_PICS_ADMIN_TOKEN", "")  # superadmin
 PICS_PAGE = 60          # gallery thumbs per page
 PICS_ADMIN_PAGE = 48    # admin thumbs per page
 PICS_JSON_CAP = 2000    # max images in agent JSON listings
-PICS_MAX_COMMENTS = int(os.environ.get("THROWAWAY_PICS_MAX_COMMENTS", "") or 500)
-PICS_COMMENT_COOLDOWN = int(os.environ.get("THROWAWAY_PICS_COMMENT_COOLDOWN", "") or 20)
+PICS_MAX_COMMENTS = config.number("THROWAWAY_PICS_MAX_COMMENTS", 500)
+PICS_COMMENT_COOLDOWN = config.number("THROWAWAY_PICS_COMMENT_COOLDOWN", 20)
 PICS_COMMENT_MAX_LEN = 500            # chars after strip
 PICS_NAME_MAX_LEN = 40                # display name cap
 PICS_LIKE_FP_CAP = 500                # visitor fingerprints kept per object
@@ -2611,7 +2611,7 @@ def api_endpoints(store_base):
             "note": "server-side import of a remote image into a gallery "
                     "(drag a picture from another site into the dropzone, or "
                     "call directly). Public http(s) hosts only, images only, "
-                    "max 30 MB — then the normal pics pipeline applies "
+                    "max {PICS_MAX_FILE_MB} MB — then the normal pics pipeline applies "
                     "(pixel rule, EXIF/GPS strip, pool).",
             "response": "same JSON as pics_upload",
         },

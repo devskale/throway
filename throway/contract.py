@@ -25,6 +25,8 @@ Interface:
                             safe to run over any note string
 """
 
+from throway import config
+
 
 def limits():
     """Alle Live-Werte als Substitutionsmap. Late-import: store.py holds
@@ -35,8 +37,13 @@ def limits():
     return {
         "PUBLIC_BASE": store.PUBLIC_BASE,
         "TTL_HOURS": store.TTL_HOURS,
-        "TTL_MAX_D": dirs.MAX_AGE // 86400,
+        "TTL_MAX_D": config.FILE_ACCOUNT_MAX_TTL // 86400,
         "DIR_DEFAULT_D": dirs.DEFAULT_AGE // 86400,
+        # 1.99.9: with their unit, for texts
+        "FILE_MIN": config.short(config.FILE_MIN_TTL), "FILE_ANON": config.short(config.FILE_MAX_TTL),
+        "FILE_MAX": config.short(config.FILE_ACCOUNT_MAX_TTL), "DIR_MIN": config.short(dirs.MIN_AGE),
+        "DIR_DEFAULT": config.short(dirs.DEFAULT_AGE), "DIR_MAX": config.short(dirs.MAX_AGE), "DIR_TOTAL": config.span(dirs.ABS_MAX),
+        "LINKS_MAX": config.LINKS_MAX, "MAIL_LINK": config.span(config.MAIL_LINK_TTL),
         "MAX_FILE_MB": store.MAX_FILE // (1024 * 1024),
         "POOL_MB": store.THROW_POOL_SIZE // (1024 * 1024),
         "RATE_LIMIT": store.RATE_LIMIT,

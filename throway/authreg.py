@@ -43,8 +43,10 @@ from typing import Optional
 
 from . import mailer
 
-TOKEN_TTL_MS = 30 * 60 * 1000
-SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000
+from throway import config
+
+TOKEN_TTL_MS = config.MAIL_LINK_TTL * 1000
+SESSION_TTL_MS = config.SESSION_TTL * 1000
 
 _USERS_FILE = None            # set via _users_file() (env at first touch)
 _store: Optional[dict] = None

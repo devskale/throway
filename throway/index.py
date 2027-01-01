@@ -28,7 +28,7 @@ page() directly (tests/test_index.py), behavior tests stay on HTTP.
 import html as _html
 import json as _json
 
-from throway import og as _og, theme
+from throway import config, og as _og, theme
 
 # same mobile/tint metas as store._META_MOBILE (shared presentation
 # constant; joins the shared-mechanics theme when candidate 4 lands)
@@ -90,8 +90,7 @@ def _params(ttl_hours):
         + tick("dirMode", "files", "Folder", "You can add files later")
         + field("createName", "open", "File", "The ending decides how it is shown", "placeholder='note.md'")
         + field("shareSel", "files open", "Link name", "The end of the link", "placeholder='random' maxlength=32")
-        + "</div><datalist id='ttls'><option>10m</option><option>1h</option><option>4h</option>"
-        "<option>24h</option><option>7d</option><option>14d</option></datalist>")
+        + "</div><datalist id='ttls'>" + "".join(f"<option>{_html.escape(c)}</option>" for c in config.TTL_CHOICES) + "</datalist>")
 
 
 def _public_discovery(stats, prefix):
@@ -136,15 +135,15 @@ def _faq(stats):
     audio = f", audio up to {stats['max_audio_mb']} MB" if stats.get("max_audio_mb") else ""
     return [
         ("Do I need an account?",
-         f"No. Files last {stats['ttl_hours']} hours, folders 7 days after the last change, photo galleries 90 days. "
-         "A free account keeps links up to 14 days."),
+         f"No. Files last {stats['ttl_hours']} hours, folders {config.span(config.DIR_DEFAULT_AGE)} after the last change, photo galleries {config.span(stats.get('pics_ttl') or 90 * 86400)}. "
+         f"You can choose less, or one view. A free account keeps files up to {config.span(config.FILE_ACCOUNT_MAX_TTL)}."),
         ("Who can see my upload?",
          "Anyone with the link, and they can change or delete it, too. Nobody else finds it unless you list it publicly."),
         ("Can I share a password?",
          "Yes, as a note. Your browser encrypts it, the key is only in the link and the server cannot read it. "
-         "It is gone after one view or 4 hours."),
+         f"It is gone after one view or {config.span(stats['ttl_hours'] * 3600)}."),
         ("How large can a file be?",
-         f"{stats['max_mb']} MB{audio}, gallery photos up to 30 MB."),
+         f"{stats['max_mb']} MB{audio}, gallery photos up to {stats.get('pics_mb') or 30} MB."),
         ("Can I upload from the command line?",
          f"Yes: curl --data-binary @notes.md '{(stats.get('public_base') or 'https://skale.dev/throway').rstrip('/')}/?name=notes.md'"),
         ("Does it work with AI agents?",
@@ -186,11 +185,11 @@ def page(stats):
                 "isAccessibleForFree": True,
                 "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
                 "featureList": [
-                    f"Disposable file uploads ({ttl_hours}h default, up to 14d with free account)",
+                    f"Disposable file uploads ({ttl_hours}h default, up to {config.short(config.FILE_ACCOUNT_MAX_TTL)} with free account)",
                     "Multi-file static web bundles under one URL",
-                    "Collaborative workspace dirs with 7-day sliding lifetime and edit history",
+                    f"Collaborative workspace dirs with {config.short(config.DIR_DEFAULT_AGE)} sliding lifetime and edit history",
                     "Markdown rendering, split editor, and element-bound review comments",
-                    "Inline video and 64 MB audiobook playback with HTTP Range/206 seeking",
+                    "Inline video and audiobook playback with HTTP Range/206 seeking",
                     "Event photo galleries with lossless EXIF stripping, likes, and stars",
                     "Self-describing JSON API and plain-text curl guide for AI agents",
                 ],
@@ -229,7 +228,7 @@ def page(stats):
          f"<script type='application/ld+json'>{ld_json}</script>"
          f"<style>{theme.TOKENS}{theme.CORE}{theme.SMALL}</style>"
          f"<link rel=stylesheet href='{prefix}/assets/{_INDEX_CSS_URL}?v={version}'>"
-         f"</head><body><main data-max-mb={stats['max_mb']} data-max-audio-mb={stats.get('max_audio_mb') or 0}>"
+         f"</head><body><main data-ttl={config.short(stats['ttl_hours'] * 3600)} data-dir-ttl={config.short(config.DIR_DEFAULT_AGE)} data-note-once={int(config.NOTE_ONCE)} data-links={config.LINKS_MAX} data-copies={config.COPIES_MAX} data-max-mb={stats['max_mb']} data-max-audio-mb={stats.get('max_audio_mb') or 0}>"
          + theme.header(prefix,
          "<div class='hauth'>"
          "<div id='hauthAnon' class='hrow'>"
@@ -244,11 +243,11 @@ def page(stats):
          "<button type=button class='popx' id='popClose' aria-label='close'>&#10005;</button></div>"
          "<div class='popmenu' id='chipMenu' hidden>"
          "<div class='who'><span class='avatar big' id='mAvatar'></span><div><div id='mWho'></div>"
-         "<small>Links can live up to 14 days</small></div></div>"
+         f"<small>Files can live up to {config.span(config.FILE_ACCOUNT_MAX_TTL)}</small></div></div>"
          "<button type=button class='menubtn' id='hLogout'>Log out</button>"
          "</div>"
          "<div class='popform' id='popSent' role='status' hidden>"
-         "<div><span id='sentLead'></span> <b id='sentTo'></b>. Open the link in it <span id='sentWhat'></span>. It is valid for 30 minutes.</div>"
+         f"<div><span id='sentLead'></span> <b id='sentTo'></b>. Open the link in it <span id='sentWhat'></span>. It is valid for {config.span(config.MAIL_LINK_TTL)}.</div>"
          "<div class='hint' id='sentMsg'></div>"
          "<button type=button id='sentOk'>OK</button>"
          "<button type=button class='switch' id='sentAgain'>Nothing there? Send it again</button>"
@@ -288,7 +287,7 @@ def page(stats):
          "</form>"
          "<div class='slot'>" + _params(ttl_hours) + "</div>"
          f"<div class='limits'>Up to {stats['max_mb']} MB per file{audio_note}. Anyone with the link can open it."
-         f" <a href='{prefix}/help/account'>Keep it up to 14 days</a></div>"
+         f" <a href='{prefix}/help/account'>Keep it up to {config.span(config.FILE_ACCOUNT_MAX_TTL)}</a></div>"
          "</div>"
          "<div class='panel' id='panel-text' role='tabpanel' aria-labelledby='tab-text' hidden>"
          "<textarea id='createText' aria-label='Note' placeholder='Write or paste a note…' rows=6></textarea>"
@@ -308,7 +307,7 @@ def page(stats):
          "<div class='panel' id='panel-gallery' role='tabpanel' aria-labelledby='tab-gallery' hidden>"
          "<div id='galDrop' class='minidrop'>"
          "<div class=big>Choose photos or drop them here</div>"
-         "<div class=sub>JPG, PNG, WebP, GIF or HEIC, up to 30 MB each</div>"
+         f"<div class=sub>JPG, PNG, WebP, GIF or HEIC, up to {stats.get('pics_mb') or 30} MB each</div>"
          "</div>"
          "<div class='galbar'>"
          "<input id='galName' type='text' placeholder='Gallery name, e.g. summer-party' maxlength=80>"
@@ -318,7 +317,7 @@ def page(stats):
          "<input id='galFile' type='file' accept='image/*' multiple class=srinput>"
          "<div id='galRows'></div>"
          "<div id='galResult'></div>"
-         "<div class='slot'></div><div class='limits'>Anyone with the link can add photos. They stay 90 days. Your admin link hides, deletes and sorts them.</div>"
+         f"<div class='slot'></div><div class='limits'>Anyone with the link can add photos. They stay {config.span(stats.get('pics_ttl') or 90 * 86400)}. Your admin link hides, deletes and sorts them.</div>"
          "</div>"
          "</div>"
          "<div id='status'></div>"

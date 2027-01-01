@@ -140,7 +140,7 @@ def test_api_notes_carry_ttl_truth(srv):
     up = eps["upload"]["note"]
     assert "capped at 4h" in up and "/help/account" in up
     assert "clamped to [4h, 14d]" not in up
-    assert "/help/account" in eps["create_dir"]["note"]
+    assert "at most 14d" in eps["create_dir"]["note"]      # 1.99.9: the same with or without an account
 
 
 def test_help_lists_account_topic(srv):

@@ -30,14 +30,11 @@ import re
 import time
 from urllib.parse import parse_qs, quote, unquote, unquote_plus
 
-from throway import dirs, pics, retain, storage as _storage, throttle, warnpage, theme
+from throway import config, dirs, pics, retain, storage as _storage, throttle, warnpage, theme
 
 
 def _env_int(name, default):
-    try:
-        return max(1, int(os.environ.get(name, "") or default))
-    except ValueError:
-        return default
+    return config.number(name, default, lo=1)
 
 
 ADMIN_TOKENS = tuple(

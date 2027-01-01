@@ -74,7 +74,7 @@ Edit any text or Markdown file right in the browser with formatting shortcuts, `
     </td>
     <td width="50%" valign="top">
       <a href="docs/screens/dir.png"><img src="docs/screens/dir.png" alt="Collaborative workspace dir with files, thumbnails, upload dropzone, history and zip download" width="100%"></a>
-      <br><sub><b>Workspace Dirs (<code>/d/&lt;key&gt;</code>)</b> — multi-file folders with 7-day sliding lifetime, per-file edit/raw/rename/delete, thumbnail previews, edit history, and one-click zip export.</sub>
+      <br><sub><b>Workspace Dirs (<code>/d/&lt;key&gt;</code>)</b> — multi-file folders with 14-day sliding lifetime, per-file edit/raw/rename/delete, thumbnail previews, edit history, and one-click zip export.</sub>
     </td>
   </tr>
 </table>
@@ -136,7 +136,7 @@ curl -X POST --data-binary @one-time.txt \
 ### Collaborative dirs & safe concurrent edits
 
 ```bash
-# Create or add to a named workspace dir (sliding 7d lifetime; comments ON by default)
+# Create or add to a named workspace dir (sliding 14d lifetime; comments ON by default)
 curl -X POST -F "f=@architecture.md" -F "f=@openapi.json" \
   "https://skale.dev/throway/?dir=1&name=api-rfc&tag=rfc"
 
@@ -203,7 +203,7 @@ Everything runs in a single Python process with isolated per-namespace locks (`t
 flowchart LR
     Client["Browser / Agent / Phone"] --> HTTP["store.py (ThreadingHTTPServer + _RequestKit)"]
     HTTP --> Guard["guard.py · retain.py · authreg.py"]
-    HTTP --> Core["Files · Bundles · /d Dirs\n100 MB LRU Pool (4h / 7d sliding)"]
+    HTTP --> Core["Files · Bundles · /d Dirs\n100 MB LRU Pool (4h / 14d sliding)"]
     HTTP --> Video["media.py (video/*)\n2 GB FIFO Ring · 5 MB/file · Range/206"]
     HTTP --> Audio["media.py (audio/*)\n2 GB FIFO Ring · 64 MB/file · Range/206"]
     HTTP --> Pics["pics.py (/pics)\n20 GB Pool · 90d · 507 on full"]
@@ -315,6 +315,8 @@ THROWAWAY_PREFIX="" THROWAWAY_PUBLIC_BASE="http://127.0.0.1:8111" \
 
 ### Key environment variables
 
+All settings with their current values: `python store.py --config`. Times and sizes take units (`15m`, `14d`, `5mb`).
+
 | Variable | Default | Purpose |
 |---|---|---|
 | `THROWAWAY_ROOT` | `/srv/storage2/throway` | Storage root directory on disk |
@@ -323,6 +325,11 @@ THROWAWAY_PREFIX="" THROWAWAY_PUBLIC_BASE="http://127.0.0.1:8111" \
 | `THROWAWAY_PUBLIC_BASE` | `https://skale.dev/throway` | Canonical public base URL for links & `/api` |
 | `THROWAWAY_RETAIN_TOKEN` | *(unset)* | Comma-separated token(s) enabling indefinite retention & admin fallback |
 | `THROWAWAY_ADMIN_TOKEN` | *(unset)* | Dedicated token(s) for `/admin` moderation |
+| `THROWAWAY_TTL_HOURS` | `4` | Default lifetime of files and notes, in hours |
+| `THROWAWAY_FILE_MAX_TTL` | `4h` | Longest lifetime of a file without an account |
+| `THROWAWAY_FILE_ACCOUNT_MAX_TTL` | `14d` | The same with a free account |
+| `THROWAWAY_DIR_DEFAULT_AGE` / `_MAX_AGE` | `14d` | Folders: default and longest time after the last change |
+| `THROWAWAY_NOTE_ONCE` | `1` | Private notes are gone after one view unless chosen otherwise |
 | `THROWAWAY_LOGIN_FAILS_PER_IP` | `10` | Failed logins per address in 15 minutes, then `429` |
 | `THROWAWAY_LOGIN_FAILS_PER_ACCOUNT` | `50` | Failed logins per account in 15 minutes, across all addresses |
 | `THROWAWAY_PRIVATE_COMMENTS_DEFAULT` | `1` | Default-on comments for private links (`0` to invert) |

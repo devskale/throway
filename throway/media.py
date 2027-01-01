@@ -51,14 +51,10 @@ import mimetypes
 import os
 import threading
 
-from throway import storage
+from throway import config, storage
 
 
-def _env_int(name, default):
-    try:
-        return int(os.environ.get(name, "") or default)
-    except ValueError:
-        return default
+_env_int = config.number
 
 
 VIDEO_POOL = _env_int("THROWAWAY_VIDEO_POOL_BYTES", 2 * 1024 ** 3)
@@ -313,8 +309,8 @@ RULES
 - Deleting a clip (DELETE /<id>) frees its slot at once.""",
     },
     "audio": {
-        "title": "Audio — audiobooks (own ring, 64 MB per file)",
-        "summary": "audio/* single files up to 64 MB — an audiobook chapter plays in the browser; own ring buffer, round robin like videos",
+        "title": f"Audio — audiobooks (own ring, {AUDIO_MAX_FILE // 1024 ** 2} MB per file)",
+        "summary": f"audio/* single files up to {AUDIO_MAX_FILE // 1024 ** 2} MB — an audiobook chapter plays in the browser; own ring buffer, round robin like videos",
         "body": """AUDIO — AUDIOBOOKS (since 1.75.0)
 
 An audiobook chapter works like a video clip, with ONE difference that

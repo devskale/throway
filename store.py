@@ -38,7 +38,7 @@ import html as _html
 from urllib.parse import unquote, quote, urlparse, urljoin
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from throway import authreg, browse, comments, contract, dirs, guard, htmlscan, index, moderation, og, options, pagecsp, pics, retain, safebrowse, slugid, storage as _storage, media, theme, throttle, warnpage, secretnote
+from throway import config, authreg, browse, comments, contract, dirs, guard, htmlscan, index, moderation, og, options, pagecsp, pics, retain, safebrowse, slugid, storage as _storage, media, theme, throttle, warnpage, secretnote
 from throway import mailer as _mailer
 
 
@@ -50,17 +50,12 @@ def _html_escape(s):
 # overridden via THROWAWAY_* env vars (e.g. in the systemd unit). Defaults
 # below are the shipped configuration.
 # ---------------------------------------------------------------------------
-def _env_int(name, default):
-    try:
-        return int(os.environ.get(name, "") or default)
-    except ValueError:
-        return default
-
+_env_int = config.number
 ROOT = os.environ.get("THROWAWAY_ROOT", "/srv/storage2/throway")
 THROW_POOL_SIZE = _env_int("THROWAWAY_POOL_BYTES", 100 * 1024 * 1024)   # 100MB rolling pool
 MAX_FILE = _env_int("THROWAWAY_MAX_FILE_BYTES", 5 * 1024 * 1024)        # 5MB
 RATE_LIMIT = _env_int("THROWAWAY_RATE_LIMIT", 100)                      # req/min per IP
-TTL_HOURS = _env_int("THROWAWAY_TTL_HOURS", 4)                          # default URL lifetime
+TTL_HOURS = config.TTL_HOURS
 try:
     SWEEP_INTERVAL = max(0.0, float(os.environ.get("THROWAWAY_SWEEP_INTERVAL", "") or 30))
 except ValueError:
@@ -184,7 +179,7 @@ def _default_hint(code):
     die Rueckfaelle fuer die wiederkehrenden Dead-ends (404/401/413/507)."""
     if code == 404:
         return ("unknown id or path — ids are opaque and objects expire "
-                f"({TTL_HOURS}h files, 7d dirs); endpoints: {PUBLIC_BASE}/api")
+                f"({TTL_HOURS}h files, {config.short(dirs.DEFAULT_AGE)} dirs); endpoints: {PUBLIC_BASE}/api")
     if code == 401:
         return ("tokens are shown exactly once at creation (dir write_token) or are "
                 "the server-side retain token; reads stay open — see "
@@ -207,7 +202,7 @@ def _html_404(msg, hint):
             f"{_META_MOBILE}<title>expired or not found — throway</title>"
             f"<style>{_BASE_CSS}</style></head><body><main>{theme.header(PREFIX)}"
             "<h1>Link expired or not found</h1>"
-            "<p>Files last 4 hours, folders 7 days.</p>"
+            f"<p>Files last {config.span(TTL_HOURS * 3600)}, folders {config.span(dirs.DEFAULT_AGE)}.</p>"
             "<div style='display:flex;gap:.6rem;flex-wrap:wrap;margin-top:1rem'>"
             f"<a class=btn href='{PREFIX}/'>Upload something</a>"
             f"<a class=back style='margin:0 .6rem' href='{PUBLIC_BASE}/help'>Help</a></div>"
@@ -247,9 +242,9 @@ _RESET_FORM = (
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.99.8"
+VERSION = "1.99.9"
 _PAGE_IMAGES = ("image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "image/svg+xml")
-TEXT_PAGE_MAX = 1_000_000                       # bigger text opens as the bare file
+TEXT_PAGE_MAX = config.TEXT_PAGE_MAX                       # bigger text opens as the bare file
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 
@@ -820,7 +815,7 @@ ALLOW_PRIVATE_FETCH = os.environ.get("THROWAWAY_ALLOW_PRIVATE_FETCH", "") == "1"
 
 # is_global sagt hier True: NAT64 bettet jede IPv4 ein, fec0::/10 ist Alt-privat
 _BLOCKED_NETS = (ipaddress.ip_network("64:ff9b::/96"), ipaddress.ip_network("fec0::/10"))
-FETCH_DEADLINE = 30     # Sekunden fuer den ganzen Rumpf; der Timeout gilt nur je Read
+FETCH_DEADLINE = config.FETCH_DEADLINE     # Sekunden fuer den ganzen Rumpf; der Timeout gilt nur je Read
 
 
 def _assert_public_host(host):
@@ -1053,28 +1048,30 @@ def _ttl_or_400(handler, qp, kind="file", single=None):
     bad_request statt stiller Default. None = Parameter nicht
     gegeben (Default gilt). False = Fehler bereits gesendet.
 
-    1.56.0 — lebenszeit-stufen: anonym darf Dateien auf 4 h und Dirs
-    auf 7 d (ihre Defaults) verlängern; darüber braucht es eine
-    registrierte Session (bis 14 d,Blueprint authreg). Authed bleibt
-    beim alten Klemm-Verhalten (still [MIN_AGE, MAX_AGE])."""
+Ohne Konto ist über der Grenze 403, mit Konto wird gekappt; die Grenzen
+    stehen in throway/config.py."""
     raw = (qp.get("ttl") or [""])[0]
     if not raw:
         return None
-    secs = dirs.parse_ttl(raw, FILE_MIN_TTL if (kind == "file" if single is None else single) else None)
+    # 1.99.9: default, anonymous cap and account cap are settings (throway/config.py)
+    is_file = kind == "file" if single is None else single
+    user = handler._session_user()
+    most = dirs.MAX_AGE if kind != "file" else config.FILE_ACCOUNT_MAX_TTL if user else config.FILE_MAX_TTL
+    floor = config.FILE_MIN_TTL if is_file else None
+    secs = dirs.parse_ttl(raw, floor, most if user else float("inf"))
     if secs is None:
         handler._err(400, "invalid ttl: " + repr(raw)
                     + " — use minutes (10m), hours (12, 12h) or days (7d)")
         return False
-    if not handler._session_user():
-        anon_cap = TTL_HOURS * 3600 if kind == "file" else 7 * 24 * 3600
-        if secs > anon_cap:
-            handler._err(403, "anonymous ttl is capped at "
-                        + (f"{TTL_HOURS}h" if kind == "file" else "7d")
-                        + " — register free (POST /api/auth/register, email)"
-                          " for up to 14d",
-                        hint=f"drop &ttl= (or stay <= {TTL_HOURS}h / 7d), or register free: "
+    if secs > most:
+        if kind != "file" or most >= config.FILE_ACCOUNT_MAX_TTL:
+            handler._err(403, f"ttl is capped at {config.short(most)}", hint=f"send ttl={config.short(most)} or less")
+        else:
+            handler._err(403, f"anonymous ttl is capped at {config.short(most)} — register free "
+                        f"(POST /api/auth/register, email) for up to {config.short(config.FILE_ACCOUNT_MAX_TTL)}",
+                        hint=f"drop &ttl= (or stay <= {config.short(most)}), or register free: "
                              f"POST {PUBLIC_BASE}/api/auth/register — see {PUBLIC_BASE}/help/account")
-            return False
+        return False
     return secs
 
 def _parse_tags(query_tags):
@@ -1111,7 +1108,7 @@ HELP = {
    GET  /<id>?raw=1   the encrypted bytes; with once=1 this deletes the note
    Read-only, no comments, never public: listed=, share=, tag=, comments=1
    and move= are 400. Lost link = lost note.
-   ttl= takes minutes (10m), hours (1h) or days; at least 1 minute.""",
+   ttl= takes minutes (10m), hours (1h) or days; at least {FILE_MIN}.""",
     },
     "overview": {
         "title": "Overview",
@@ -1160,8 +1157,8 @@ Base URL: {PUBLIC_BASE}""",
 LIFETIME (optional):
    POST {PUBLIC_BASE}/?name=x.txt&ttl=24h
    -> default is {TTL_HOURS}h; &ttl=<m|h|d> extends a single file. Anonymous
-      capped at {TTL_HOURS}h (dirs 7d); a registered session (free email
-      account, POST /api/auth/register) unlocks up to 14d and can extend
+      capped at {FILE_ANON} (dirs {DIR_MAX}); a registered session (free email
+      account, POST /api/auth/register) unlocks up to {FILE_MAX} and can extend
       existing files later via PUT /<id>?ttl=<m|h|d> (empty body).
 
 SHARE NAME (optional):
@@ -1169,7 +1166,7 @@ SHARE NAME (optional):
    -> store the upload under a chosen, memorable name (create-or-get, like a
       named dir) at /d/my-note, instead of a random slug id. Rules: 5-32 chars
       [a-z0-9-], >=1 letter, not a reserved word. Sliding lifetime (default
-      7d; anonymous &ttl= capped at 7d, registered up to 14d — /help/account).
+      {DIR_DEFAULT}, at most {DIR_MAX} after the last change).
       For markdown docs (rendering, edits,
       history) see /help/markdown.
 
@@ -1293,7 +1290,7 @@ TEXT IN THE BROWSER (since 1.99.5)
    file. ?comments=0 shows HTML without bar and comments.
    A markdown file that is only a heading and links, one per line
    ("- [Title](https://…)" or "- https://…"), shows as a list where people
-   add, edit and remove links (the page stops at 250). Anyone with the link
+   add, edit and remove links (the page stops at {LINKS_MAX}). Anyone with the link
    can edit; a dir with &write=1 is read-only without its token.""",
     },
     "edit": {
@@ -1351,12 +1348,11 @@ CREATE / PREPEND / RENAME / HISTORY / RENDER (since 1.64.0):
         "summary": "Lifetimes, sizes, pool, rate limit",
         "body": """LIMITS
 - URL lifetime:  {TTL_HOURS} hours by default; anonymous ttl= capped at
-  {TTL_HOURS}h (dirs 7d) — longer needs a free registered session
-  (POST /api/auth/register): files and dirs then live 1m to 14d,
+  {TTL_HOURS}h (dirs {DIR_MAX}) — longer needs a free registered session
+  (POST /api/auth/register): files then live {FILE_MIN} to {FILE_MAX},
   and PUT /<id>?ttl= (empty body) extends a file's life any time
-- Dir lifetime: sliding, default 7 days, MAX 14 days via ttl= (clamped
-  [1m, 14d] for registered sessions; 7d anonymous);
-  each add/edit/delete slides expires_at forward, capped at 30 days total
+- Dir lifetime: sliding, {DIR_DEFAULT} by default, {DIR_MAX} at most; ttl= sets it (from {DIR_MIN});
+  each add/edit/delete slides expires_at forward, capped at {DIR_TOTAL} total
 - Max file size: {MAX_FILE_MB} MB
 - Pool size:     {POOL_MB} MB (oldest files evicted first)
 - Video pool:    {VIDEO_POOL_H} ring buffer for video/* single files — round
@@ -1370,12 +1366,12 @@ CREATE / PREPEND / RENAME / HISTORY / RENDER (since 1.64.0):
 PERSISTENCE — how long something lives, per type (also in each response's
 \"persistence\" block):
 - single file:  {TTL_HOURS}h by default (anonymous &ttl= up to {TTL_HOURS}h;
-                registered sessions up to 14d at upload AND later via
+                registered sessions up to {FILE_MAX} at upload AND later via
                 PUT /<id>?ttl= with empty body; &share= stores it under a chosen name
-                with a sliding 7d default lifetime instead; &once=1 = burn-
+                with a sliding {DIR_DEFAULT} default lifetime instead; &once=1 = burn-
                 after-reading, auto-deletes after the first download)
-- dir:          sliding lifetime (default 7d), extendable by activity
-                (extendable_by:activity), capped at 30 days total
+- dir:          sliding lifetime (default {DIR_DEFAULT}), extendable by activity
+                (extendable_by:activity), capped at {DIR_TOTAL} total
 - bundle:       fixed {TTL_HOURS}h snapshot, not extendable (extendable_by:none)""",
     },
     "contract": {
@@ -1423,14 +1419,14 @@ HELP_ORDER.append("moderation")
 # /api, 0 in /help), obwohl sie die beworbene Nutzung (ttl=) gate-t.
 HELP["account"] = {
     "title": "Account (free email registration)",
-    "summary": "Free email account: unlocks lifetimes up to 14d (anonymous 4h / 7d)",
+    "summary": f"Free email account: files live up to {config.short(config.FILE_ACCOUNT_MAX_TTL)} (without: {config.short(config.FILE_MAX_TTL)})",
     "body": """ACCOUNT — free email registration (since 1.55.0; topic since 1.59.0)
    Anonymous use is the default and needs no account: files live {TTL_HOURS}h,
-   dirs 7d (sliding). A free account lifts ONLY the lifetime cap — nothing
+   dirs {DIR_DEFAULT} (sliding). A free account lifts ONLY the lifetime cap — nothing
    else changes (objects stay public: anyone with a URL can read/edit/delete).
 
    REGISTER   POST {PUBLIC_BASE}/api/auth/register   JSON body with "email" and
-              "passphrase" (>= 8 chars) -> verify link by mail (valid 30 min);
+              "passphrase" (>= 8 chars) -> verify link by mail (valid {MAIL_LINK});
               POST /api/auth/verify with "token", or open the link -> session cookie.
               Resend: POST /api/auth/resend with "email".
    LOGIN      POST /api/auth/login   JSON "email" + "passphrase" -> session cookie
@@ -1443,7 +1439,7 @@ HELP["account"] = {
               POST /api/auth/reset with "token" + "passphrase".
 
    WHAT IT UNLOCKS
-   - &ttl= on upload: files AND dirs up to {TTL_MAX_D} days (anonymous: {TTL_HOURS}h / 7d).
+   - &ttl= on upload: files AND dirs up to {TTL_MAX_D} days (anonymous: files {TTL_HOURS}h).
    - PUT /<id>?ttl=<m|h|d> (empty body) extends an existing file later.
    Anonymous beyond the cap -> 403 forbidden with a hint — never a silent clamp.
    SCRIPTS (since 1.62.0): the login/verify/reset JSON includes "token" —
@@ -2005,8 +2001,8 @@ class Handler(BaseHTTPRequestHandler):
             u = self._session_user()
             return self._auth_json(200, {
                 "user": u,
-                "ttl_max_anonymous": f"{TTL_HOURS}h (files) / 7d (dirs)",
-                "ttl_max_registered": "14d"})
+                "ttl_max_anonymous": f"{config.short(config.FILE_MAX_TTL)} (files) / {config.short(dirs.MAX_AGE)} (dirs)",
+                "ttl_max_registered": config.short(config.FILE_ACCOUNT_MAX_TTL)})
         if path == "/api/auth/verify":
             # menschen-tauglicher Deep-Link aus der Mail: GET setzt die
             # Session direkt (Agenten nutzen POST + JSON unten).
@@ -2018,7 +2014,7 @@ class Handler(BaseHTTPRequestHandler):
                     "to get a new one, or just log in if you already have an account.", _HOME_BTN), "text/html")
             tok = authreg.issue_session(r["user"])
             return self._send(200, _auth_page("You are logged in", "Your account is ready. "
-                              "Your links can now live up to 14 days.", _HOME_BTN), "text/html",
+                              f"Your links can now live up to {config.span(config.FILE_ACCOUNT_MAX_TTL)}.", _HOME_BTN), "text/html",
                               extra=self._session_cookie_headers(tok))
         if path == "/api/auth/reset":
             token = (qp.get("token") or [""])[0]
@@ -4142,8 +4138,8 @@ with a retain token — /help/retention).
 
 USAGE
   POST {PUBLIC_BASE}/?name=file.txt   upload a file (body = file bytes)
-  POST {PUBLIC_BASE}/?name=x&ttl=24h  longer lifetime: anonymous <= 4h (dirs 7d);
-                                      free account unlocks 14d (/help/account)
+  POST {PUBLIC_BASE}/?name=x&ttl=24h  longer lifetime: anonymous <= {config.short(config.FILE_MAX_TTL)} (dirs {config.short(dirs.MAX_AGE)});
+                                      free account unlocks {config.short(config.FILE_ACCOUNT_MAX_TTL)} (/help/account)
   POST {PUBLIC_BASE}/?share=my-note   upload under a chosen name -> /d/my-note
   POST {PUBLIC_BASE}/?once=1          burn-after-reading (auto-delete after 1 download)
   POST {PUBLIC_BASE}/?name=doc.md     upload markdown -> renders as an HTML
@@ -4437,7 +4433,7 @@ document.getElementById('copy').onclick = function() {{
                     "method": "POST",
                     "url": PUBLIC_BASE + "/?name=<filename>[&ttl=<m|h|d>][&share=<name>][&once=1][&secret=1][&listed=1][&comments=0|1][&slug=1]",
                     "body": "raw file bytes (or multipart/form-data with a file part)",
-                    "note": "POST a file (raw/multipart), get a URL (&slug=1). Comments default ON on private uploads (&comments=0 disables; listed=1 defaults OFF). &ttl= capped at {TTL_HOURS}h (account: {TTL_MAX_D}d, /help/account). &share=, &once=1, &secret=1 (encrypted note, /help/secret), retain token. Edits: ETag/If-Match. Details: /help/files, /help/comments",
+                    "note": "POST a file (raw/multipart), get a URL (&slug=1). Comments default ON on private uploads (&comments=0 disables; listed=1 defaults OFF). &ttl= capped at {FILE_ANON} (account: {FILE_MAX}, /help/account). &share=, &once=1, &secret=1 (encrypted note, /help/secret), retain token. Edits: ETag/If-Match. Details: /help/files, /help/comments",
                     "response": {"id": "str", "url": "str", "size": "int", "name": "str", "content_type": "str", "editable": "bool (content: text payload, PUT/PATCH work)", "writable": "bool (permission: writes accepted without token)", "listed": "bool (listed in the public index /browse)", "comments_enabled": "bool (default true on private uploads, false on listed=1; override with &comments=0|1)", "tags?": ["str"], "persistence": {"type": "single|dir|bundle", "expires_at": "str|null", "extendable_by": "none|activity", "max_age": "int|null", "retention?": "indefinite"}, "expires_in": "int|null", "expires_at": "str|null"},
                 },
                 "upload_bundle": {
@@ -4455,7 +4451,7 @@ document.getElementById('copy').onclick = function() {{
                 "set_options": {"method": "POST", "url": PUBLIC_BASE + "/<id>?once=1[&ttl=<m|h|d>][&listed=1]", "note": "change the options of an EXISTING file, bundle (/<id>) or dir (/d/<key>, empty body). listed=, once= (single files) and ttl= (from now; same caps as on upload) keep the link and can be combined. See /help/files.", "response": {"id": "str", "url": "str", "listed": "bool", "once?": True, "expires_at": "str"}},
                 "move": {"method": "POST", "url": PUBLIC_BASE + "/<id>?move=<name>", "note": "give an EXISTING object the link /d/<name> and END the old one: a file or bundle becomes a dir (move=1: generated key), a dir (/d/<key>?move=<name>) is renamed. Sent on its own; a taken name -> 400, never a merge; files and bundles with comments stay put. See /help/files.", "response": {"id": "str", "url": "str", "dir": True, "expires_at": "str"}},
                 "download_bundle_file": {"method": "GET", "url": PUBLIC_BASE + "/<id>/<filename>", "note": "serve a single file from a bundle (Range/206 supported); append &thumb=1 for a small cached WebP preview (raster images only; falls back to the original bytes)"},
-                "create_dir": {"method": "POST", "url": PUBLIC_BASE + "/?dir=1[&name=<name>][&listed=1][&comments=0|1][&tag=<tag>][&ttl=<m|h|d>][&write=1|<token>][&slug=1]", "note": "create a dir — unnamed (&slug=1) or named (create-or-get, 5-32 chars [a-z0-9-]); flags (listed, comments, tag, ttl, write, show) apply on first creation only. Comments default ON on private dirs (&comments=0 disables; listed=1 defaults OFF, &comments=1 allows). ttl {DIR_DEFAULT_D}d (capped at 7d, account: {TTL_MAX_D}d, /help/account); &write=1; &show=1. Add: POST /d/<key>[?create=1&comments=0|1]. Details: /help/dirs, /help/comments", "response": {"id": "str", "url": "str", "dir": True, "editable": False, "writable": "bool (permission: true = open dir, writes without token; false = write/retain token needed — NEVER read-only)", "comments_enabled": "bool (default true on private dirs, false on listed=1; override with &comments=0|1)", "persistence": {"type": "dir", "expires_at": "str", "extendable_by": "activity", "max_age": "int"}, "files": [{"name": "str", "url": "str", "size": "int", "content_type": "str", "editable": "bool"}], "expires_at": "str", "max_age": "int", "name": "str?", "listed": "bool?", "open?": "bool (show-dir)", "tags": ["str"]}},
+                "create_dir": {"method": "POST", "url": PUBLIC_BASE + "/?dir=1[&name=<name>][&listed=1][&comments=0|1][&tag=<tag>][&ttl=<m|h|d>][&write=1|<token>][&slug=1]", "note": "create a dir — unnamed (&slug=1) or named (create-or-get, 5-32 chars [a-z0-9-]); flags (listed, comments, tag, ttl, write, show) apply on first creation only. Comments default ON on private dirs (&comments=0 disables; listed=1 defaults OFF, &comments=1 allows). ttl {DIR_DEFAULT_D}d (at most {DIR_MAX}); &write=1; &show=1. Add: POST /d/<key>[?create=1&comments=0|1]. Details: /help/dirs, /help/comments", "response": {"id": "str", "url": "str", "dir": True, "editable": False, "writable": "bool (permission: true = open dir, writes without token; false = write/retain token needed — NEVER read-only)", "comments_enabled": "bool (default true on private dirs, false on listed=1; override with &comments=0|1)", "persistence": {"type": "dir", "expires_at": "str", "extendable_by": "activity", "max_age": "int"}, "files": [{"name": "str", "url": "str", "size": "int", "content_type": "str", "editable": "bool"}], "expires_at": "str", "max_age": "int", "name": "str?", "listed": "bool?", "open?": "bool (show-dir)", "tags": ["str"]}},
                 "add_to_dir": {"method": "POST", "url": PUBLIC_BASE + "/d/<key>[?url=<url>]", "body": "multipart/form-data file parts, or a raw body (filename from ?name=, default: the dir name)", "note": "add files to a dir; &url=<url> (since 1.99.2) fetches one public http(s) address into it instead of a body, a taken name gets a number unless you pass &name=; slides expires_at forward by ttl; 401 without the X-Throway-Write token when the dir is write-protected; 404 + hint when the dir does not exist — ?create=1 creates a missing named dir and adds the parts in one call (pass &comments=0 to disable default-on private comments on creation); raw-body content type comes from the request or is guessed from the filename (1.58.1)"},
                 "get_dir": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>", "note": "JSON listing for agents, HTML page for browsers"},
                 "get_dir_file": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>/<file>", "note": "fetch one file from a dir (Range/206 supported); append &thumb=1 for a small cached WebP preview (raster images only; falls back to the original bytes)"},
@@ -4559,6 +4555,7 @@ document.getElementById('copy').onclick = function() {{
             "prefix": PREFIX,
             "public_base": PUBLIC_BASE,
             "max_mb": MAX_FILE // (1024 * 1024),
+            "pics_ttl": pics.PICS_TTL, "pics_mb": pics.PICS_MAX_FILE // (1024 * 1024),
             "agent_description": self._agent_description(),
         }
         _pub = browse.home_lists(self._kit(), ttl_hours=TTL_HOURS, limit=5)
@@ -4644,6 +4641,9 @@ class StoreServer(ThreadingHTTPServer):
 
 if __name__ == "__main__":
     os.makedirs(ROOT, exist_ok=True)
+    if "--config" in sys.argv:                  # 1.99.9: every setting and its value
+        print(config.table())
+        sys.exit(0)
     sweep()
     try:                                        # 1.40.0: fehlende Thumbs nachreichen
         pics.set_thumb_maker(_make_thumb)

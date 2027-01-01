@@ -19,17 +19,12 @@ throway.og) so shared doc links preview on X/Slack/Discord.
 
 import html as _html
 import json as _json
-import os as _os
 import re
 
-from throway import og as _og, pagecsp, theme
+from throway import config, og as _og, pagecsp, theme
 
 
-def _env_bool(name, default):
-    raw = _os.environ.get(name)
-    if raw is None or raw == "":
-        return default
-    return raw.strip().lower() not in ("0", "false", "no", "off")
+_env_bool = config.flag
 
 
 MD_EDIT_BAR = _env_bool("THROWAWAY_MD_EDIT_BAR", True)
@@ -273,7 +268,7 @@ def _blocks(lines):
     return "".join(out), first_h1
 
 
-LINKS_MAX = 250
+LINKS_MAX = config.LINKS_MAX
 _LINK_ITEM_RE = re.compile(r"^[-*+] +(?:\[([^\[\]]+)\]\((https?://[^\s()]+)\)|(https?://[^\s<>\"']+))\s*$")
 
 

@@ -9,19 +9,17 @@ Interface: net_key(ip), attempt(area, ip, account) -> seconds to wait (0 = go),
 forgive(area, ip, account) after a success.
 """
 import ipaddress
-import os
 import threading
 import time
 
+from throway import config
+
 
 def _env(name, default):
-    try:
-        return max(1, int(os.environ.get(name, "") or default))
-    except ValueError:
-        return default
+    return config.number(name, default, lo=1)
 
 
-WINDOW = 900
+WINDOW = config.LOGIN_WINDOW
 PER_NET = _env("THROWAWAY_LOGIN_FAILS_PER_IP", 10)
 # High on purpose: a low value would let anyone lock a stranger out. A password
 # reset signs in without passing here.

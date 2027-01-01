@@ -15,7 +15,7 @@ are deleted. No auth required.
 |---|---|
 | URL lifetime | 4 hours (14400s) default — single files & bundles |
 | Single-file lifetime | default 4h; `ttl=` override clamped to [4h, 14d] (max 14 days) |
-| Dir lifetime | fixed, default 7 days (**max 14 days**: `ttl=` clamp [4h, 14d]) |
+| Dir lifetime | fixed, default 14 days (**max 14 days**: `ttl=` clamp [4h, 14d]) |
 | Dir history | last 50 edits per dir |
 | Max file size | 5 MB — audio files (audiobooks) up to 64 MB |
 | Pool size | 100 MB (oldest files evicted first) |

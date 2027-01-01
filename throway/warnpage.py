@@ -26,10 +26,10 @@ import os
 import secrets
 from urllib.parse import quote, unquote, urlparse
 
-from throway import guard, og, theme
+from throway import config, guard, og, theme
 
-COOKIE_DAYS = 7
-AUTO_SECONDS = 3
+COOKIE_DAYS = config.WARN_DAYS
+AUTO_SECONDS = config.WARN_SECONDS
 
 
 def cookie_name(kind, obj_id):

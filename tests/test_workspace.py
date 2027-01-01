@@ -243,7 +243,7 @@ def test_polish_161(srv):
     assert ">Photos</button>" in h                                    # 1.84.0: Alltagswort statt "Pics"
     import re as _re
     human = _re.sub(r"<details class='agents'>.*?</details>", "", h, flags=_re.S)
-    assert "ttl=" not in human                                        # kein Jargon in Menschen-Text
+    assert "ttl=" not in human.replace("data-ttl=", "").replace("data-dir-ttl=", "")                                        # kein Jargon in Menschen-Text
     assert h.count(">v" + store_version(srv)) == 1 and h.index("class='status'") > h.index("<nav class='links'")
     assert "Choose files or drop them here" in h and "class='pastehint'" in h
     assert "All galleries" in h

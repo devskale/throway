@@ -12,10 +12,10 @@ purpose: docs-drift incidents have proven the copy wrong twice.
 
 ```
 Base URL:  https://skale.dev/throway
-Lifetime:  4 hours (files auto-delete); dirs 7d sliding; retained = never
+Lifetime:  4 hours (files auto-delete); dirs 14d sliding; retained = never
 Auth:      none required for the base service. Two opt-in gates: retain
            token for indefinite objects; free email registration
-           (POST /api/auth/register) for lifetimes beyond 4h/7d (up to 14d)
+           (POST /api/auth/register) for file lifetimes beyond 4h (up to 14d)
 HTML:      renders as a page only with identity (retain token or account
            session, since 1.71.0); anonymous HTML is delivered as a download
 Comments:  ON by default on private (unlisted) uploads & dirs — pass
@@ -128,10 +128,10 @@ Full table: `GET /help/errors`.
   a red browser warning until a Search Console review clears them — read it
   before handing out URLs. Details: **`GET /help/safebrowsing`**.
 - **Lifetime:** files/bundles default 4h; anonymous `ttl=` is capped at
-  4h (dirs 7d) — a free account (`POST /api/auth/register`, see
+  4h (dirs 14d) — a free account (`POST /api/auth/register`, see
   `/help/account`) unlocks up to 14d. Beyond the cap → 403 with `hint`, never
   a silent clamp.
-  Dirs: sliding 7d default (every add/edit/delete slides `expires_at`
+  Dirs: sliding 14d default (every add/edit/delete slides `expires_at`
   forward, capped 14d per slide / max age overall). `once=1` =
   burn-after-reading (single files only — not with `&share=`, not with
   retention).

@@ -5,6 +5,7 @@
 
   /* Works under any mount point: '' at root, '/throway' behind the proxy. */
   var PREFIX = location.pathname.replace(/\/+$/, '');
+  var CFG = document.querySelector('main').dataset;      /* the settings, from throway/config.py */
   var MAX_MB = +(document.querySelector('main') && document.querySelector('main').dataset.maxMb) || 5;
   /* 1.75.0: audiobooks (audio/*) may exceed the ordinary cap — the server's
      audio cap comes from the page (data-max-audio-mb); every other file keeps MAX_MB. */
@@ -21,10 +22,10 @@
   onceSel.addEventListener('change', function () { onceSet = true; });
   function paramsState() {
     var at = currentTab === 'text' && createOpen.checked ? 'open' : currentTab;
-    if (!onceSet) onceSel.checked = at === 'text';
+    if (!onceSet) onceSel.checked = at === 'text' && CFG.noteOnce === '1';
     document.querySelector('#panel-' + (currentTab === 'text' ? 'text' : currentTab) + ' .slot').appendChild(paramLine);
     [].forEach.call(paramLine.querySelectorAll('[data-for]'), function (f) { f.hidden = f.getAttribute('data-for').split(' ').indexOf(at) < 0; });
-    ttlSel.placeholder = currentTab === 'files' && dirMode.checked ? '7d' : '4h';
+    ttlSel.placeholder = at === 'files' && (dirMode.checked || shareSel.value.trim()) || at === 'open' && shareSel.value.trim() ? CFG.dirTtl : CFG.ttl;
     $('noteHint').textContent = createOpen.checked ? 'Anyone with the link can read and edit it. # makes a heading, - a list.'
       : 'Encrypted in your browser. Only the full link opens it.';
   }
@@ -40,6 +41,7 @@
   }
   createOpen.addEventListener('change', paramsState);
   dirMode.addEventListener('change', paramsState);
+  shareSel.addEventListener('input', paramsState);
 
   /* --- upload type tabs (segmented control) ---
      SOTA rules applied: unmistakable active state (pill + weight), instant
@@ -76,7 +78,7 @@
   /* --- link tab (1.99.2): one address = a short link or a copy, several =
      a list page or a folder with the copies --- */
   var linkUrls = $('linkUrls'), linkName = $('linkName'), linkGo = $('linkGo'), linkHint = $('linkHint');
-  var MAX_LINKS = 250, MAX_COPIES = 20;
+  var MAX_LINKS = +CFG.links, MAX_COPIES = +CFG.copies;
   function linkCopy() { return document.querySelector('[name=linkMode]:checked').value === 'copy'; }
   /* "Title | address", an address, or several in one line; example.com works, too */
   function parseLinks(text) {
@@ -109,7 +111,7 @@
     linkName.setAttribute('aria-label', linkName.placeholder);
     linkHint.textContent = copy
       ? (many ? 'A folder with a copy of each address' : 'A copy of this page or file') + ', without what it links to. Up to ' + MAX_MB + ' MB each.'
-      : many ? 'One page with up to 250 links. Anyone with the link can edit it.' : 'Shows where it leads before it opens. More lines make a list.';
+      : many ? 'One page with up to ' + MAX_LINKS + ' links. Anyone with the link can edit it.' : 'Shows where it leads before it opens. More lines make a list.';
   }
   linkUrls.addEventListener('input', linkState);
   [].forEach.call(document.querySelectorAll('[name=linkMode]'), function (r) { r.addEventListener('change', linkState); });

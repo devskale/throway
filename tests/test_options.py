@@ -97,7 +97,7 @@ def test_dir_options_and_rename(srv):
     k = d["id"]
     st, r = _post(srv, f"/d/{k}?listed=1&ttl=12h")
     assert st == 200 and r["listed"] and r["max_age"] == 12 * 3600 and abs(_left(r) - 12 * 3600) < 30
-    assert _post(srv, f"/d/{k}?ttl=14d")[0] == 403 and _post(srv, f"/d/{k}?once=1")[0] == 400
+    assert _post(srv, f"/d/{k}?ttl=15d")[0] == 403 and _post(srv, f"/d/{k}?once=1")[0] == 400
     assert _post(srv, f"/d/{k}/comments", {**AGENT, "Content-Type": "application/json"}, b'{"target":"#a","text":"x"}')[0] == 403
     _post(srv, f"/d/{k}?comments=1")
     assert _post(srv, f"/d/{k}/comments", {**AGENT, "Content-Type": "application/json"}, b'{"target":"#a","text":"x"}')[0] in (200, 201)

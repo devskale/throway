@@ -45,24 +45,15 @@ import secrets
 import threading
 import time
 
-from throway import dirs as _dirs
+from throway import config, dirs as _dirs
 from throway import htmlscan
 from throway import storage as _storage
 
 
-def _env_int(name, default):
-    try:
-        raw = os.environ.get(name)
-        return int(raw) if raw not in (None, "") else default
-    except (TypeError, ValueError):
-        return default
+_env_int = config.number
 
 
-def _env_bool(name, default):
-    raw = os.environ.get(name)
-    if raw is None or raw == "":
-        return default
-    return raw.strip().lower() not in ("0", "false", "no", "off")
+_env_bool = config.flag
 
 
 # Private / default limits (all env-tunable)
