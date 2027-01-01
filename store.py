@@ -38,7 +38,7 @@ import html as _html
 from urllib.parse import unquote, quote, urlparse, urljoin
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from throway import config, forever, authreg, browse, comments, contract, dirs, guard, htmlscan, index, moderation, og, options, pagecsp, pics, retain, safebrowse, slugid, storage as _storage, media, theme, throttle, views, warnpage, secretnote
+from throway import config, forever, authreg, browse, comments, contract, dirs, guard, helptext, htmlscan, index, moderation, og, options, pagecsp, pics, retain, safebrowse, slugid, storage as _storage, media, theme, throttle, views, warnpage, secretnote
 from throway import mailer as _mailer
 
 
@@ -242,7 +242,7 @@ _RESET_FORM = (
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.99.19"
+VERSION = "1.99.20"
 _PAGE_IMAGES = ("image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "image/svg+xml")
 TEXT_PAGE_MAX = config.TEXT_PAGE_MAX                       # bigger text opens as the bare file
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
@@ -4400,11 +4400,8 @@ WHERE TO GET MORE
         }).replace("<", "\\u003c")
         esc = _html_escape(body)
         siblings = "".join(
-            f'<a{' class="cur"' if k == key else ""} href="{PREFIX}/help/{_html_escape(k)}">{_html_escape(k)}</a>'
+            f'<a{' class="cur"' if k == key else ""} href="{PREFIX}/help/{_html_escape(k)}">{_html_escape(HELP[k]["title"])}</a>'
             for k in HELP_ORDER
-        )
-        ahint = _agent_hint(
-            f"curl -A curl {PUBLIC_BASE}/help/{key}             # this topic as plain text",
         )
         h = ("<!doctype html><html lang=en><head><meta charset=utf-8>"
              f"{_META_MOBILE}"
@@ -4416,16 +4413,17 @@ WHERE TO GET MORE
              f"<style>{_BASE_CSS}"
              ".crumb{font-size:.95rem;color:var(--muted);margin-bottom:.5rem;display:flex;gap:.4rem}"
              "pre{white-space:pre-wrap;overflow-x:auto;font:13px/1.65 var(--mono);background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:1.2rem}"
+             "ul.plain{border:0;max-width:62ch}ul.plain li{display:block;border:0;padding:.3rem 0}"
              "nav.topics{display:flex;flex-wrap:wrap;gap:0 1.2rem;margin-top:1.8rem;padding-top:.8rem;border-top:1px solid var(--line)}"
              "nav.topics a{font-size:.95rem;color:var(--muted);text-decoration:none;min-height:40px;display:inline-flex;align-items:center}"
              "nav.topics a:hover,nav.topics .cur{color:var(--ink)}nav.topics .cur{font-weight:600}"
              f"</style></head><body><main>{theme.header(PREFIX)}"
              f"<nav class=crumb aria-label='Breadcrumb'><a href='{PREFIX}/'>throway</a><span>/</span>"
-             f"<a href='{PREFIX}/help'>help</a><span>/</span><span>{_html_escape(key)}</span></nav>"
+             f"<a href='{PREFIX}/help'>Help</a><span>/</span><span>{_html_escape(title)}</span></nav>"
              f"<h1>{_html_escape(title)}</h1>"
-             f"<p class=lead>{_html_escape(summary)}</p>"
-             f"<pre>{esc}</pre>"
-             f"{ahint}"
+             f"<ul class=plain>{''.join(f'<li>{_html_escape(x)}</li>' for x in helptext.plain(key, contract.limits()))}</ul>"
+             f"<details class=agenthint{' open' if key in ('contract', 'errors') else ''}><summary>For scripts and agents</summary>"
+             f"<pre>{esc}</pre></details>"
              f"<nav class=topics aria-label='All help topics'>{siblings}</nav>"
              "</main></body></html>")
         self._send(200, h, "text/html; charset=utf-8", {"Vary": "User-Agent, Accept"})

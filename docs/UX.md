@@ -78,6 +78,8 @@ Auf der Startseite ist das Logo größer (`2.15rem`, am Handy `1.85rem`). Dort e
   `Comments`, `Folder`, `Custom link`. Nachher ändern geht mit denselben Namen.
 - **Leer:** ein Satz, was fehlt, und wenn möglich der Weg dorthin.
 - **Für Agenten:** zugeklappt am Seitenende, `For scripts and agents`.
+- **Hilfe:** oben drei bis fünf einfache Sätze (`throway/helptext.py`), die Technik zugeklappt darunter.
+  Agenten bekommen nur den technischen Text.
 
 ## Verhalten
 

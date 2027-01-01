@@ -1,11 +1,18 @@
 # throway — Releases
 
-**Current version:** `1.99.19`
+**Current version:** `1.99.20`
 
 **Disposable File Sharing, Temp URLs & Agent API.** Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.99.20 — 2027-01-01 — Hilfe in einfachen Sätzen
+
+- **Neu:** jedes Hilfethema beginnt mit wenigen einfachen Sätzen für Menschen. Der technische Teil
+  steht zugeklappt darunter.
+- **Unverändert:** Agenten und Skripte bekommen unter derselben Adresse genau den bisherigen Text.
+- **Geändert:** die Themenliste am Seitenende zeigt Titel statt interner Namen.
 
 ## 1.99.19 — 2027-01-01 — Für Agenten: nichts wird mehr still ignoriert
 
