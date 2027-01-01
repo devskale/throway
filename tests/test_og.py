@@ -208,8 +208,8 @@ def test_dir_page_carries_card(srv):
     srv.post(f"/d/{key}", data=body, headers={**AGENT, "Content-Type": ctype})
     st, h, page = srv.get(f"/d/{key}", headers=BROWSER)
     assert st == 200
-    assert b'property="og:title" content="Dir ' in page
-    assert b"content=\"1 file in a throway dir" in page
+    assert b'property="og:title" content="ogcard-' in page
+    assert b"content=\"Folder with 1 file: n.txt" in page
     assert b'property="og:url" content="https://skale.dev/throway/d/' in page
 
 
@@ -231,3 +231,47 @@ def test_dir_html_file_crawler_card(srv):
     assert srv.get(f"/d/{key}/doc.html?comments=0", headers=BROWSER)[2] == HTML
     assert srv.get(f"/d/{key}/doc.html", headers=AGENT)[2] == HTML
     srv.delete(f"/d/{key}", headers=AGENT)
+
+
+# --- 1.99.0: cards for plain files ------------------------------------------
+
+def test_crawlers_get_a_card_for_files_people_get_the_file(srv):
+    from test_pics import jpeg
+    x = {"User-Agent": "Twitterbot/1.0", "Accept": "*/*"}
+    img = jpeg()
+    _, d = srv.jpost("/?name=cat.jpg", data=img, headers=AGENT)
+    st, hd, b = srv.get("/" + d["id"], headers=x)
+    h = b.decode()
+    assert st == 200 and hd["Content-Type"].startswith("text/html") and "summary_large_image" in h
+    assert 'og:title" content="cat.jpg"' in h and f'og:image" content="{d["url"]}?raw=1"' in h
+    assert srv.get(f"/{d['id']}?raw=1", headers=x)[2] == img                 # the image itself
+    for who in (BROWSER, AGENT, {"User-Agent": "Slackbot-LinkExpanding 1.0"}):
+        assert srv.get("/" + d["id"], headers=who)[2] == img
+    _, t = srv.jpost("/?name=a%3Cb.txt", data=b"first line <b>\nsecond", headers=AGENT)
+    h = srv.get("/" + t["id"], headers=x)[2].decode()
+    assert "first line &lt;b&gt;" in h and "<b>" not in h
+    _, m = srv.jpost("/?name=n.md", data=b"# Big plan\n\nSoon.", headers=AGENT)
+    assert 'og:title" content="Big plan"' in srv.get("/" + m["id"], headers=x)[2].decode()      # Accept: */*
+
+
+
+def test_a_preview_does_not_burn_a_once_link(srv):
+    _, d = srv.jpost("/?name=secret.txt&once=1", data=b"top secret", headers=AGENT)
+    for ua in ("Twitterbot/1.0", "Slackbot-LinkExpanding 1.0", "WhatsApp/2.0", "TelegramBot (like TwitterBot)"):
+        h = srv.get("/" + d["id"], headers={"User-Agent": ua})[2].decode()
+        assert "One-time link" in h and "secret" not in h
+    assert srv.get("/" + d["id"], headers=AGENT)[2] == b"top secret"
+    assert srv.get("/" + d["id"], headers=AGENT)[0] == 404
+
+
+def test_dir_card_shows_its_first_image_and_robots_lets_previews_in(srv):
+    from test_pics import jpeg
+    body, ctype = multipart([("a.txt", b"x", "text/plain"), ("pic 1.jpg", jpeg(), "image/jpeg")])
+    srv.post("/?dir=1&name=card-dir", data=body, headers={**AGENT, "Content-Type": ctype})
+    h = srv.get("/d/card-dir", headers=TWBOT)[2].decode()
+    assert 'og:title" content="card-dir"' in h and "Folder with 2 files: a.txt, pic" in h
+    url = h.split('og:image" content="')[1].split('"')[0]
+    st, hd, _ = srv.get(url[url.index("/d/"):], headers=TWBOT)
+    assert st == 200 and hd["Content-Type"] == "image/jpeg"
+    r = srv.get("/robots.txt", headers=AGENT)[2].decode()
+    assert r.index("User-agent: Twitterbot") < r.index("User-agent: *") and "Disallow" not in r[:r.index("User-agent: *")]

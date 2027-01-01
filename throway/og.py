@@ -30,6 +30,12 @@ OG_IMAGE = os.environ.get("THROWAWAY_OG_IMAGE", "https://skale.dev/og-throway.pn
 CRAWLER_UAS = ("twitterbot", "facebookexternalhit", "slackbot", "discordbot",
                "whatsapp", "telegrambot", "linkedinbot", "embedly", "vkshare")
 
+# These show nothing for a bare file, only for a page with a card (1.99.0).
+# The others preview images on their own and keep getting the file.
+FILE_CARD_UAS = ("twitterbot", "facebookexternalhit", "linkedinbot")
+_IMAGE_OK = ("image/jpeg", "image/png", "image/webp", "image/gif")
+_IMAGE_MAX = 4_900_000                  # X takes images up to 5 MB
+
 _TITLE_END_RE = re.compile(rb"</title\s*>", re.I)
 _CARD_RE = re.compile(rb"(?:og:title|og:image|twitter:card)", re.I)
 
@@ -46,6 +52,25 @@ def is_crawler(ua):
     """True for social-card crawlers (Twitterbot, facebookexternalhit, …)."""
     ua = (ua or "").lower()
     return any(c in ua for c in CRAWLER_UAS)
+
+
+def wants_file_card(ua):
+    """True for crawlers that need a page to show a preview of a file."""
+    ua = (ua or "").lower()
+    return any(c in ua for c in FILE_CARD_UAS)
+
+
+def image_for(url, ctype, size):
+    """The preview image for an image file: itself (?raw=1 = the bytes, also
+    for crawlers). None = the brand card."""
+    return url + "?raw=1" if ctype in _IMAGE_OK and (size or 0) <= _IMAGE_MAX else None
+
+
+def page(title, description, url, image=None):
+    """A page that is only a card. People and scripts never get it."""
+    return ("<!doctype html><html lang=en><head><meta charset=utf-8>"
+            f"<title>{_esc(title)}</title>{meta(title, description, url, image)}</head>"
+            f"<body><a href=\"{_esc(url)}\">{_esc(title)}</a></body></html>")
 
 
 def _esc(s):

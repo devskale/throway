@@ -800,6 +800,7 @@ def listing(kit, key, dirpath, meta):
         f"curl -A curl {durl}/history                  # edit history (JSON)",
     )
     n = len(rows)
+    cover = next(filter(None, (og.image_for(f"{durl}/{quote(f)}", ct, s) for f, s, ct in rows)), None)
     exp = meta.get("expires")
     if meta.get("retain"):
         when = "never (retained)"
@@ -818,10 +819,9 @@ def listing(kit, key, dirpath, meta):
     home = kit.public_base + "/"
     h = ("<!doctype html><html lang=en><head><meta charset=utf-8>"
          f"{kit.meta_mobile}"
-         + og.meta(title="Dir " + title,
-                   description=(f"{n} file{'s' if n != 1 else ''} "
-                                "in a throway dir — add, edit and delete over time."),
-                   url=durl)
+         + og.meta(title=title,
+                   description=f"Folder with {n} file{'s' if n != 1 else ''}: {', '.join(r[0] for r in rows[:4])}{' …' if n > 4 else ''}" if n else "Empty folder",
+                   url=durl, image=cover)
          + f"<base href='{kit.prefix}/{NS}/{key}/'>"
          f"<title>throway dir {title}</title>"
          f"<style>{kit.base_css}"

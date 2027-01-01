@@ -1,11 +1,21 @@
 # throway — Releases
 
-**Current version:** `1.98.0`
+**Current version:** `1.99.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.99.0 — 2027-01-01 — Gute Link-Vorschauen
+
+- **Neu:** X, Facebook und LinkedIn zeigen auch für einzelne Dateien eine
+  Karte, Bilder mit sich selbst als Vorschau. `?raw=1` bleibt die Datei.
+- **Neu:** Ordner zeigen ihr erstes Bild, ihren Namen und die Dateien.
+- **Behoben:** ein Einmal-Link war schon verbraucht, sobald ihn jemand in einem
+  Chat oder auf X gepostet hat. Der Abruf für die Vorschau zählt nicht mehr.
+- **Behoben:** Markdown-Seiten hatten auf X keine Karte.
+- **Geändert:** die eigene `robots.txt` lässt die Vorschau-Abrufe zu.
 
 ## 1.98.0 — 2027-01-01 — Share überall
 

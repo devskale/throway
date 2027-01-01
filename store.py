@@ -248,7 +248,7 @@ _RESET_FORM = (
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.98.0"
+VERSION = "1.99.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -1250,7 +1250,10 @@ STORE A URL AS A DOCUMENT (link doc):
    Rendered .md pages, dir pages and bundle index pages embed it for
    every browser; raw .html files get it injected only for card crawlers
    (Twitterbot, facebookexternalhit, Slackbot, Discordbot, ...) — a page
-   with its own og: tags keeps them. Browsers/agents: unchanged bytes.""",
+   with its own og: tags keeps them. Browsers/agents: unchanged bytes.
+   Since 1.99.0 X, Facebook and LinkedIn also get a card for plain files
+   (an image shows itself; ?raw=1 is always the file), and fetching a
+   preview never uses up a once=1 link.""",
     },
     "edit": {
         "title": "Edit / append text",
@@ -2381,7 +2384,8 @@ class Handler(BaseHTTPRequestHandler):
         query = self.path.split("?", 1)[1] if "?" in self.path else ""
         if "raw=1" in query or "download=1" in query:
             return False
-        return "text/html" in (self.headers.get("Accept") or "")
+        return ("text/html" in (self.headers.get("Accept") or "")
+                or og.is_crawler(self.headers.get("User-Agent")))       # Twitterbot sends */*
 
     def _maybe_serve_markdown(self, fp, ctype, orig, fid, meta=None, edit_url=None,
                               history_url=None, scope="file", key=None):
@@ -2448,6 +2452,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _serve_open(self, f, fp, ctype, orig, force_dl, fid, cache, renderable, meta, scope, key):
         size = os.fstat(f.fileno()).st_size
+        if self._file_card(f, ctype, orig or fid, size):
+            return
         is_inline = any(ctype.startswith(p) for p in INLINE_TYPES)
         # 1.71.0: HTML ohne Identitaet im Manifest ist ein Download, keine Seite
         if not renderable and guard.is_document_html(ctype):
@@ -2568,6 +2574,23 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(html)
+
+    def _file_card(self, f, ctype, name, size):
+        """1.99.0: X & co. show nothing for a bare file. They get a page with
+        a card instead; ?raw=1 stays the file. True = answered."""
+        q = self.path.partition("?")[2].split("&")
+        if (not og.wants_file_card(self.headers.get("User-Agent")) or self.headers.get("Range")
+                or any(kv.startswith(("raw=", "download=", "thumb=")) for kv in q)
+                or guard.is_document_html(ctype)):               # pages have their own card, anonymous HTML has none
+            return False
+        url = og.canonical(PUBLIC_BASE, PREFIX, self.path.partition("?")[0])
+        kind = {"image": "Image", "video": "Video", "audio": "Audio", "text": "Text"}.get(ctype.partition("/")[0], "File")
+        desc = f"{'PDF' if ctype == 'application/pdf' else kind} \u00b7 {_fmt_size(size)}"
+        if ctype == "text/plain":
+            desc = og.md_brief(f.read(4000).decode("utf-8", "replace")) or desc
+        self._send(200, og.page(name.rsplit("/", 1)[-1], desc, url, og.image_for(url, ctype, size)),
+                   "text/html; charset=utf-8", {"Vary": "User-Agent"})
+        return True
 
     def _serve_html_card(self, html, orig, fid, meta=None):
         """Crawler variant of an inline text/html serve (1.54.0): the file's
@@ -2947,6 +2970,11 @@ class Handler(BaseHTTPRequestHandler):
         if once:
             if "thumb=1" in query:
                 return self._serve_thumb(fp, ctype, fallback=False)
+            # 1.99.0: posting the link in a chat must not use it up — the
+            # preview fetch gets a card that gives nothing away
+            if og.is_crawler(self.headers.get("User-Agent")):
+                return self._send(200, og.page("One-time link", "Opens once, then it is gone.", f"{PUBLIC_BASE}/{fid}"),
+                                  "text/html; charset=utf-8", {"Vary": "User-Agent", "Cache-Control": "no-store"})
             # 1.82.0: erst warnen, dann verbrennen
             if (guard.is_document_html(ctype) and not force_dl
                     and warnpage.gate(self._kit(), "file", fid, f_meta, orig, once=True)):
@@ -4031,6 +4059,11 @@ WHERE TO GET MORE
         pfx = PREFIX
         base = PUBLIC_BASE.rstrip("/")
         body = (
+            # link previews only work if these may fetch shared links; nothing
+            # gets indexed by it, user content says noindex (1.99.0)
+            "".join(f"User-agent: {b}\n" for b in ("Twitterbot", "facebookexternalhit", "LinkedInBot", "Slackbot",
+                                                   "Discordbot", "TelegramBot", "WhatsApp"))
+            + f"Allow: {pfx}/\n\n"
             "User-agent: *\n"
             f"Allow: {pfx}/$\n"
             f"Allow: {pfx}/help\n"
