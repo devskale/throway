@@ -1,11 +1,22 @@
 # throway — Releases
 
-**Current version:** `1.97.0`
+**Current version:** `1.98.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.98.0 — 2027-01-01 — Share überall
+
+- **Neu:** überall steht derselbe Knopf `Share`, er kopiert den Link: nach dem
+  Hochladen, in Ordnern und für jede Datei darin, auf Markdown-Seiten, in
+  Galerien, in `/browse` und `/d`.
+- **Neu:** einzelne Galeriebilder haben einen eigenen Link,
+  `/pics/g/<gid>?pic=<pid>`. `Share` in der Großansicht kopiert ihn.
+- **Neu:** Galerien und einzelne Bilder zeigen in Link-Vorschauen das Bild.
+- **Geändert:** `Share` ersetzt `Copy` und `Copy link`. Auf Markdown-Seiten heißt
+  das Kopieren des Inhalts jetzt `Copy text`.
 
 ## 1.97.0 — 2027-01-01 — Passwort vergessen
 

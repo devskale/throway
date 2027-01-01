@@ -61,7 +61,7 @@ import secrets
 import threading
 import time
 
-from throway import dirs as _dirs, pagecsp, slugid, theme
+from throway import dirs as _dirs, og, pagecsp, slugid, theme
 from throway import storage as _storage
 
 # --- config (own env family, like THROWAWAY_*) ----------------------------
@@ -974,6 +974,7 @@ def gallery_public_meta(kit, gid, g, count):
 # --- HTML pages (pure functions over data) ---------------------------------
 
 _GALLERY_CSS = (
+    ".ghead{display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:.4rem}.ghead h1{margin:0;min-width:0}.ghead .btn{flex:none}"
     ".grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin:1rem 0}"
     ".grid a{display:block;background:var(--card2);border-radius:var(--r);overflow:hidden}"
     ".grid img{width:100%;aspect-ratio:1;object-fit:cover;display:block}"
@@ -1073,10 +1074,10 @@ _UP_JS = (
 )
 
 
-def _page(kit, title, body, extra_css=""):
+def _page(kit, title, body, extra_css="", head=""):
     return ("<!doctype html><html lang=en><head><meta charset=utf-8>"
             + kit.meta_mobile
-            + f"<title>{kit.html_escape(title)}</title>"
+            + f"<title>{kit.html_escape(title)}</title>{head}"
             + f"<style>{kit.base_css}{extra_css}</style></head><body><main>"
             + theme.header(kit.prefix) + body + "</main></body></html>")
 
@@ -1160,6 +1161,10 @@ _LB_CSS = (
     "#lb .lbsst svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2}"
     "#lb .lbsst.on{background:#f59e0b}"
     "#lb .lbsst.on svg{fill:#fff}"
+    "#lb .lbacts{display:flex;gap:.9rem;align-items:center;justify-content:center}"
+    "#lb .lbshare{background:none;border:0;color:#fff;min-height:44px;margin-top:.55rem;padding:0 .3rem;cursor:pointer;"
+    "font:600 15px/1 system-ui,-apple-system,sans-serif;text-decoration:underline;text-underline-offset:4px}"
+    "#lb .lbshare[hidden]{display:none}"
 )
 
 # 1.39.1 a11y (W3C ARIA APG Dialog-Modal): aria-modal=true, tabindex=-1
@@ -1173,8 +1178,9 @@ _LB_HTML = (
     "<img id=lbimg alt=''>"
     "<button type=button class='lbnav lbnext' id=lbnext aria-label='next'>&#8250;</button>"
     "<div class=lbcap id=lbcap aria-live=polite></div>"
-    "<button type=button class='lblk lk' id=lblk hidden aria-pressed=false aria-label='Like image'>" + _HEART_SVG + "<span class=n></span></button>"
+    "<div class=lbacts><button type=button class='lblk lk' id=lblk hidden aria-pressed=false aria-label='Like image'>" + _HEART_SVG + "<span class=n></span></button>"
     "<button type=button class='lbsst st' id=lbsst hidden aria-pressed=false aria-label='Star image'>" + _STAR_SVG + "</button>"
+    "<button type=button class=lbshare id=lbshare hidden data-share=''>Share</button></div>"
     "</div>"
 )
 
@@ -1196,7 +1202,7 @@ def _lb_items(imgs):
     return json.dumps(items).replace("</", "<\\/")
 
 
-def _lb_script(imgs, admin_post=None):
+def _lb_script(imgs, admin_post=None, share=None, start=None):
     """Lightbox JS with the (page-local) image list baked in.
     imgs = [(url, name)] | [(url, name, pid, likes)] (public) or
     [(url, name, pid, likes, hidden)] (admin). Flip via on-screen buttons,
@@ -1211,7 +1217,11 @@ def _lb_script(imgs, admin_post=None):
     public: a heart button (#lblk, class lk) mirrors the grid like state;
     it is kept in sync by the page's social script via window.__tyLbSync,
     which open() calls on every image change. Clicks bubble to the
-    document-level delegation of the social script."""
+    document-level delegation of the social script.
+
+    share: the public gallery URL (1.98.0); Share copies <share>?pic=<id>, a
+    page with a preview card, which opens the viewer at that image. Never given
+    on the admin page: its image URLs carry the admin secret. start: that id."""
     data = _lb_items(imgs)
     admin_js = ""
     if admin_post:
@@ -1274,6 +1284,8 @@ def _lb_script(imgs, admin_post=None):
         + ("lbCap();" if admin_post else
            "lbcap.textContent=(lbi+1)+' / '+LB.length+' \u2014 '+(LB[lbi].n||'');"
            "if(window.__tyLbSync)window.__tyLbSync(LB,lbi);") +
+        ("var sh=document.getElementById('lbshare');sh.hidden=!LB[lbi].i;sh.textContent='Share';"
+         "sh.setAttribute('data-share'," + json.dumps(share) + "+'?pic='+LB[lbi].i);" if share else "") +
         "[lbi+1,lbi-1].forEach(function(j){var k=(j%LB.length+LB.length)%LB.length;"
         "var im=new Image();im.src=LB[k].u;});"
         + ("lb.focus();" if admin_post else "") + "}"
@@ -1283,7 +1295,8 @@ def _lb_script(imgs, admin_post=None):
         "function close(){lb.hidden=true;document.body.style.overflow='';lbimg.src='';lbi=-1;"
         "var lk=document.getElementById('lblk');if(lk)lk.hidden=true;"
         "var sst=document.getElementById('lbsst');if(sst)sst.hidden=true;"
-        "if(opener&&opener.focus){try{opener.focus();}catch(e){}}opener=null;}"
+        "if(opener&&opener.focus){try{opener.focus();}catch(e){}}opener=null;"
+        "if(/[?&]pic=/.test(location.search))history.replaceState(null,'',location.pathname);}"
         # 1.39.0: naechste Seite an der Grenze nachladen (lazy load darf
         # das Weiterblaettern nicht abwruergen) — wartet kurz auf __tyMore.
         "function nav(d){if(lbi<0)return;var t=lbi+d;"
@@ -1329,6 +1342,8 @@ def _lb_script(imgs, admin_post=None):
         "lb.addEventListener('touchstart',function(e){tx=e.touches[0].clientX;},{passive:true});"
         "lb.addEventListener('touchend',function(e){if(tx===null)return;"
         "var dx=e.changedTouches[0].clientX-tx;if(Math.abs(dx)>40)nav(dx<0?1:-1);tx=null;},{passive:true});"
+        + ("setTimeout(function(){for(var k=0;k<LB.length;k++)if(LB[k].i===" + json.dumps(start)
+           + "){open(k);lb.focus();return;}},0);" if start else "") +
         "})();</script>"
     )
 
@@ -1440,11 +1455,9 @@ _SOCIAL_JS = (
     "function shareSet(){var m=starmine(),p=[];for(var k in m)if(m[k])p.push(k);"
     "if(!p.length)return;"
     "var u=location.href.split('?')[0]+'?stars='+p.join(',');"
-    "if(navigator.share){navigator.share({url:u}).catch(function(){});}"
-    "else if(navigator.clipboard&&navigator.clipboard.writeText){"
-    "navigator.clipboard.writeText(u);"
-    "var h=document.getElementById('starHint');if(h){var o=h.textContent;"
-    "h.textContent='Link copied';setTimeout(function(){h.textContent=o;},2000);}}}"
+    "throwayCopy(u,function(){"
+    "var h=document.getElementById('starHint');if(h){var o=h.getAttribute('data-o')||h.textContent;h.setAttribute('data-o',o);"
+    "h.textContent='Link copied';setTimeout(function(){h.textContent=o;},2000);}});}"
     "function paintBtn(b,on){b.classList.toggle('on',on);"
     "b.setAttribute('aria-pressed',on?'true':'false')}"
     "function setN(b,n){var s=b.querySelector('.n');if(!s)return;"
@@ -1795,7 +1808,8 @@ def embed_html(kit, gid, g, items, page, pages, total,
             + f"<div class=pgn>{''.join(pgn)}</div>"
             + lbdata
             + _LB_HTML
-            + _lb_script(lb_imgs)
+            + theme.SHARE_JS
+            + _lb_script(lb_imgs, share=f"{kit.public_base}/pics/g/{gid}")
             + _comments_html(kit, gid, comments or [])
             + _social_js(kit, gid, sort_likes, stars)
             + inf
@@ -1823,8 +1837,21 @@ def _embed_snippet(kit, gid, title):
         f'setTimeout(vp,250);}})();</script>')
 
 
+def _card(kit, gid, g, pid, m, total, pic):
+    """Link preview for X, Slack & co. (1.98.0): the shared image, or the first."""
+    title = g.get("name") or gid
+    count = f"{total} photo{'' if total == 1 else 's'}"
+    image = None
+    if pid:
+        image = f"{kit.public_base}/pics/i/{pid}"
+        if (m.get("size") or PICS_MAX_FILE) > 4_000_000 or m.get("ctype") not in ("image/jpeg", "image/png", "image/webp"):
+            image += f"?thumb={THUMB_WIDTHS[-1]}"           # X takes no more than 5 MB
+    return og.meta(title=title, description=f"Photo from a gallery with {count}" if pic else count,
+                   url=f"{kit.public_base}/pics/g/{gid}" + (f"?pic={pic}" if pic else ""), image=image)
+
+
 def gallery_html(kit, gid, g, items, page, pages, total,
-                 likes=None, comments=None, sort_likes=False, stars=None):
+                 likes=None, comments=None, sort_likes=False, stars=None, pic=None, cover=None):
     """One public gallery: grid (with like buttons), uploader, guestbook
     comments, pagination. sort=likes ranks by likes — liked images
     FLIP-climb in the browser."""
@@ -1834,6 +1861,7 @@ def gallery_html(kit, gid, g, items, page, pages, total,
     star_set = set(stars)
     sp = "&sort=likes" if sort_likes else ""
     title = g.get("name") or gid
+    pub = f"{kit.public_base}/pics/g/{gid}"
     cells = "".join(_thumb_cell(kit, pid, m, likes.get(pid, 0),
                                  star=(pid in star_set))
                     for pid, m in items)
@@ -1855,7 +1883,7 @@ def gallery_html(kit, gid, g, items, page, pages, total,
     sort_note = ("sorted by <b>likes</b>, most liked first" if sort_likes else
                  "curated order, <a href='?sort=likes'>sort by likes</a>")
     return _page(kit, f"pics — {title}",
-                 f"<h1>{e(title)}</h1>"
+                 f"<div class=ghead><h1>{e(title)}</h1>{theme.share(pub)}</div>"
                  + f"<p class=meta>{total} image{'' if total == 1 else 's'} &#183; {sort_note} &#183; images expire after {days} days"
                  + f" &#183; max {_fmt(PICS_MAX_FILE)} per image &#183; "
                  + f"<a href='{kit.prefix}/pics'>all galleries</a></p>"
@@ -1882,12 +1910,15 @@ def gallery_html(kit, gid, g, items, page, pages, total,
                  )
                  + f"{pagecsp.SCRIPT}{js};document.getElementById('embedcode').onclick=function(){{this.select()}};</script>"
                  + _LB_HTML
-                 + _lb_script(lb_imgs)
+                 + theme.SHARE_JS
+                 + _lb_script(lb_imgs, share=pub, start=pic)
                  + _social_js(kit, gid, sort_likes, stars),
-                 _GALLERY_CSS + _LB_CSS + _SOCIAL_PAGE_CSS)
+                 _GALLERY_CSS + _LB_CSS + _SOCIAL_PAGE_CSS,
+                 head=_card(kit, gid, g, *(cover or (None, {})), total, pic))
 
 
 _ADMIN_CSS = (
+    ".ghead{display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:.4rem}.ghead h1{margin:0;min-width:0}.ghead .btn{flex:none}"
     ".grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:1rem 0}"
     ".card{background:var(--card);border:1px solid var(--line);border-radius:8px;"
     "padding:.4rem;display:flex;flex-direction:column;gap:.35rem}"
@@ -1940,7 +1971,7 @@ def admin_html(kit, gid, g, secret, vis, hid, page, pages, used):
     if page < pages:
         pgn.append(f"<a class=btn href='?p={page+1}'>&#8250;</a>")
     return _page(kit, "pics — admin",
-                 f"<h1>{e(title)} &#183; admin</h1>"
+                 f"<div class=ghead><h1>{e(title)} &#183; admin</h1>{theme.share(f'{kit.public_base}/pics/g/{gid}', label='Share gallery')}</div>"
                  + f"<p class=meta>{_fmt(used)} of {_fmt(PICS_POOL)} used (shared by all galleries)</p>"
                  + f"<div class=bar><i style='width:{pct:.1f}%'></i></div>"
                  + f"<h2>Visible ({len(vis)}{('…' if page < pages else '')})</h2>"
@@ -1951,6 +1982,7 @@ def admin_html(kit, gid, g, secret, vis, hid, page, pages, used):
                  + _admin_comments_html(kit, kit.root, gid, secret, page)
                  + f"<a class=back href='{kit.prefix}/pics/g/{gid}'>&#8592; Back to gallery</a>"
                  + _LB_HTML
+                 + theme.SHARE_JS
                  + _lb_script(lb_imgs,
                               admin_post=f"{kit.prefix}/pics/g/{gid}/{secret}"),
                  _ADMIN_CSS + _LB_CSS + _SOCIAL_PAGE_CSS)
@@ -2176,9 +2208,15 @@ def _get_gallery(kit, root, gid, query):
     total = len(items)
     pages = max(1, (total + PICS_PAGE - 1) // PICS_PAGE)
     page = min(_page_of(query), pages)
+    # 1.98.0: ?pic=<id> is the link to one image — the page it is on, viewer open
+    want = next((kv[4:] for kv in query.split("&") if kv.startswith("pic=")), "")
+    at = next((i for i, (pid, _) in enumerate(items) if pid == want), None)
+    if at is not None:
+        page = at // PICS_PAGE + 1
     chunk = items[(page - 1) * PICS_PAGE: page * PICS_PAGE]
     html = gallery_html(kit, gid, g, chunk, page, pages, total, likes=lm, comments=cmts,
-                        sort_likes=sort_likes, stars=stars)
+                        sort_likes=sort_likes, stars=stars, pic=want if at is not None else None,
+                        cover=items[at or 0] if items else None)
     kit.send(200, _moderation().with_admin_bar(kit, html), "text/html")
 
 
@@ -2543,7 +2581,9 @@ def api_endpoints(store_base):
                     "uploader) for <iframe> embedding. ?stars=<pid1>,<pid2> "
                     "(since 1.43.0) sorts starred pids first in link order, "
                     "then the rest (unknown/hidden/expired pids are silently "
-                    "skipped); agent JSON mirrors them as selected[].",
+                    "skipped); agent JSON mirrors them as selected[]. ?pic=<pid> "
+                    "(since 1.98.0) is the link to one image: the page opens the "
+                    "viewer there and link previews show that image.",
         },
         "pics_upload": {
             "method": "POST",
@@ -2712,9 +2752,14 @@ STARS & SHARE-SET (private selection, since 1.43.0)
         rest). Unknown/hidden/expired pids are silently skipped — the
         link never 404s. Browser pages mark starred cells with a filled
         star. Agent JSON mirrors them as "selected": [pid, ...].
-   Browsers: a "Als Set teilen" button (visible once >= 1 star is
-   picked) builds the ?stars= link from localStorage and shares it via
-   navigator.share (copy fallback). Stars persist across reloads.
+   Browsers: a "Share as set" button (visible once >= 1 star is
+   picked) builds the ?stars= link from localStorage and copies it.
+   Stars persist across reloads.
+
+LINK TO ONE IMAGE (since 1.98.0)
+   GET {PUBLIC_BASE}/pics/g/<gid>?pic=<pid>
+        the gallery with the viewer open at that image; previews on X,
+        Slack & co. show the image. "Share" in the viewer copies it.
 
 ADMIN (per-gallery token or the server superadmin token, as path segment)
    GET  {PUBLIC_BASE}/pics/g/<gid>/<secret>          admin page

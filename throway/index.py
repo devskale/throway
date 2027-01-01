@@ -213,7 +213,7 @@ def page(stats):
          f"<meta name=twitter:description content='{_html.escape(seo_desc, quote=True)}'>"
          f"<meta name=twitter:image content='{_html.escape(og_image, quote=True)}'>"
          f"<script type='application/ld+json'>{ld_json}</script>"
-         f"<style>{theme.TOKENS}{theme.CORE}</style>"
+         f"<style>{theme.TOKENS}{theme.CORE}{theme.SMALL}</style>"
          f"<link rel=stylesheet href='{prefix}/assets/{_INDEX_CSS_URL}?v={version}'>"
          f"</head><body><main data-max-mb={stats['max_mb']} data-max-audio-mb={stats.get('max_audio_mb') or 0}>"
          + theme.header(prefix,
@@ -320,5 +320,6 @@ def page(stats):
          f"<script src='{prefix}/assets/dropzone.min.js'></script>"
          f"<script src='{prefix}/assets/qrcode.min.js'></script>"
          f"<script src='{prefix}/assets/{_INDEX_JS_URL}?v={version}' defer></script>"
+         + theme.SHARE_JS +
          "</main></body></html>")
     return h

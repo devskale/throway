@@ -13,7 +13,7 @@ import subprocess
 
 import pytest
 
-from throway import index
+from throway import index, theme
 
 
 STATS = {
@@ -113,6 +113,7 @@ def test_rendered_scripts_node_check():
                        capture_output=True, text=True)
     assert r.returncode == 0, f"index.js parst nicht: {r.stderr[:300]}"
     h = index.page(STATS)
+    h = h.replace(theme.SHARE_JS, "", 1)                      # the one Share control of all pages
     assert not re.findall(r"<script(?: nonce=[^>]*)?>(.*?)</script>", h, re.S), "inline-script zurck?"
 
 

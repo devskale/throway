@@ -778,7 +778,7 @@ def listing(kit, key, dirpath, meta):
         q = esc(quote(f))
         thumb = (f'<img class=thumb src="{q}?thumb=1" alt="" loading=lazy decoding=async width=44 height=44>'
                  if ct.startswith("image/") else "<span class=fico aria-hidden=true></span>")
-        acts = ""
+        acts = theme.share(f"{kit.public_base}/{NS}/{key}/{quote(f)}", "lnk", "share")
         if kit.is_editable(ct):
             acts += f"<a class=lnk href='{q}?edit=1'>edit</a>"
         acts += f"<a class=lnk href='{q}?download=1'>raw</a>"
@@ -852,7 +852,7 @@ def listing(kit, key, dirpath, meta):
          "<button class=btn type=button id=newfile title='create an empty text file in this folder'>New file</button>"
          "<a class=btn href='?zip=1'>Download zip</a>"
          "<a class=btn href='history'>History</a>"
-         "<button class=btn type=button id=copy>Copy link</button>"
+         + theme.share(durl, "btn") +
          "<button class='btn danger' type=button data-del='.'>Delete folder</button>"
          "</div>"
          f"<ul>{lis}</ul>"
@@ -881,9 +881,7 @@ def listing(kit, key, dirpath, meta):
          "document.querySelectorAll('[data-ren]').forEach(function(b){b.onclick=function(){var n=prompt('New name for '+b.dataset.ren+' ?',b.dataset.ren);if(!n)return;"
          "fetch(b.dataset.ren+'?rename='+encodeURIComponent(n),{method:'POST',headers:hdrs()}).then(function(r){if(r.ok){location.reload()}else{return r.json().then(function(j){alert((j.error||'rename failed')+(j.hint?' — '+j.hint:''))})}}).catch(function(x){alert(''+x)})}});"
          "var nf=document.getElementById('newfile');if(nf){nf.onclick=function(){var n=prompt('File name (e.g. notes.md)','notes.md');if(!n)return;location.href=encodeURIComponent(n)+'?edit=1'}};"
-         "var cp=document.getElementById('copy');"
-         "if(cp&&navigator.clipboard){cp.onclick=function(){navigator.clipboard.writeText(W.dir).then(function(){cp.textContent='Copied'},function(){cp.textContent=W.dir})}}"
-         "</script>"
+         "</script>" + theme.SHARE_JS +
          "</main></body></html>")
     from throway import moderation
     kit.send(200, moderation.with_admin_bar(kit, h), "text/html")
@@ -1523,6 +1521,7 @@ def listing_browse(kit):
         for t in e["tags"]:
             nt = list(want_tags) if t in want_tags else list(want_tags) + [t]
             facts.append(f"<a href='{_durl(tags_val=nt)}'>#{esc(t)}</a>")
+        facts.append(theme.share(e["url"], "flagbtn"))
         rows.append(f"<li><div class='res'><a class='name' href='{esc(e['url'])}'>{esc(e['name'])}</a>"
                     f"<div class='meta'>{' · '.join(facts)}</div></div></li>")
     ahint = kit.agent_hint(
@@ -1548,7 +1547,7 @@ def listing_browse(kit):
          + _browse.active_tags(esc, want_tags, lambda rest: _durl(tags_val=rest)) + empty
          + (f"<ul class='pub'>{''.join(rows)}</ul>" if rows else "") +
          f"<p class='foot'><a href='{kit.prefix}/browse'>All public uploads</a></p>"
-         f"{ahint}"
+         f"{ahint}{theme.SHARE_JS}"
          "</main></body></html>")
     from throway import moderation
     kit.send(200, moderation.with_admin_bar(kit, h), "text/html")

@@ -571,6 +571,7 @@ def _render_page(kit, items, counts, *, q_raw, terms, want_type,
                                 sort=sort, order=order, explicit_sort=explicit_sort)
             facts.append(f"<a href='{thref}'>#{esc(t)}</a>")
         n_flags = f" ({e['flags']})" if e.get("flags") else ""
+        facts.append(theme.share(e["url"], "flagbtn"))
         facts.append(f"<button type='button' class='flagbtn' data-flag-kind='{esc(kind)}' "
                      f"data-flag-id='{esc(e['id'])}'>Report{n_flags}</button>")
         rows.append(
@@ -612,7 +613,7 @@ def _render_page(kit, items, counts, *, q_raw, terms, want_type,
         f"var FLAG_URL={flag_ep};"
         "document.addEventListener('click',function(ev){"
         "var b=ev.target.closest&&ev.target.closest('.flagbtn');"
-        "if(!b||b.disabled)return;"
+        "if(!b||b.disabled||!b.dataset.flagKind)return;"
         "var reason=window.prompt('Report as spam? Optional reason (Cancel aborts):','');"
         "if(reason===null)return;"
         "b.disabled=true;"
@@ -648,7 +649,7 @@ def _render_page(kit, items, counts, *, q_raw, terms, want_type,
         f"<p class='foot'><a href='{prefix}/d'>Folders</a> · <a href='{prefix}/pics'>Galleries</a> · "
         f"<a href='{prefix}/admin'>Admin</a></p>"
         f"{ahint}"
-        f"</main>{js}</body></html>"
+        f"</main>{js}{theme.SHARE_JS}</body></html>"
     )
 
 

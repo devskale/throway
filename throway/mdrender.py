@@ -296,7 +296,9 @@ def render(text, title=None, raw_url=None, og=None, edit_url=None,
         if raw_url:
             btns.append('<a class="mdbtn" href="%s">Raw</a>'
                         % _html.escape(raw_url, quote=True))
-            btns.append('<button type="button" class="mdbtn" id="mdCopyBtn">Copy</button>')
+            btns.append('<button type="button" class="mdbtn" id="mdCopyBtn">Copy text</button>')
+        if og and og.get("url"):
+            btns.append(theme.share(og["url"], "mdbtn"))
         bar = '<nav class="mdbar" aria-label="Document actions">%s</nav>' % "".join(btns)
         cfg = _json.dumps({"edit": edit_url or "", "raw": raw_url or ""}).replace("<", "\\u003c")
         script_open = ('<script nonce="%s">' % _html.escape(csp_nonce, quote=True)
@@ -314,11 +316,11 @@ def render(text, title=None, raw_url=None, og=None, edit_url=None,
             "if(cb&&C.raw){cb.addEventListener('click',function(){"
             "fetch(C.raw,{headers:{'Accept':'text/plain'}}).then(function(r){return r.text();})"
             ".then(function(txt){return navigator.clipboard.writeText(txt);})"
-            ".then(function(){cb.textContent='Copied';setTimeout(function(){cb.textContent='Copy';},1500);})"
+            ".then(function(){cb.textContent='Copied';setTimeout(function(){cb.textContent='Copy text';},1500);})"
             ".catch(function(){cb.textContent='Copy failed';});"
             "});}"
             "})();</script>"
-        )
+        ) + theme.SHARE_JS.replace(pagecsp.SCRIPT, script_open)
     raw = ""
     if raw_url:
         raw = ('<p class=raw>raw: <a href="%s">markdown</a></p>'

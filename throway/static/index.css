@@ -94,7 +94,7 @@ a.mode{color:var(--muted) !important;font-size:.92rem}
 .urlbox{display:flex;gap:.6rem;flex:1;min-width:0}
 .urlbox input{flex:1;min-width:0;font-family:var(--mono);font-size:1rem;background:var(--card);border-color:transparent}
 .two{display:flex;gap:.6rem;margin-top:.7rem}
-.btn.small{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:.35rem 1rem;font-size:.92rem;background:none;color:var(--ink);border:1px solid var(--muted)}
+.btn.share{min-height:40px;padding:.35rem 1rem;font-size:.92rem;min-width:84px}
 #galResult .hint{margin-top:.6rem}
 .row{margin:.5rem 0;font-size:.95rem;overflow-wrap:anywhere}
 .row .lbl{display:block;color:var(--muted);font-size:.85rem;margin-bottom:.2rem}

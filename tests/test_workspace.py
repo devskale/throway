@@ -67,7 +67,7 @@ def test_dir_page_is_a_workspace(ws):
     assert "<form class=add" in h and "enctype=multipart/form-data" in h
     assert "name=f multiple" in h and "Add files" in h
     for needle in ("?edit=1'>edit</a>", "?download=1'>raw</a>", "data-del='note.txt'",
-                   "data-del='pic.png'", "data-del='.'", "Delete folder", "Copy link",
+                   "data-del='pic.png'", "data-del='.'", "Delete folder", ">Share</button>", "data-share=",
                    "<time datetime=", "expires ", "Download zip", "History"):
         assert needle in h, needle
     # edit nur fuer Text, raw/delete fuer alle

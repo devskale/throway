@@ -115,19 +115,10 @@
       });
     });
   }
-  /* 1.96.0: two small buttons under every new link. Without a share sheet
-     (most desktop browsers) Share copies the link and says so. */
-  function shareOpen(url) {
-    return '<div class=two><button type=button class="btn small" data-share>Share</button><a class="btn small" href="' + esc(url) + '" target=_blank>Open</a></div>';
-  }
-  function bindShare(root, url, title) {
-    root.querySelector('[data-share]').addEventListener('click', function () {
-      var b = this, inp = root.querySelector('.urlbox input');
-      if (navigator.share) { navigator.share({ url: url, title: title || 'throway link' }).catch(function () {}); return; }
-      var done = function () { b.textContent = 'Link copied'; setTimeout(function () { b.textContent = 'Share'; }, 1500); };
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, function () { inp.select(); });
-      else { inp.select(); document.execCommand('copy'); done(); }
-    });
+  /* the finished link: Share copies it (theme.SHARE_JS), Open shows it */
+  function linkBox(url) {
+    return '<div class=urlbox><input readonly aria-label="Link" value="' + esc(url) + '"></div>'
+      + '<div class=two><button type=button class="btn share" data-share="' + esc(url) + '">Share</button><a class="btn small" href="' + esc(url) + '" target=_blank>Open</a></div>';
   }
   /* 1.91.0: the options stay changeable after the upload. Most keep the link;
      a folder or a new link name moves the object, and the old link ends. */
@@ -203,7 +194,7 @@
   function showResult(d) {
     var ends = d.expires_at ? 'expires ' + fmtWhen(d.expires_at) : 'kept for good';
     var html = '<h3>Your link is ready</h3>' +
-      '<div class=urlbox><input readonly aria-label="Link" value="' + esc(d.url) + '"><button class=btn data-copy>Copy</button></div>' + shareOpen(d.url);
+      linkBox(d.url);
     if (d.dir || d.bundle) {
       html += '<p class=facts>' + (d.dir ? 'Folder' : 'Bundle') + ' \u00b7 ' + d.files.length + ' file' + (d.files.length === 1 ? '' : 's') + ' \u00b7 ' + ends + '</p>' + filesBlock(d.files);
     } else {
@@ -244,7 +235,6 @@
         })
         .catch(function (e) { setStatus('Error: ' + e, true); });
     });
-    bindShare(resultEl, d.url, d.name);
   }
 
   /* --- dropzone --- */
@@ -427,10 +417,8 @@
         } else if (d && d.id && d.existed) {        /* create-or-get hit */
           galResult.style.display = 'block';
           galResult.innerHTML = '<h3>Gallery exists</h3>'
-            + row('Gallery', '<div class=urlbox><input readonly value="' + esc(d.url) + '"><button class=btn data-copy>Copy</button></div>')
-            + shareOpen(d.url)
+            + row('Gallery', linkBox(d.url))
             + '<div class=hint>This name is taken — the admin link was shown only at creation.</div>';
-          bindShare(galResult, d.url, 'Photo gallery');
           [].forEach.call(galResult.querySelectorAll('[data-copy]'), function (b) {
             b.addEventListener('click', function () {
               navigator.clipboard.writeText(this.previousElementSibling.value);
@@ -536,11 +524,9 @@
   function showGalCreated(d) {
     galResult.style.display = 'block';
     galResult.innerHTML = '<h3>Gallery created \u2713</h3>'
-      + row('Gallery', '<div class=urlbox><input readonly value="' + esc(d.url) + '"><button class=btn data-copy>Copy</button></div>')
-            + shareOpen(d.url)
+      + row('Gallery', linkBox(d.url))
       + row('Admin link', '<div class=urlbox><input readonly value="' + esc(d.admin_url) + '"><button class=btn data-copy>Copy</button></div>')
       + '<div class=hint>Copy the admin link now — it is shown only once (hide / delete / reorder live there).</div>';
-    bindShare(galResult, d.url, 'Photo gallery');
     [].forEach.call(galResult.querySelectorAll('[data-copy]'), function (b) {
       b.addEventListener('click', function () {
         navigator.clipboard.writeText(this.previousElementSibling.value);

@@ -248,7 +248,7 @@ _RESET_FORM = (
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.97.0"
+VERSION = "1.98.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -2742,9 +2742,9 @@ class Handler(BaseHTTPRequestHandler):
              f"<style>{_BASE_CSS}</style></head><body><main>{theme.header(PREFIX)}"
              f"<h1>{len(rows)} files</h1><p class=sub>Bundle {fid} &#183; {_fmt_size(sum(r[1] for r in rows))}</p><ul>{lis}</ul>"
              "<div style='margin-top:1.4rem'>"
-             f"<a class=btn href='?download=1'>Download as zip</a>"
+             f"<a class=btn href='?download=1'>Download as zip</a> {theme.share(f'{PUBLIC_BASE}/{fid}')}"
              "</div>"
-             f"{hint}"
+             f"{hint}{theme.SHARE_JS}"
              "</main></body></html>")
         self._send(200, h, "text/html")
 

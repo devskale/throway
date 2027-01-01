@@ -80,8 +80,8 @@ def test_result_has_share_and_open_buttons_and_equal_areas(srv):
     """1.96.0: Share and Open under every new link, one size for the areas of all tabs."""
     js = srv.get("/assets/index.js")[2].decode()
     css = srv.get("/assets/index.css")[2].decode()
-    assert "data-share>Share</button>" in js and ">Open</a>" in js
-    assert js.count("shareOpen(d.url)") == 3 and js.count("bindShare(") == 4          # result, two gallery results
+    assert ">Share</button>" in js and ">Open</a>" in js
+    assert js.count("linkBox(d.url)") == 3                                          # result, two gallery results
     assert "#drop,.minidrop,#createText{min-height:230px}" in css
     page = srv.get("/", headers={"User-Agent": "Mozilla/5.0", "Accept": "text/html"})[2].decode()
     assert page.index("id='galDrop'") < page.index("id='galName'") and "video and audio open right" in page
@@ -122,3 +122,29 @@ def test_reset_link_opens_a_form_and_logs_in(srv):
     assert st == 400 and b"no longer works" in b and b"class=logo" in b
     home = srv.get("/", headers=NAV)[2].decode()
     assert "id='popForgot'" in home
+
+
+def test_share_is_on_every_page_with_a_link_and_copies_it(srv):
+    """1.98.0: one Share control (theme.share) with the full link of what you look at."""
+    from test_pics import jpeg
+    body, ctype = multipart([("n.txt", b"x", "text/plain"), ("m.md", b"# hi", "text/markdown")])
+    srv.post("/?dir=1&name=share-1&listed=1", data=body, headers={"Content-Type": ctype})
+    _, g = srv.jpost("/pics?create=1&name=share-gal&listed=1", data=b"", headers={"User-Agent": "curl/8"})
+    gid = g["id"]
+    _, p = srv.jpost(f"/pics/g/{gid}?name=a.jpg", data=jpeg(), headers={"User-Agent": "curl/8"})
+    base = g["url"].split("/pics/")[0]
+    for path, links in (("/d/share-1", ["/d/share-1", "/d/share-1/n.txt", "/d/share-1/m.md"]), ("/d/share-1/m.md", ["/d/share-1/m.md"]),
+                        ("/d", ["/d/share-1"]), ("/browse", ["/d/share-1", f"/pics/g/{gid}"]),
+                        (f"/pics/g/{gid}", [f"/pics/g/{gid}"]), (f"/pics/g/{gid}/{g['token']}", [f"/pics/g/{gid}"])):
+        h = srv.get(path, headers=NAV)[2].decode()
+        for link in links:
+            assert f"data-share='{base}{link}'" in h, (path, link)
+        assert h.count("throwayCopy=") == 1, path
+        assert g["token"] not in "".join(re.findall(r"data-share='[^']*'", h)), path     # never the admin link
+    # one image: a page with the image as its preview, opened on the right page; the viewer shares that link
+    url = f"/pics/g/{gid}?pic={p['id']}"
+    h = srv.get(url, headers=NAV)[2].decode()
+    assert f'og:url" content="{base}{url}"' in h and f'og:image" content="{base}/pics/i/{p["id"]}"' in h and "?pic='+LB" in h
+    assert f'LB[k].i==="{p["id"]}"' in h
+    assert srv.get(f"/pics/g/{gid}?pic=nope", headers=NAV)[0] == 200
+    assert "sh.setAttribute" not in srv.get(f"/pics/g/{gid}/{g['token']}", headers=NAV)[2].decode()

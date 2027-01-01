@@ -8,6 +8,8 @@ background:var(--accent) with color:var(--on) — white text would vanish in the
 dark theme, where --accent is light."""
 import html as _html
 
+from throway import pagecsp
+
 BRAND = "#2563eb"
 
 TOKENS = (
@@ -38,6 +40,12 @@ CORE = (
     "@media(max-width:560px){main{padding:.8rem 1rem 3rem}nav.site{margin-bottom:1.6rem;gap:1rem}}"
 )
 
+# the small button next to a filled one: Share, Open
+SMALL = (
+    "button.btn.small,a.btn.small{display:inline-flex;align-items:center;justify-content:center;min-height:40px;"
+    "padding:.35rem 1rem;font-size:.92rem;background:none;color:var(--ink);border:1px solid var(--muted)}"
+)
+
 # ordinary pages: headings, lists as lines, buttons
 BASE = TOKENS + CORE + (
     "h1{font-size:clamp(1.7rem,5vw,2.3rem);font-weight:750;letter-spacing:-.035em;line-height:1.12;margin:0 0 .5rem;overflow-wrap:anywhere}"
@@ -51,6 +59,7 @@ BASE = TOKENS + CORE + (
     "a.btn,button.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;background:var(--accent);color:var(--on);"
     "border:0;border-radius:var(--r);padding:.5rem 1.15rem;font:600 .95rem system-ui,-apple-system,sans-serif;text-decoration:none;cursor:pointer}"
     "a.btn:hover,button.btn:hover{opacity:.85}"
+    + SMALL +
     "a.back{display:inline-flex;align-items:center;min-height:44px;margin-top:1rem;color:var(--muted);text-decoration:none;font-size:.9rem}"
     "a.back:hover{color:var(--ink)}"
     "p.lead,p.sub{color:var(--muted);margin:0 0 1.4rem}"
@@ -65,3 +74,22 @@ def header(prefix, extra=""):
     p = _html.escape(prefix, quote=True)
     return (f"<nav class=site aria-label='throway'><a class=logo href='{p}/'><span>throway<i>.</i></span></a>"
             f"<a href='{p}/browse'>Public</a><a href='{p}/help'>Help</a>{extra}</nav>")
+
+
+def share(url, cls="btn small", label="Share"):
+    """1.98.0: the one Share control. It copies the link and says so; a page
+    that uses it also needs SHARE_JS once."""
+    return f"<button type=button class='{cls}' data-share='{_html.escape(url, quote=True)}'>{label}</button>"
+
+
+# In an embedded gallery the clipboard API is blocked, the old way still works.
+SHARE_JS = pagecsp.SCRIPT + (
+    "window.throwayCopy=function(u,done,box){"
+    "function plain(){var a=document.createElement('textarea'),f=document.activeElement;a.value=u;a.style.cssText='position:fixed;top:0;opacity:0';"
+    "(box||document.body).appendChild(a);a.select();var ok=false;try{ok=document.execCommand('copy');}catch(x){}"
+    "a.remove();if(f&&f.focus)f.focus({preventScroll:true});if(ok)done();else prompt('Copy this link',u);}"
+    "if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(u).then(done,plain);else plain();};"
+    "document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-share]');if(!b)return;"
+    "e.preventDefault();var old=b.getAttribute('data-label')||b.textContent;b.setAttribute('data-label',old);"
+    "throwayCopy(b.getAttribute('data-share'),function(){b.textContent='Link copied';clearTimeout(b._t);"
+    "b._t=setTimeout(function(){b.textContent=old;},1800);},b.closest('[role=dialog]'));});</script>")
