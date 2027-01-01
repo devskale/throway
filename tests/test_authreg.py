@@ -209,9 +209,9 @@ def test_login_session_logout(srv, tmp_path):
 
 
 def test_anonymous_ttl_cap_and_authed_14d(srv, tmp_path):
-    st, _, b = srv.post("/?x=1&ttl=7d", b"hello", {**AGENT, "Content-Type": "text/plain"})
+    st, _, b = srv.post("/?name=x&ttl=7d", b"hello", {**AGENT, "Content-Type": "text/plain"})
     assert st == 403 and "register" in json.loads(b)["error"].lower()
-    st, _, b = srv.post("/?x=1&ttl=2h", b"hello", {**AGENT, "Content-Type": "text/plain"})
+    st, _, b = srv.post("/?name=x&ttl=2h", b"hello", {**AGENT, "Content-Type": "text/plain"})
     assert st == 200, b                                        # ≤4h bleibt frei
     fid = json.loads(b)["id"]
     # PUT-extend anonym über cap → 403
@@ -221,12 +221,12 @@ def test_anonymous_ttl_cap_and_authed_14d(srv, tmp_path):
     a = _auth_srv_user(srv, tmp_path)
     sess = a.issue_session("e2e@x.io")
     jar = {"Cookie": f"ta_session={sess}"}
-    st, _, b = srv.post("/?x=1&ttl=14d", b"long lived", {**AGENT, **jar, "Content-Type": "text/plain"})
+    st, _, b = srv.post("/?name=x&ttl=14d", b"long lived", {**AGENT, **jar, "Content-Type": "text/plain"})
     assert st == 200, b
     st, _, b = srv.put(f"/{fid}?ttl=14d", b"", {**AGENT, **jar})
     assert st == 200 and json.loads(b)["expires_in"] == 14 * 24 * 3600
     # 20d wird still auf 14d geklemmt (altes Verhalten für authed)
-    st, _, b = srv.post("/?x=1&ttl=20d", b"x", {**AGENT, **jar, "Content-Type": "text/plain"})
+    st, _, b = srv.post("/?name=x&ttl=20d", b"x", {**AGENT, **jar, "Content-Type": "text/plain"})
     assert st == 200 and json.loads(b)["expires_in"] == 14 * 24 * 3600
 
 

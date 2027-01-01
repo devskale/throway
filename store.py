@@ -242,7 +242,7 @@ _RESET_FORM = (
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.99.18"
+VERSION = "1.99.19"
 _PAGE_IMAGES = ("image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "image/svg+xml")
 TEXT_PAGE_MAX = config.TEXT_PAGE_MAX                       # bigger text opens as the bare file
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
@@ -676,6 +676,21 @@ def _append_fid_history(fid, entry):
     _atomic_json(_fid_history_path(fid), h)
 
 
+# 1.99.19: names people and agents guess. Ignoring them would publish, keep or
+# expose something other than what was asked for, so they are refused.
+_GUESSED = {"public": "listed=1", "visibility": "listed=1", "private": "listed=0", "unlisted": "listed=0",
+            **dict.fromkeys(("expires", "expire", "expiry", "expires_in", "expiration", "lifetime", "duration", "keep"), "ttl=30m"),
+            **dict.fromkeys(("max_views", "maxviews", "max_downloads", "downloads", "view"), "views=2"),
+            **dict.fromkeys(("burn", "onetime", "one_time"), "once=1"),
+            **dict.fromkeys(("filename", "file_name"), "name=file.txt"),
+            **dict.fromkeys(("folder", "directory"), "dir=1"), "tags": "tag=a&tag=b",
+            **dict.fromkeys(("readonly", "read_only", "protect", "protected"), "write=1"),
+            "encrypted": "secret=1", "comment": "comments=1"}
+_POST_FLAGS = {"name", "slug", "listed", "comments", "tag", "untag", "ttl", "views", "once", "share", "dir", "secret",
+               "retain", "render", "show", "write", "token", "url", "link", "create", "move", "rename", "idem",
+               "json", "html", "raw", "_"}
+# One change per request on a stored object: everything else would be dropped silently.
+_CHANGES = ({"listed", "views", "once", "ttl"}, {"move"}, {"name"}, {"tag", "untag"}, {"comments"}, {"retain", "show"}, {"render"}, {"rename"})
 _EDIT_FLAGS = {"ttl", "mode", "write", "token", "_"}   # 1.64.0: alles andere auf PUT/PATCH -> 400
 
 
@@ -1083,7 +1098,8 @@ Ohne Konto ist über der Grenze 403, mit Konto wird gekappt; die Grenzen
         else:
             handler._err(403, f"without an account a file stays {config.short(most)} at most; register free "
                         f"for up to {config.short(config.FILE_ACCOUNT_MAX_TTL)}",
-                        hint=f"drop &ttl= (or stay <= {config.short(most)}), or register free: "
+                        hint=(f"{raw} without a unit means hours, {raw}m is minutes; " if raw.strip().isdigit() else "")
+                             + f"drop &ttl= (or stay <= {config.short(most)}), or register free: "
                              f"POST {PUBLIC_BASE}/api/auth/register — see {PUBLIC_BASE}/help/account")
         return False
     return secs
@@ -1389,7 +1405,9 @@ PERSISTENCE — how long something lives, per type (also in each response's
                 after-reading, auto-deletes after the first download)
 - dir:          sliding lifetime (default {DIR_DEFAULT}), extendable by activity
                 (extendable_by:activity), capped at {DIR_TOTAL} total
-- bundle:       fixed {TTL_HOURS}h snapshot, not extendable (extendable_by:none)""",
+- bundle:       {TTL_HOURS}h by default, like a single file
+POST /<id>?ttl= sets a new end for a file or bundle, counted from now, without an
+account up to {TTL_HOURS}h. extendable_by only says whether use keeps an object alive.""",
     },
     "contract": {
         "title": "API contract",
@@ -1841,7 +1859,7 @@ class Handler(BaseHTTPRequestHandler):
     # 1.69.2 / 1.79.8: Allowlist der indexierbaren Hauptseiten — alles andere
     # (Uploads, Bundles, Dirs, Pics-Galerien, 404, Query-Varianten) bekommt
     # zentral X-Robots-Tag: noindex, nofollow.
-    _INDEXABLE_EXACT = frozenset(("/", "/help", "/api", "/write_for_agents", "/sitemap.xml", "/robots.txt"))
+    _INDEXABLE_EXACT = frozenset(("/", "/help", "/api", "/llms.txt", "/write_for_agents", "/sitemap.xml", "/robots.txt"))
     _INDEXABLE_PREFIXES = ("/help/", "/assets/")
 
     def handle_one_request(self):
@@ -2213,9 +2231,17 @@ class Handler(BaseHTTPRequestHandler):
                   hint="delete without If-Match, or delete single files with their ETag — see /help/edit")
         return False
 
+    @staticmethod
+    def _dir_path_hint(parts):
+        """Folders are flat; comments and history belong to the folder, not to a file in it."""
+        base = f"{PUBLIC_BASE}/{DIR_NS}/{parts[1]}"
+        if parts[3] in ("comments", "history"):
+            return f"{parts[3]} belong to the whole folder: {base}/{parts[3]}"
+        return f"folders are flat: {base}/<file> — no subfolders"
+
     def _fid_history_view(self, fid):
         h = _fid_history(fid)
-        if self._is_agent():
+        if self._wants_agent_repr():
             return self._send(200, json.dumps({"id": fid, "history": list(reversed(h)), "total": len(h)}),
                               "application/json", {"Link": f'<{PUBLIC_BASE}/help/edit>; rel="help"'})
         rows = "".join(
@@ -2432,12 +2458,22 @@ class Handler(BaseHTTPRequestHandler):
             return True
         if "html=1" in params:
             return False
-        return self._is_agent()
+        return self._is_agent() or self._accepts_data()
+
+    def _accepts_data(self):
+        """1.99.19: a reader that asks for data by Accept gets it, whatever its
+        User-Agent. Web fetch tools look like a browser but name text/markdown;
+        a browser never does, and it always names text/html."""
+        if self.command not in ("GET", "HEAD"):
+            return False
+        accept = (self.headers.get("Accept") or "").lower()
+        return "text/markdown" in accept or ("text/html" not in accept and any(
+            t in accept for t in ("application/json", "text/plain")))
 
     def _wants_md_render(self):
         """Browser (non-agent UA, Accept: text/html) and no raw escape?
         ?raw=1 / ?download=1 always opt out. Agents always get raw."""
-        if self._is_agent():
+        if self._is_agent() or self._accepts_data():
             return False
         query = self.path.split("?", 1)[1] if "?" in self.path else ""
         if "raw=1" in query or "download=1" in query:
@@ -2495,7 +2531,7 @@ class Handler(BaseHTTPRequestHandler):
         hdrs = {"Cache-Control": "no-store", "Vary": "User-Agent, Accept", "Referrer-Policy": "no-referrer"}
         if og.is_crawler(self.headers.get("User-Agent")):
             return self._send(200, secretnote.card(url), "text/html; charset=utf-8", hdrs)
-        if self._is_agent() or "text/html" not in (self.headers.get("Accept") or ""):
+        if self._is_agent() or self._accepts_data() or "text/html" not in (self.headers.get("Accept") or ""):
             return self._send(200, secretnote.describe(url, limit, _fmt_exp(meta.get("expires"))), "application/json", hdrs)
         nonce = secrets.token_urlsafe(16)
         return self._send(200, secretnote.page(PREFIX, limit, meta.get("expires"), nonce), "text/html; charset=utf-8",
@@ -2918,7 +2954,7 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/assets/"):
             return self._serve_asset(path)
         if path in ("/", ""):
-            if self._is_agent():
+            if self._wants_agent_repr():
                 return self._home_help()
             return self._index()
         if path == "/api":
@@ -2927,6 +2963,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._sitemap()
         if path == "/robots.txt":
             return self._robots()
+        if path == "/llms.txt":                      # 1.99.19: where many agents look first
+            return self._home_help()
         if path == "/write_for_agents":
             return self._write_for_agents()
         if path == "/copy_for_agents":
@@ -2964,6 +3002,8 @@ class Handler(BaseHTTPRequestHandler):
             if len(parts) == 3 and parts[2] == "comments":
                 return comments.get(self._kit(), parts[1],
                                     self.path.split("?", 1)[1] if "?" in self.path else "")
+            if any(parts[3:]):
+                return self._err(404, "not found", hint=self._dir_path_hint(parts))
             return dirs.get(self._kit(), parts[1], parts[1:],
                             self.path.split("?", 1)[1] if "?" in self.path else "")
         parts = path.lstrip("/").split("/")
@@ -2976,6 +3016,9 @@ class Handler(BaseHTTPRequestHandler):
 
         # --- bundle / dir directory ---
         dirpath = os.path.join(ROOT, os.path.basename(fid))
+        if (parts[1:] == ["comments"] and os.path.isdir(dirpath)
+                and not os.path.isfile(os.path.join(dirpath, "comments"))):      # 1.99.19: was 404 for bundles
+            return comments.get(self._kit(), fid, query, scope="file", ttl_hours=TTL_HOURS)
         if os.path.isdir(dirpath):
             m = _bundle_meta(dirpath, fid)
             if not (m or {}).get("retain"):
@@ -3099,7 +3142,7 @@ class Handler(BaseHTTPRequestHandler):
                 data, rest = views.take(fp, _remove, read_only=self.command == "HEAD")
             except OSError:
                 return self._err(404, "not found")
-            hdrs = {"X-Views-Left": str(rest), "Cache-Control": "no-store",
+            hdrs = {"X-Views-Left": str(rest), "Cache-Control": "no-store", "ETag": _etag_bytes(data),
                     **({"X-Once": "1", "X-Expires": "0"} if limit == 1 else {}), **guard.security_headers(ctype)}
             if force_dl or (guard.is_document_html(ctype) and not guard.renderable(f_meta)):
                 hdrs["Content-Disposition"] = _disposition("attachment", _safe_name(orig) or fid)
@@ -3178,6 +3221,20 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             k, _, v = kv.partition("=")
             qp.setdefault(k, []).append(v)
+        target = [p for p in self.path.split("?", 1)[0].split("/") if p]
+        if not target or target[0] != pics.NS:
+            wrong = sorted(k for k in qp if k not in _POST_FLAGS)
+            if wrong:
+                known = next((_GUESSED[k.lower()] for k in wrong if k.lower() in _GUESSED), None)
+                return self._err(400, "unknown option: " + ", ".join(wrong), hint=(
+                    "url= must be percent-encoded, its own ? and & end it otherwise" if "url" in qp
+                    else f"use {known}" if known else "known: " + ", ".join(sorted(_POST_FLAGS - {"_", "json", "html", "raw"})))
+                    + f" — see {PUBLIC_BASE}/help/files")
+            asked = [sorted(g & set(qp)) for g in _CHANGES if g & set(qp)]
+            if (target and len(asked) > 1 and not {"create", "url"} & set(qp)
+                    and not (self.headers.get("Content-Type") or "").startswith("multipart/")):
+                return self._err(400, "one kind of change per request: " + " / ".join("+".join(a) for a in asked),
+                                 hint=f"send them one after the other; listed=, views= and ttl= go together — see {PUBLIC_BASE}/help/files")
         name_hint = None
         want_dir = ("dir=1" in query)
         share = (qp.get("share") or [""])[0].strip()
@@ -3374,7 +3431,9 @@ class Handler(BaseHTTPRequestHandler):
         # 200 mit einer Junk-Datei (mit Token: Retained-Orphan). Retro
         # 2026-10-02 schloss nur /d?retain=1 und /pics; hier generisch.
         if parts and parts[0]:
-            if parts[0] == DIR_NS:
+            if parts[0] == DIR_NS and any(parts[3:]):
+                hint = self._dir_path_hint(parts)
+            elif parts[0] == DIR_NS:
                 hint = (f"create a dir: POST {PUBLIC_BASE}/?dir=1[&name=<name>] — or add to "
                         f"an existing one: POST {PUBLIC_BASE}/d/<key>[?create=1]; "
                         f"see {PUBLIC_BASE}/help/dirs")
@@ -3480,6 +3539,12 @@ class Handler(BaseHTTPRequestHandler):
         else:
             if ctype.startswith("multipart") or "boundary" in ctype:
                 ctype = "application/octet-stream"
+            elif ctype.startswith("application/x-www-form-urlencoded"):   # 1.99.19: curl -d labels any text like this
+                try:
+                    data.decode("utf-8")
+                    ctype = "text/plain"
+                except UnicodeDecodeError:
+                    ctype = "application/octet-stream"
         ttl = _ttl_or_400(self, qp, single=not share)
         if ttl is False:
             return
@@ -3767,7 +3832,7 @@ class Handler(BaseHTTPRequestHandler):
             "name": meta["name"],
             "content_type": meta["ctype"],
             "editable": _is_editable(meta["ctype"]),
-            "writable": not meta.get("retain"),
+            "writable": not (meta.get("retain") or meta.get("secret")),
             **guard.response_fields(meta, guard.is_document_html(meta["ctype"])),
             "listed": bool(meta.get("listed")),
             **views.fields(meta),
@@ -3934,7 +3999,7 @@ class Handler(BaseHTTPRequestHandler):
             "name": meta.get("name", fid),
             "content_type": meta.get("ctype", "text/plain"),
             "editable": _is_editable(meta.get("ctype", "text/plain")),
-            "writable": not meta.get("retain"),
+            "writable": not (meta.get("retain") or meta.get("secret")),
             **guard.response_fields(meta, guard.is_document_html(meta.get("ctype"))),
             "listed": bool(meta.get("listed")),
             **views.fields(meta),
@@ -4162,22 +4227,26 @@ USAGE
   POST {PUBLIC_BASE}/?name=doc.md     upload markdown -> renders as an HTML
                                       page for browsers (guide: /help/markdown)
   POST {PUBLIC_BASE}/                 upload a bundle (multipart, 2+ files)
+  POST {PUBLIC_BASE}/?secret=1        encrypted note the server cannot read (/help/secret)
+  POST {PUBLIC_BASE}/?name=x&listed=1 public, found by GET {PUBLIC_BASE}/browse?q=
   POST {PUBLIC_BASE}/?dir=1           create a dir (under /d/<key>)
   GET  {PUBLIC_BASE}/d/<key>          view a dir (listing / files / zip)
   GET  {PUBLIC_BASE}/d/<key>/history  edit history of a dir
   GET  {PUBLIC_BASE}/<id>             download / view
   PUT/PATCH {PUBLIC_BASE}/<id>        edit / append text
   DELETE {PUBLIC_BASE}/<id>           delete
+  POST {PUBLIC_BASE}/<id>?ttl=30m     change options later: ttl=, views=, listed=
+  GET/POST {PUBLIC_BASE}/<id>/comments  read / add comments (also /d/<key>/comments)
   POST {PUBLIC_BASE}/<id>?retain=1    flip to indefinite (retain token)
 
 WHERE TO GET MORE
-  Full usage guide : GET {PUBLIC_BASE}/write_for_agents
-  API index (JSON) : GET {PUBLIC_BASE}/api
-  Help by topic    : GET {PUBLIC_BASE}/help  (then /help/<topic>)
+  Help by topic    : GET {PUBLIC_BASE}/help/<topic>  (small, start here)
+  API index (JSON) : GET {PUBLIC_BASE}/api  (35 kB; one area: /api?ns=core)
+  All topics in one: GET {PUBLIC_BASE}/write_for_agents  (45 kB)
   Topics available : {topics}
   Release notes    : GET {PUBLIC_BASE}/releases
 """
-        self._send(200, body, "text/plain; charset=utf-8", {"Vary": "User-Agent"})
+        self._send(200, body, "text/plain; charset=utf-8", {"Vary": "User-Agent, Accept"})
 
     def _sitemap(self):
         """GET /sitemap.xml — XML sitemap of ONLY the static, allowlisted
@@ -4217,6 +4286,7 @@ WHERE TO GET MORE
             f"Allow: {pfx}/help\n"
             f"Allow: {pfx}/api$\n"
             f"Allow: {pfx}/write_for_agents$\n"
+            f"Allow: {pfx}/llms.txt$\n"
             f"Allow: {pfx}/sitemap.xml$\n"
             f"Allow: {pfx}/assets/\n"
             f"Disallow: {pfx}/\n\n"
@@ -4244,7 +4314,7 @@ WHERE TO GET MORE
         topics; browsers get an HTML list. Each topic is fetched separately at
         /help/<topic>, so an agent pulls only the pieces it needs instead of
         one giant copy-paste blob."""
-        if self._is_agent():
+        if self._wants_agent_repr():
             topics = [{"id": k, "title": HELP[k]["title"], "summary": HELP[k]["summary"]}
                       for k in HELP_ORDER]
             return self._send(200, json.dumps({
@@ -4252,7 +4322,7 @@ WHERE TO GET MORE
                 "version": VERSION,
                 "help": topics,
                 "fetch": PUBLIC_BASE + "/help/<topic>",
-            }, indent=2), "application/json", {"Vary": "User-Agent"})
+            }, indent=2), "application/json", {"Vary": "User-Agent, Accept"})
         base = PUBLIC_BASE.rstrip("/")
         canon = f"{base}/help"
         lead = "Upload, share, edit and comment, in the browser or by API."
@@ -4290,17 +4360,17 @@ WHERE TO GET MORE
              f"<ul>{rows}</ul>"
              f"{ahint}"
              "</main></body></html>")
-        self._send(200, h, "text/html; charset=utf-8", {"Vary": "User-Agent"})
+        self._send(200, h, "text/html; charset=utf-8", {"Vary": "User-Agent, Accept"})
 
     def _help_topic(self, key):
         """GET /help/<topic> — one help topic. Agents get plain text; browsers
         and search crawlers get a semantic HTML page with canonical, OG & JSON-LD."""
         t = HELP.get(key)
         if not t:
-            return self._err(404, "unknown help topic")
+            return self._err(404, "unknown help topic", hint="topics: " + ", ".join(HELP_ORDER))
         body = _render_help_body(key)
-        if self._is_agent():
-            return self._send(200, body, "text/plain; charset=utf-8", {"Vary": "User-Agent"})
+        if self._wants_agent_repr():
+            return self._send(200, body, "text/plain; charset=utf-8", {"Vary": "User-Agent, Accept"})
         base = PUBLIC_BASE.rstrip("/")
         canon = f"{base}/help/{quote(key)}"
         title = t["title"]
@@ -4358,7 +4428,7 @@ WHERE TO GET MORE
              f"{ahint}"
              f"<nav class=topics aria-label='All help topics'>{siblings}</nav>"
              "</main></body></html>")
-        self._send(200, h, "text/html; charset=utf-8", {"Vary": "User-Agent"})
+        self._send(200, h, "text/html; charset=utf-8", {"Vary": "User-Agent, Accept"})
 
     def _write_for_agents(self):
         """A description of this service written for agents."""
@@ -4376,8 +4446,8 @@ WHERE TO GET MORE
         # Single source of truth for the version: VERSION. Rewrite the
         # "Current version" line in RELEASES.md so it can never drift.
         md = re.sub(r'(?m)^\*\*Current version:\*\*.*$', f'**Current version:** `{VERSION}`', md, count=1)
-        if self._is_agent():
-            return self._send(200, md, "text/markdown; charset=utf-8", {"Vary": "User-Agent"})
+        if self._wants_agent_repr():
+            return self._send(200, md, "text/markdown; charset=utf-8", {"Vary": "User-Agent, Accept"})
         # browsers: render as an HTML page (escape + minimal md-ish styling)
         esc = _html_escape(md)
         h = f"""<!doctype html><html lang=en><head><meta charset=utf-8>
@@ -4389,7 +4459,7 @@ WHERE TO GET MORE
 <pre>{esc}</pre>
 <p><a href="{PREFIX}/releases?raw=1">Markdown</a></p>
 </main></body></html>"""
-        self._send(200, h, "text/html; charset=utf-8", {"Vary": "User-Agent"})
+        self._send(200, h, "text/html; charset=utf-8", {"Vary": "User-Agent, Accept"})
 
     def _copy_for_agents(self):
         """HTML page with a copy-pasteable agent description."""
@@ -4493,7 +4563,7 @@ document.getElementById('copy').onclick = function() {{
                 "releases": {"method": "GET", "url": PUBLIC_BASE + "/releases", "note": "release notes; raw markdown for agents, rendered HTML for browsers"},
                 "auth_register": {"method": "POST", "url": PUBLIC_BASE + "/api/auth/register", "body": "JSON: email, passphrase (>= 8 chars)", "note": "free email account — unlocks lifetimes up to 14d for files and dirs (and PUT /<id>?ttl= extension); a verify link is mailed (30 min). Anonymous ttl= beyond the cap -> 403 with hint. See /help/account."},
                 "report_page": {"method": "GET", "url": PUBLIC_BASE + "/report?url=<link>", "note": "form to report any throway link (listed or not) to the operator; scripts use POST /browse/flag with url="},
-                "render_flip": {"method": "POST", "url": PUBLIC_BASE + "/<id>?render=1", "note": "HTML opens as a page only with identity (retain token or account session); anonymous HTML is delivered as a download. POST /<id>?render=1 (file or bundle) or POST /d/<key>?render=1 (dir) flips an EXISTING object to renderable — idempotent, 401 without identity; responses carry renderable: true|false"},
+                "render_flip": {"method": "POST", "url": PUBLIC_BASE + "/<id>?render=1", "note": "only where html_render_auth is true: HTML opens as a page with identity (retain token or account session), anonymous HTML downloads; where it is false, browsers see a warning page before anonymous HTML. POST /<id>?render=1 (file or bundle) or POST /d/<key>?render=1 (dir) flips an EXISTING object to renderable — idempotent, 401 without identity; responses carry renderable: true|false"},
                 "auth_login": {"method": "POST", "url": PUBLIC_BASE + "/api/auth/login", "body": "JSON: email, passphrase", "note": "returns the session token (JSON token) — scripts send it as X-Throway-Session or Authorization: Bearer; browsers get an HttpOnly cookie; 401 on bad credentials"},
                 "auth_verify": {"method": "POST", "url": PUBLIC_BASE + "/api/auth/verify", "body": "JSON: token (from the mailed link)", "note": "confirms the address and returns the session token; the mailed link itself is a GET on the same path"},
                 "auth_resend": {"method": "POST", "url": PUBLIC_BASE + "/api/auth/resend", "body": "JSON: email", "note": "mails a new verify link"},
@@ -4577,7 +4647,7 @@ document.getElementById('copy').onclick = function() {{
         _pub = browse.home_lists(self._kit(), ttl_hours=TTL_HOURS, limit=5)
         stats["latest_public"] = _pub["latest"]
         stats["public_total"] = _pub["total"]
-        self._send(200, moderation.with_admin_bar(self._kit(), index.page(stats)), "text/html; charset=utf-8", {"Vary": "User-Agent"})
+        self._send(200, moderation.with_admin_bar(self._kit(), index.page(stats)), "text/html; charset=utf-8", {"Vary": "User-Agent, Accept"})
 
 
 _INDEX_CACHE_LOCK = threading.Lock()

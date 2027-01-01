@@ -394,6 +394,9 @@ def create(kit, key, qp, initial_files=None, retained=False, generated=False):
                 _storage.remove_tree(dirpath, ROOT)
                 existing = None
             else:
+                if (qp.get("write") or [""])[0].strip() and not existing.get("write_token") and not existing.get("retain"):
+                    return kit.err(400, f"the folder {key!r} exists without write protection, write= only works when it is created",
+                                   hint="choose another name, or delete the folder and create it again")
                 if initial_files:
                     # P5 (sota): create-or-get mit Multipart-Parts fuegt
                     # die Parts hinzu (gleiches Verhalten wie POST
@@ -775,7 +778,7 @@ def response(kit, key, dirpath, meta, write_token=None, etag=None, status=200, l
     if c_total:
         resp["comments_total"] = c_total
         resp["comments_open"] = c_open
-    hdrs = {"X-Expires": str(expires)} if expires is not None else {}
+    hdrs = {"X-Expires": str(max(0, int(expires - time.time())))} if expires is not None and not config.endless(expires) else {}
     hdrs["Link"] = f'<{kit.public_base}/help/dirs>; rel="help"'   # 1.59.0: Topic-Link
     if etag:
         hdrs["ETag"] = etag                                           # 1.62.0: neuer Stand nach PUT/PATCH
@@ -1656,7 +1659,7 @@ HELP_TOPICS = {
    POST {PUBLIC_BASE}/?dir=1            -> unnamed dir, opaque id: browsers get
                                         adjective-scene-animal (swift-river-otter),
                                         agents hex-16 — &slug=1 opts in (1.68.0)
-   POST {PUBLIC_BASE}/?dir=1&name=<name>[&listed=1][&comments=0|1][&tag=<tag>][&ttl=<h|d>]
+   POST {PUBLIC_BASE}/?dir=1&name=<name>[&listed=1][&comments=0|1][&tag=<tag>][&ttl=<m|h|d>]
         -> named dir (create-or-get); flags apply only on first creation
    Naming: 5-32 chars, [a-z0-9-], must contain a letter, not a reserved word.
    - &listed=1 -> appears in the public listing GET {PUBLIC_BASE}/d
@@ -1666,7 +1669,7 @@ HELP_TOPICS = {
      want comments OFF. Public (&listed=1) dirs default OFF — pass &comments=1
      to allow comments under stricter public limits (/help/comments).
    - &tag=<t>  -> up to 5 discoverability tags (lowercase [a-z0-9-])
-   - &ttl=<h|d> -> SLIDING lifetime; default {DIR_DEFAULT}, at most {DIR_MAX},
+   - &ttl=<m|h|d> -> SLIDING lifetime; default {DIR_DEFAULT}, at most {DIR_MAX},
      no account needed.
 WRITE PROTECTION (optional): create with &write=1 — the response
 contains write_token exactly once. Afterwards writes (POST /d/<key>,
@@ -1705,7 +1708,7 @@ guessed from the filename (1.58.1) — text uploads come out editable.
          &write=1; retained dirs need the retain token)
    GET  {PUBLIC_BASE}/d/<key>/history  -> edit history (JSON for agents,
         HTML for browsers): last {HISTORY_LIMIT} entries, newest first, with
-        date, file, action (add|put|append|delete) and byte deltas.
+        date, file, action (add|put|append|prepend|rename|delete) and byte deltas.
    updated_at = last add/edit/delete (slides expires_at forward).
    LIST dirs: GET {PUBLIC_BASE}/d  -> only dirs created with listed=1.
    Filters: ?q=<substring over name or tag>, ?created_after/before=<ts>,

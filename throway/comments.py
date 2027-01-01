@@ -672,6 +672,9 @@ anchor) that the client resolves to a pin.
    DELETE {PUBLIC_BASE}/d/<key>/comments/<id>      (or /<fid>/comments/<id>) — remove
    POST   {PUBLIC_BASE}/d/<key>?comments=1|0       (or /<id>?comments=1|0) — enable / disable
 
+One list per object: a folder has one for all its files, there is none per file
+(/d/<key>/<file>/comments is 404). Name the file in the text if it matters.
+
 PRIVATE vs. PUBLIC POLICY (all env-tunable via THROWAWAY_*):
    - Private (unlisted) links: comments are ON by default. Browsers automatically
      get the pin-comment layer on HTML (dirs, and single files since 1.99.6),

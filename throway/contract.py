@@ -77,7 +77,7 @@ def limits():
 # Renderern mit limits() substituiert.
 _ERRORS = (
     {"code": "bad_request", "http": 400, "meaning": "invalid input (name, flags, combinations)", "retry": "fix the request, do not retry"},
-    {"code": "write_denied", "http": 401, "meaning": "write/retain token missing or wrong", "retry": "provide the token (Authorization: Bearer or ?token=), then retry"},
+    {"code": "write_denied", "http": 401, "meaning": "write/retain token missing or wrong", "retry": "folder with write=1: X-Throway-Write header or ?write=; retained object: Authorization: Bearer; then retry"},
     {"code": "forbidden", "http": 403, "meaning": "action not allowed on this object", "retry": "do not retry"},
     {"code": "not_found", "http": 404, "meaning": "id/name unknown, expired or deleted", "retry": "do not retry with the same id"},
     {"code": "length_required", "http": 411, "meaning": "no Content-Length on a bodied request", "retry": "send Content-Length, then retry"},

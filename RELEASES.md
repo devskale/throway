@@ -1,11 +1,30 @@
 # throway — Releases
 
-**Current version:** `1.99.18`
+**Current version:** `1.99.19`
 
 **Disposable File Sharing, Temp URLs & Agent API.** Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.99.19 — 2027-01-01 — Für Agenten: nichts wird mehr still ignoriert
+
+Ein Agent ohne Vorwissen hat elf typische Aufgaben nur über die Adresse gelöst. Seine Funde:
+
+- **Geändert:** unbekannte Optionen beim Hochladen und Ändern sind `400` statt still ignoriert.
+  Bei geratenen Namen wie `expires=` oder `public=1` nennt die Meldung den richtigen.
+- **Geändert:** mehrere verschiedene Änderungen in einem Aufruf (`name=` mit `ttl=`) sind `400`.
+  Bisher fiel eine davon still weg.
+- **Geändert:** `write=1` auf einen bestehenden Ordner ohne Schutz ist `400` statt wirkungslos.
+- **Neu:** wer per `Accept` JSON, Text oder Markdown verlangt, bekommt es auch mit
+  Browser-Kennung. Web-Abruf-Werkzeuge erhielten bisher die ganze HTML-Seite.
+- **Neu:** `/llms.txt` mit der Kurzanleitung. Die Kurzanleitung nennt auch private Notizen,
+  öffentliche Suche, Kommentare und nachträgliche Optionen.
+- **Behoben:** Kommentare an Bundles ließen sich nicht abrufen (`404`).
+- **Behoben:** `/d/<key>/<datei>/irgendwas` lieferte die Datei, jetzt `404` mit Erklärung.
+- **Behoben:** `curl -d` ohne Namen speichert Text als Text. Dateien mit begrenzten Aufrufen
+  tragen einen `ETag`. `X-Expires` ist auch bei Ordnern die Restzeit in Sekunden.
+- **Behoben:** widersprüchliche Texte zu Laufzeit von Bundles, Schreib-Token und HTML-Seiten.
 
 ## 1.99.18 — 2027-01-01 — UX-Styleguide, Ausreißer angeglichen
 
