@@ -38,6 +38,9 @@ rsync -a --delete throway lubu:/var/www/store/   # NO trailing slash on throway/
 A trailing slash on the package dir flattens its contents into
 `/var/www/store/` — happened, service failed its own smoke.
 
+- **Neustart behält alle Dateien.** Bewusst leeren (nur auf Ansage des
+  Betreibers): `cd /var/www/store && sudo python3 -m throway.clean
+  /srv/storage2/throway` zeigt an, mit `--empty` löscht es nach Rückfrage.
 - **Daten-Root ≠ Deploy-Root auf lubu** (Retro 2026-10-02, hard-validate):
   Code liegt in `/var/www/store`, Daten in `/srv/storage2/throway`
   (Code-Default von `THROWAWAY_ROOT`). ssh-Aufräumen am falschen Ort

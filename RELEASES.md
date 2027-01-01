@@ -1,11 +1,21 @@
 # throway — Releases
 
-**Current version:** `1.92.0`
+**Current version:** `1.93.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.93.0 — 2027-01-01 — Neustart mit leerem Speicher
+
+- **Neu:** `python3 -m throway.clean <Speicherordner>` zeigt, was ein
+  bewusstes Leeren löschen würde. Mit `--empty` fragt der Befehl nach, hält den
+  Dienst an, löscht die Wegwerf-Uploads und startet ihn wieder.
+- **Bleibt erhalten:** dauerhafte Objekte, alle Galerien, Konten und alles ohne
+  lesbares Manifest. Ein normaler Neustart behält weiterhin alles.
+- **Beweise:** `tests/test_clean.py`; `pytest` 694/694, `ruff` 0,
+  `validate-matrix` 30/30, `validate-gaps` 37/37.
 
 ## 1.92.0 — 2027-01-01 — Öffentliche Listen ohne Pillen
 
