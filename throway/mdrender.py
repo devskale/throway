@@ -22,7 +22,7 @@ import json as _json
 import os as _os
 import re
 
-from throway import og as _og, pagecsp
+from throway import og as _og, pagecsp, theme
 
 
 def _env_bool(name, default):
@@ -34,42 +34,32 @@ def _env_bool(name, default):
 
 MD_EDIT_BAR = _env_bool("THROWAWAY_MD_EDIT_BAR", True)
 
-_CSS = (
-    ":root{--bg:#fff;--card:#fafafa;--ink:#111827;--muted:#6b7280;--line:#e5e7eb;--accent:#2563eb}"
-    "@media(prefers-color-scheme:dark){:root{--bg:#0b1220;--card:#111a2b;--ink:#e5e7eb;--muted:#9ca3af;--line:#273449;--accent:#60a5fa}html{color-scheme:dark}}"
-    "*{box-sizing:border-box}"
-    "body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;"
-    "background:var(--bg);color:var(--ink);line-height:1.6;-webkit-text-size-adjust:100%}"
-    "main{max-width:760px;margin:0 auto;padding:2rem 1.5rem 4rem}"
-    "nav.mdbar{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;justify-content:flex-end;"
-    "margin:0 0 1.25rem;padding-bottom:.65rem;border-bottom:1px solid var(--line);font-size:.84rem}"
-    "nav.mdbar .mdbtn{display:inline-flex;align-items:center;gap:.3rem;padding:.28rem .72rem;"
-    "border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);"
-    "text-decoration:none;cursor:pointer;font:500 .83rem system-ui,sans-serif}"
-    "nav.mdbar .mdbtn:hover{border-color:var(--accent);color:var(--accent)}"
-    "nav.mdbar .mdbtn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}"
-    "nav.mdbar .mdbtn.primary:hover{filter:brightness(1.08);color:#fff}"
+_CSS = theme.TOKENS + theme.CORE + (
+    "body{line-height:1.65}main{padding-bottom:4rem}"
+    "nav.mdbar{display:flex;flex-wrap:wrap;gap:0 1.3rem;align-items:center;justify-content:flex-end;margin:0 0 2rem;font-size:.95rem}"
+    "nav.mdbar .mdbtn{display:inline-flex;align-items:center;min-height:44px;padding:0;border:0;background:none;"
+    "color:var(--muted);text-decoration:none;cursor:pointer;font:inherit}"
+    "nav.mdbar .mdbtn:hover,nav.mdbar .mdbtn.primary{color:var(--ink)}nav.mdbar .mdbtn.primary{font-weight:650}"
+    "nav.mdbar .mdbtn:hover{text-decoration:underline;text-underline-offset:3px}"
     "@media print{nav.mdbar,p.raw{display:none}}"
     "h1,h2,h3,h4,h5,h6{line-height:1.25;margin:1.5em 0 .5em}"
-    "h1{font-size:1.7rem;margin-top:0}"
+    "h1{font-size:clamp(1.7rem,5vw,2.3rem);letter-spacing:-.035em;margin-top:0}h2,h3{letter-spacing:-.015em}"
     "h2{font-size:1.35rem}h3{font-size:1.15rem}"
     "p{margin:.8em 0}"
-    "code{background:var(--card);border:1px solid var(--line);border-radius:4px;"
+    "code{background:var(--card2);border-radius:4px;"
     "padding:.08rem .35rem;font-size:.9em;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}"
-    "pre{background:var(--card);border:1px solid var(--line);border-radius:8px;"
+    "pre{background:var(--card);border-radius:var(--r);"
     "padding:.8rem 1rem;overflow-x:auto}"
     "pre code{border:0;padding:0;background:none}"
-    "blockquote{border-left:3px solid var(--line);margin:1em 0;padding:.2em 1em;color:var(--muted)}"
+    "blockquote{border-left:3px solid var(--ink);margin:1em 0;padding:.2em 1em;color:var(--muted)}"
     "table{border-collapse:collapse;margin:1em 0;width:100%;font-size:.92rem;display:block;overflow-x:auto}"
     "th,td{border:1px solid var(--line);padding:.45rem .6rem;text-align:left;vertical-align:top}"
     "th{background:var(--card)}"
-    "a{color:var(--accent)}"
     "hr{border:0;border-top:1px solid var(--line);margin:2em 0}"
     "ul,ol{padding-left:1.4rem;margin:.8em 0}"
     "li{margin:.25em 0}"
     "p.raw{margin-top:2.5rem;font-size:.85rem}"
     "p.raw a{color:var(--muted)}"
-    "@media(max-width:560px){main{padding:1.5rem 1rem 3rem}}"
 )
 
 _FENCE_RE = re.compile(r"^```(\w*)\s*$")
@@ -298,7 +288,7 @@ def render(text, title=None, raw_url=None, og=None, edit_url=None,
     if MD_EDIT_BAR and (edit_url or history_url or raw_url):
         btns = []
         if edit_url:
-            btns.append('<a class="mdbtn primary" id="mdEditBtn" href="%s" title="Edit markdown (press e)">&#9998; Edit</a>'
+            btns.append('<a class="mdbtn primary" id="mdEditBtn" href="%s" title="Edit markdown (press e)">Edit</a>'
                         % _html.escape(edit_url, quote=True))
         if history_url:
             btns.append('<a class="mdbtn" href="%s">History</a>'
@@ -306,7 +296,7 @@ def render(text, title=None, raw_url=None, og=None, edit_url=None,
         if raw_url:
             btns.append('<a class="mdbtn" href="%s">Raw</a>'
                         % _html.escape(raw_url, quote=True))
-            btns.append('<button type="button" class="mdbtn" id="mdCopyBtn">Copy MD</button>')
+            btns.append('<button type="button" class="mdbtn" id="mdCopyBtn">Copy</button>')
         bar = '<nav class="mdbar" aria-label="Document actions">%s</nav>' % "".join(btns)
         cfg = _json.dumps({"edit": edit_url or "", "raw": raw_url or ""}).replace("<", "\\u003c")
         script_open = ('<script nonce="%s">' % _html.escape(csp_nonce, quote=True)
@@ -324,7 +314,7 @@ def render(text, title=None, raw_url=None, og=None, edit_url=None,
             "if(cb&&C.raw){cb.addEventListener('click',function(){"
             "fetch(C.raw,{headers:{'Accept':'text/plain'}}).then(function(r){return r.text();})"
             ".then(function(txt){return navigator.clipboard.writeText(txt);})"
-            ".then(function(){cb.textContent='Copied \\u2713';setTimeout(function(){cb.textContent='Copy MD';},1500);})"
+            ".then(function(){cb.textContent='Copied';setTimeout(function(){cb.textContent='Copy';},1500);})"
             ".catch(function(){cb.textContent='Copy failed';});"
             "});}"
             "})();</script>"

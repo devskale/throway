@@ -17,6 +17,7 @@ import tempfile
 import pytest
 
 from conftest import Server, multipart
+from throway import theme
 
 BROWSER = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
            "(KHTML, like Gecko) Chrome/131.0 Safari/537.36")
@@ -64,10 +65,10 @@ def test_dir_page_is_a_workspace(ws):
     h = body.decode()
     _node_check(h)
     assert "<form class=add" in h and "enctype=multipart/form-data" in h
-    assert "name=f multiple" in h and "add files" in h
+    assert "name=f multiple" in h and "Add files" in h
     for needle in ("?edit=1'>edit</a>", "?download=1'>raw</a>", "data-del='note.txt'",
-                   "data-del='pic.png'", "data-del='.'", "delete dir", "copy link",
-                   "<time datetime=", "expires ", "download as zip", "history"):
+                   "data-del='pic.png'", "data-del='.'", "Delete folder", "Copy link",
+                   "<time datetime=", "expires ", "Download zip", "History"):
         assert needle in h, needle
     # edit nur fuer Text, raw/delete fuer alle
     assert h.count("?edit=1") >= 1 and h.count("data-del='") == 3
@@ -196,7 +197,7 @@ def test_404_is_html_for_navigations_and_json_for_everyone_else(srv):
         st, _, body = srv.get(path, headers=NAV)
         assert st == 404 and body.startswith(b"<!doctype html>"), path
         h = body.decode()
-        assert "Link expired or not found" in h and "upload something new" in h
+        assert "Link expired or not found" in h and "Upload something new" in h
         _node_check(h)
         st, _, body = srv.get(path, headers=FETCH)
         assert st == 404 and json.loads(body)["code"] == "not_found", path
@@ -245,7 +246,7 @@ def test_polish_161(srv):
     assert "ttl=" not in human                                        # kein Jargon in Menschen-Text
     assert h.count(">v" + store_version(srv)) == 1 and h.index("class='status'") > h.index("<nav class='links'")
     assert "Choose files — or drop them here" in h and "class='pastehint'" in h
-    assert "all galleries" in h
+    assert "All galleries" in h
     srv.post("/?dir=1&name=polish-1")
     body, ctype = multipart([("n.txt", b"hi", "text/plain"), ("p.png", b"\x89PNG", "image/png")])
     srv.post("/d/polish-1", data=body, headers={"Content-Type": ctype})
@@ -253,10 +254,10 @@ def test_polish_161(srv):
     h = body.decode()
     _node_check(h)
     assert "white-space:nowrap;overflow-wrap:normal" in h      # „edit" bricht nicht mehr
-    assert "class=filebtn" in h and "choose files<input type=file" in h   # natives Input hinter dem Button
+    assert "class=filebtn" in h and "<span>Add files</span><input type=file" in h   # natives Input hinter dem Button
     assert "class='lnk danger'" in h and "class='btn danger'" in h        # Delete rot
     assert "class=fico" in h                                           # Icon fuer Nicht-Bilder
-    assert "file'+(n>1?'s':'')+' chosen'" in h                          # Datei-Zaehler im Label
+    assert "'Uploading '+n+' file'+(n>1?'s':'')" in h                          # Datei-Zaehler im Label
     st, _, body = srv.get("/d/polish-1/n.txt?edit=1", headers=NAV)
     h = body.decode()
     _node_check(h)
@@ -275,14 +276,10 @@ def test_dark_and_qr_163(srv):
     und QR im Ergebnis (qrcodejs, progressive enhancement)."""
     st, _, css = srv.get("/assets/index.css", headers=NAV)
     c = css.decode()
-    assert "prefers-color-scheme: dark" in c and "--tab-active:#1b2740" in c and "accent-color:var(--accent)" in c
-    assert "background:var(--okbg)" in c and "#result .acts .btn{" in c and "color:#fff}" in c
-    assert "#result .acts [data-del]{background:var(--bg);color:var(--danger)" in c and "#result .qrrow{" in c
-    assert "#eff6ff" not in c.replace("--okbg:#eff6ff", "")          # Hartfarbe nur noch als Variable
+    assert "accent-color:var(--accent)" in c and ":root" not in c and "#fff" not in c.replace("canvas{background:#fff", "")
     st, _, js = srv.get("/assets/index.js", headers=NAV)
     j = js.decode()
     assert "new QRCode(" in j and 'class=qr id=qr' in j and j.count('class=qr id=qr') == 1   # genau ein QR-Div
-    assert '<div class=qrrow>\' + share + qr + \'</div>' in j
     st, _, h = srv.get("/", headers=NAV)
     assert "/assets/qrcode.min.js" in h.decode() and "cdn." not in h.decode()
     # Kern-Seiten: Basis-CSS traegt Dark + Danger-Variable, keine Hartfarben mehr
@@ -292,8 +289,7 @@ def test_dark_and_qr_163(srv):
     for p in ("/d/dark-1", "/d/dark-1/n.txt?edit=1", "/nope-dark"):
         st, _, body = srv.get(p, headers=NAV)
         t = body.decode()
-        assert "prefers-color-scheme: dark" in t and "--danger:#f87171" in t, p
-        assert t.count("#dc2626") == 1 and "--danger:#dc2626" in t and "background:#fff" not in t, p
+        assert theme.TOKENS in t and "background:#fff" not in t, p
     # /releases ist im Test-Fixture nicht renderbar (keine RELEASES.md im App-Copy)
 
 
@@ -306,7 +302,7 @@ def test_homepage_has_no_js_fallback_and_css_rules(srv):
     assert "index.js" in h and "dropzone" in h.lower()
     st, _, css = srv.get("/assets/index.css", headers=NAV)
     assert st == 200 and b"html.js .plain{display:none}" in css
-    assert b"#result .acts" in css
+    assert b".acts [data-del]{color:var(--danger)}" in css
     st, _, js = srv.get("/assets/index.js", headers=NAV)
-    assert b"classList.add('js')" in js and b"copied" in js and b"data-del" in js
+    assert b"classList.add('js')" in js and b"Copied" in js and b"data-del" in js
     assert b"fehler:" not in js and b"lade von" not in js   # Sprache einheitlich

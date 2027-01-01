@@ -1,11 +1,27 @@
 # throway — Releases
 
-**Current version:** `1.93.0`
+**Current version:** `1.94.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.94.0 — 2027-01-01 — Neues Aussehen
+
+- **Neu:** alle eigenen Seiten haben dasselbe Aussehen und dieselbe Kopfzeile
+  mit Logo, `Public` und `Help`: Schwarz auf Weiß, Orange nur als Akzent,
+  Linien statt Kästen, ein gefüllter Hauptbutton pro Seite. Dunkelmodus und
+  Handybreite sind mitgezogen.
+- **Neu:** Farben, Schrift und Buttons kommen aus `throway/theme.py`. Vorher
+  hatte fast jede Seite ihre eigenen Werte.
+- **Geändert:** im Ordner lädt `Add files` die gewählten Dateien sofort hoch,
+  wie auf der Startseite. Ohne JavaScript bleibt der Upload-Knopf.
+- **Geändert:** nach dem Hochladen stehen Link und Kopieren vorn, Größe und
+  Ablauf in einer Zeile darunter.
+- **Geändert:** Themen, Werkzeuge und Tags sind Text statt Pillen. Das Melden
+  aus der Startseitenliste entfällt, in `/browse` und `/report` bleibt es.
+- API und JSON sind unverändert.
 
 ## 1.93.0 — 2027-01-01 — Neustart mit leerem Speicher
 

@@ -26,7 +26,7 @@ import os
 import secrets
 from urllib.parse import quote, unquote, urlparse
 
-from throway import guard, og
+from throway import guard, og, theme
 
 COOKIE_DAYS = 7
 AUTO_SECONDS = 3
@@ -67,23 +67,23 @@ def _headers(nonce):
     }
 
 
-_CSS = (".box{max-width:34rem;margin:2.5rem auto}"
+_CSS = (".box{max-width:34rem}#pv~main .box{margin:2.5rem auto}"
         ".box .file{font-family:ui-monospace,monospace;overflow-wrap:anywhere}"
         ".row{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin:1.2rem 0}"
-        ".box button{padding:.6rem 1.1rem;border:0;border-radius:8px;background:var(--accent);"
-        "color:#fff;font:inherit;font-weight:600;cursor:pointer}"
+        ".box button{padding:.6rem 1.1rem;border:0;border-radius:var(--r);background:var(--accent);"
+        "color:var(--on);font:inherit;font-weight:600;cursor:pointer}"
         ".box label{display:block;margin:.8rem 0 .25rem;font-weight:600}"
         ".box input,.box textarea{width:100%;box-sizing:border-box;padding:.55rem .7rem;"
-        "border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}"
+        "border:1px solid var(--line);border-radius:var(--r);background:var(--bg);color:var(--ink);font:inherit}"
         ".note{color:var(--muted);font-size:.88rem}"
         "#pv{position:fixed;inset:0;width:100%;height:100%;border:0;background:#fff;"
         "filter:blur(24px);pointer-events:none}"
         "#pv~main .box{position:relative;padding:1.4rem 1.6rem;border:1px solid var(--line);"
-        "border-radius:14px;background:var(--bg);box-shadow:0 12px 40px rgba(0,0,0,.18)}"
-        ".box h1{margin-top:0}"
+        "border-radius:var(--r);background:var(--bg);box-shadow:0 12px 40px rgba(0,0,0,.18)}"
+        "#pv~main .box h1{font-size:1.5rem}"
         ".box{transition:opacity .3s}.box.out{opacity:0}"
         ".bar{height:4px;border-radius:2px;background:var(--line);overflow:hidden}"
-        ".bar i{display:block;height:100%;background:var(--accent);transform-origin:left}"
+        ".bar i{display:block;height:100%;background:var(--brand);transform-origin:left}"
         ".box #stop{padding:0;border:0;background:none;color:inherit;font-weight:400;text-decoration:underline}"
         "@media(prefers-reduced-motion:reduce){.box{transition:none}}")
 
@@ -111,7 +111,7 @@ def _doc(kit, title, body, behind=""):
     return ("<!doctype html><html lang=en><head><meta charset=utf-8>"
             f"{kit.meta_mobile}<meta name=robots content=noindex>"
             f"<title>{_html.escape(title)}</title><style>{kit.base_css}{_CSS}</style></head>"
-            f"<body>{behind}<main><div class=box>{body}</div></main></body></html>")
+            f"<body>{behind}<main>{'' if behind else theme.header(kit.prefix)}<div class=box>{body}</div></main></body></html>")
 
 
 def gate(kit, kind, obj_id, meta, name, once=False):

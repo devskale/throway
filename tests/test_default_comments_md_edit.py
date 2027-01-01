@@ -226,14 +226,14 @@ def test_md_easy_edit_bar_editor_save_and_view_and_js_syntax(srv):
     assert f'href="/throway/{fid}/history"' in page
     assert f'href="/{fid}?raw=1"' in page
     assert 'id="mdCopyBtn"' in page
-    assert "prefers-color-scheme:dark" in page
+    assert "prefers-color-scheme: dark" in page
 
     # Editor page (?edit=1): view + back point to rendered page (NOT ?download=1) + Save & view
     st, _, ed_raw = srv.get(f"/{fid}?edit=1", headers=BROWSER)
     assert st == 200
     ed = ed_raw.decode("utf-8")
     assert "id=saveview" in ed
-    assert f"href='/throway/{fid}'>view</a>" in ed
+    assert f"href='/throway/{fid}'>View</a>" in ed
     assert f"id=back href='/throway/{fid}'" in ed
 
     # Retained .md hides Edit button (no misleading 401 trap)

@@ -30,7 +30,7 @@ import re
 import time
 from urllib.parse import parse_qs, quote, unquote, unquote_plus
 
-from throway import dirs, pics, retain, storage as _storage, throttle, warnpage
+from throway import dirs, pics, retain, storage as _storage, throttle, warnpage, theme
 
 
 def _env_int(name, default):
@@ -547,20 +547,17 @@ def _login_page(kit, error=""):
         "<!doctype html><html lang=en><head><meta charset=utf-8>"
         f"{kit.meta_mobile}"
         f"<title>throway — admin login</title><style>{kit.base_css}"
-        ".card{max-width:420px;margin:2rem auto;padding:1.4rem;border:1px solid var(--line);border-radius:14px;background:var(--card)}"
-        ".card h1{margin-top:0;font-size:1.35rem}"
-        ".card input{width:100%;padding:.55rem .75rem;border:1px solid var(--line);border-radius:8px;margin:.5rem 0 .8rem;background:var(--bg);color:var(--ink);font-size:.95rem;box-sizing:border-box}"
-        ".card button{width:100%;padding:.55rem 1rem;border:0;border-radius:999px;background:var(--accent);color:#fff;font-weight:600;font-size:.95rem;cursor:pointer}"
-        ".err{color:#dc2626;font-size:.88rem;margin:.4rem 0}"
-        "</style></head><body><main><div class='card'>"
-        "<h1>Admin moderation</h1>"
+        ".card{max-width:420px}"
+        ".card input{width:100%;min-height:44px;padding:.5rem .75rem;border:1px solid var(--line);border-radius:var(--r);margin:0 0 .8rem;background:var(--bg);color:var(--ink);font:inherit}"
+        ".err{color:var(--danger)}"
+        f"</style></head><body><main>{theme.header(prefix)}<div class='card'>"
+        "<h1>Admin</h1>"
         "<p class='sub'>Sign in with your server admin / retain token to review spam flags and take down public items.</p>"
         f"{disabled}{err_html}"
         f"<form method='post' action='{prefix}/admin/login'>"
         "<input type='password' id='adminToken' name='token' placeholder='Admin / retain token' required autofocus>"
-        "<button type='submit'>Log in</button>"
+        "<button class=btn type='submit'>Log in</button>"
         "</form>"
-        f"<p style='margin-top:1rem'><a class=back href='{prefix}/browse'>← public search</a></p>"
         "</div></main></body></html>"
     )
 
@@ -586,7 +583,7 @@ def _admin_page(kit, flagged, public_items, msg=""):
             rs = " · ".join(esc(r.get("reason") or "") for r in f["reasons"] if r.get("reason"))
             if rs:
                 reasons_html = f"<div class='reasons'>Reasons: {rs}</div>"
-        hbadge = "<span class='hbadge'>AUTO-HIDDEN</span>" if f["hidden"] else ""
+        hbadge = "<span class='hbadge'>hidden automatically</span>" if f["hidden"] else ""
         flag_rows.append(
             f"<li data-kind='{esc(f['kind'])}' data-id='{esc(f['id'])}'>"
             f"<div class='info'>"
@@ -607,7 +604,7 @@ def _admin_page(kit, flagged, public_items, msg=""):
     for e in public_items:
         fnote = f" · <b>{e['flags']} flags</b>" if e.get("flags") else ""
         cnote = f" · {e['comments']} comments" if e.get("comments") else ""
-        hbadge = " <span class='hbadge'>AUTO-HIDDEN</span>" if e.get("hidden") else ""
+        hbadge = " <span class='hbadge'>hidden automatically</span>" if e.get("hidden") else ""
         clr_btn = (_btn("clear_comments", e["kind"], e["id"], "Clear comments")
                    if e.get("comments") else "")
         pub_rows.append(
@@ -635,8 +632,8 @@ def _admin_page(kit, flagged, public_items, msg=""):
         f"{kit.meta_mobile}"
         f"<title>throway — admin moderation</title><style>{kit.base_css}"
         ".top{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap}"
-        ".notice{padding:.55rem .85rem;border-radius:8px;background:rgba(37,99,235,.12);border:1px solid var(--accent);margin:.6rem 0;font-size:.9rem}"
-        "h2{margin:1.4rem 0 .5rem;font-size:1.1rem}h2 small{color:var(--muted);font-weight:normal}"
+        ".notice{padding:.55rem .85rem;border-radius:8px;background:var(--card);border-left:3px solid var(--brand);margin:.6rem 0;font-size:.9rem}"
+        "h2 small{color:var(--muted);font-weight:normal}"
         "ul.mod{list-style:none;padding:0;margin:0}"
         "ul.mod li{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.6rem 1rem;padding:.65rem 0;border-bottom:1px solid var(--line)}"
         "ul.mod li:last-child{border-bottom:0}"
@@ -645,20 +642,16 @@ def _admin_page(kit, flagged, public_items, msg=""):
         "ul.mod .title a{font-weight:600;text-decoration:none;overflow-wrap:anywhere}"
         "ul.mod .meta{font-size:.76rem;color:var(--muted);margin-top:.15rem}"
         "ul.mod .reasons{font-size:.82rem;margin-top:.2rem;color:var(--ink)}"
-        ".badge{font-size:.68rem;text-transform:uppercase;padding:.08rem .45rem;border-radius:999px;border:1px solid var(--line);color:var(--muted);font-weight:600}"
-        ".fcnt{font-size:.74rem;padding:.08rem .45rem;border-radius:999px;background:rgba(245,158,11,.18);color:#b45309;font-weight:600}"
-        ".hbadge{font-size:.68rem;padding:.08rem .45rem;border-radius:999px;background:#dc2626;color:#fff;font-weight:700}"
+        ".badge,.fcnt{color:var(--muted);font-size:.9rem}.hbadge{color:var(--danger);font-size:.9rem;font-weight:650}"
         ".acts{display:flex;gap:.35rem;flex-wrap:wrap}"
         ".actf{display:inline;margin:0}"
-        ".abtn{padding:.28rem .65rem;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:.8rem;cursor:pointer;font-weight:500}"
+        ".abtn{min-height:36px;padding:.28rem .75rem;border-radius:var(--r);border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:.8rem;cursor:pointer;font-weight:500}"
         ".abtn:hover{border-color:var(--accent)}"
-        ".abtn.warn{border-color:#d97706;color:#b45309}"
-        ".abtn.danger{border-color:#dc2626;background:#dc2626;color:#fff}"
-        ".abtn.danger:hover{filter:brightness(1.08)}"
+        ".abtn.danger{color:var(--danger)}"
         "p.empty{color:var(--muted);font-size:.88rem}"
-        "</style></head><body><main>"
+        f"</style></head><body><main>{theme.header(prefix)}"
         "<div class='top'>"
-        f"<h1>Admin moderation</h1>"
+        "<h1>Admin</h1>"
         f"<form method='post' action='{prefix}/admin/logout'><button type='submit' class='abtn'>Log out</button></form>"
         "</div>"
         f"<p id='adminstatus' style='margin:-.2rem 0 .3rem'><b>{flagged_text(len(flagged))}</b></p>"
@@ -671,7 +664,6 @@ def _admin_page(kit, flagged, public_items, msg=""):
         + (f"<ul class='mod' id='publicQueue'>{''.join(pub_rows)}</ul>" if pub_rows
            else "<p class='empty' id='publicQueue'>No public items right now.</p>")
         + f"{ahint}"
-        f"<p style='margin-top:1.2rem'><a class=back href='{prefix}/browse'>← public search</a> · <a class=back href='{prefix}/'>homepage</a></p>"
         "</main></body></html>"
     )
 

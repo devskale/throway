@@ -57,7 +57,7 @@ from throway import storage as _storage
 import time
 from urllib.parse import quote, quote_plus, unquote, unquote_plus
 
-from throway import guard, htmlscan, og, pagecsp, retain, slugid, warnpage
+from throway import guard, htmlscan, og, pagecsp, retain, slugid, warnpage, theme
 
 
 def _env_int(name, default):
@@ -665,7 +665,7 @@ def _serve_index(kit, index_path, dirpath, key, meta=None):
         html = b"<head>" + base.encode() + b"</head>" + html
     footer = ('<div style="margin:2rem 0 0;padding:.6rem .9rem;border-top:1px solid #e5e7eb;'
               'font:.8rem system-ui,sans-serif;color:#6b7280">'
-              '<a href="?listing=1" style="color:#2563eb">files &amp; history</a>'
+              '<a href="?listing=1" style="color:inherit">files &amp; history</a>'
               ' · throway</div>')
     if b"</body>" in html:
         html = html.replace(b"</body>", footer.encode() + b"</body>", 1)
@@ -786,7 +786,7 @@ def listing(kit, key, dirpath, meta):
         acts += f"<button class='lnk danger' type=button data-del='{q}'>delete</button>"
         lis += (f"<li>{thumb}<a href='{q}'>{esc(f)}</a>"
                 f"<span class=sz>{kit.fmt_size(s)}</span><span class=acts>{acts}</span></li>")
-    tags = "".join(f'<span class=tag>{kit.html_escape(t)}</span>' for t in meta.get("tags", []))
+    tags = "".join(f" · #{kit.html_escape(t)}" for t in meta.get("tags", []))
     title = meta.get("name") or key
     # agent hint: collapsed for humans, fully in source/a11y-tree for agents
     # that land on the HTML page with a browser UA. Absolute URLs so every
@@ -812,7 +812,7 @@ def listing(kit, key, dirpath, meta):
     # 1.60.0 (workspace): write-geschuetzte Dirs zeigen, WARUM nichts geht —
     # und nehmen das Token im Formular entgegen (?write=, dokumentierter Weg).
     protected = bool(meta.get("write_token")) and not meta.get("open")
-    ro = ("<p class=meta>read-only for you — this dir is write-protected. Add the write token "
+    ro = ("<p class=meta>This folder is write-protected. Enter the write token "
           "(shown once at creation) to add, edit or delete.</p>") if protected else ""
     wt = "<input id=wt type=password placeholder='write token' autocomplete=off>" if protected else ""
     home = kit.public_base + "/"
@@ -825,40 +825,38 @@ def listing(kit, key, dirpath, meta):
          + f"<base href='{kit.prefix}/{NS}/{key}/'>"
          f"<title>throway dir {title}</title>"
          f"<style>{kit.base_css}"
-         ".tag{display:inline-block;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:.1rem .6rem;font-size:.75rem;color:var(--muted);margin-right:.3rem}"
-         "p.meta{color:var(--muted);font-size:.85rem;margin:.2rem 0 .8rem}"
+         "p.meta{color:var(--muted);margin:0 0 1.2rem}"
          "li{flex-wrap:wrap}"
-         ".acts{display:flex;gap:.7rem;align-items:center;font-size:.8rem;flex:none}"
-         ".lnk,button.lnk{color:var(--accent);background:none;border:0;font:inherit;font-size:.8rem;padding:0;min-height:44px;cursor:pointer;text-decoration:none;white-space:nowrap;overflow-wrap:normal}"
-         ".lnk.danger{color:var(--danger)}"
-         "button.btn.danger{background:var(--bg);color:var(--danger);border:1px solid var(--danger)}"
-         "button.btn.danger:hover{background:var(--card2)}"
-         ".btn.ghost{background:var(--card);color:var(--ink);border:1px solid var(--line);display:inline-flex;align-items:center;min-height:44px;padding:.6rem 1.2rem;border-radius:8px;text-decoration:none;font-size:.95rem;font-weight:600}"
-         ".fico{width:44px;height:44px;flex:none;border-radius:6px;background:var(--card2) url('data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27%236b7280%27 stroke-width=%271.5%27%3E%3Cpath d=%27M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V7z%27/%3E%3Cpath d=%27M14 3v4h4%27/%3E%3C/svg%3E') center/22px no-repeat}"
-         ".filebtn{display:inline-flex;align-items:center;min-height:44px;padding:.4rem .9rem;border:1px solid var(--line);border-radius:8px;background:var(--bg);cursor:pointer;font-size:.9rem;position:relative;overflow:hidden}"
+         ".acts{display:flex;gap:1rem;align-items:center;flex:none}"
+         ".lnk,button.lnk{color:var(--muted);background:none;border:0;font:inherit;font-size:.9rem;font-weight:400;padding:0;min-height:44px;cursor:pointer;text-decoration:none;white-space:nowrap;overflow-wrap:normal}"
+         ".acts a.lnk{flex:none}.lnk:hover{color:var(--ink);text-decoration:underline}"
+         ".lnk.danger:hover,button.btn.danger{color:var(--danger)}"
+         ".fico{width:44px;height:44px;flex:none;border-radius:4px;background:var(--card2) url('data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27%238a8a84%27 stroke-width=%271.5%27%3E%3Cpath d=%27M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V7z%27/%3E%3Cpath d=%27M14 3v4h4%27/%3E%3C/svg%3E') center/22px no-repeat}"
+         ".bar{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem 1.3rem;margin:0 0 1.2rem}"
+         "form.add{display:flex;gap:.7rem;flex-wrap:wrap;align-items:center;margin:0}"
+         ".filebtn{display:inline-flex;align-items:center;min-height:44px;padding:.5rem 1.15rem;border-radius:var(--r);background:var(--accent);color:var(--on);font-weight:600;cursor:pointer;position:relative;overflow:hidden}"
+         ".filebtn:hover{opacity:.85}.filebtn:focus-within{outline:2px solid var(--brand);outline-offset:2px}"
          ".filebtn input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}"
-         "form.add{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;background:var(--card);border:1px dashed var(--line);border-radius:8px;padding:.7rem .9rem;margin:1rem 0}"
-         "form.add input[type=file]{flex:1;min-width:180px;min-height:44px}"
-         "form.add input[type=password]{min-height:44px;border:1px solid var(--line);border-radius:8px;padding:.4rem .6rem}"
-         "button.btn{min-height:44px;background:var(--accent);color:#fff;border:0;border-radius:8px;font:600 .95rem system-ui,sans-serif;padding:.6rem 1.2rem;cursor:pointer}"
-         ".btnrow{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:1rem}"
-         "@media(max-width:560px){.btnrow{flex-direction:column}.btnrow a.btn,button.btn{text-align:center}.acts{width:100%;justify-content:flex-end}}"
-         "</style></head><body><main>"
-         f"<h1>Dir {title}</h1><div>{tags}</div>"
-         f"<p class=meta>{n} file{'s' if n != 1 else ''} · {kit.fmt_size(total)} · expires {when}</p>{ro}"
-         f"<ul>{lis}</ul>"
+         "form.add input[type=password]{min-height:44px;border:1px solid var(--line);border-radius:var(--r);padding:.4rem .7rem;background:var(--bg);color:var(--ink);font:inherit}"
+         ".bar a.btn,.bar button.btn:not([type=submit]){background:none;color:var(--ink);padding:0;font-weight:400}"
+         ".bar a.btn:hover,.bar button.btn:not([type=submit]):hover{text-decoration:underline;text-underline-offset:3px;opacity:1}"
+         ".bar button.btn.danger:not([type=submit]){color:var(--danger)}"
+         "@media(max-width:560px){.acts{width:100%;gap:1.4rem;padding-left:56px;margin-top:-.7rem}form.add{width:100%}.filebtn{flex:1;justify-content:center}}"
+         f"</style></head><body><main>{theme.header(kit.prefix)}"
+         f"<h1>{title}</h1>"
+         f"<p class=meta>{n} file{'s' if n != 1 else ''} · {kit.fmt_size(total)} · expires {when}{tags}</p>{ro}"
+         "<div class=bar>"
          f"<form class=add id=addf method=post enctype=multipart/form-data action=''>"
-         f"<label class=filebtn>choose files<input type=file name=f multiple required></label>{wt}"
-         f"<button class=btn type=submit>add files</button></form>"
-         f"{hint}"
-         "<div class=btnrow>"
-         "<button class='btn ghost' type=button id=newfile title='create an empty text file in this dir'>new file</button>"
-         "<a class=btn href='?zip=1'>download as zip</a>"
-         "<a class=btn href='history'>history</a>"
-         "<button class=btn type=button id=copy>copy link</button>"
-         "<button class='btn danger' type=button data-del='.'>delete dir</button>"
+         f"<label class=filebtn><span>Add files</span><input type=file name=f multiple required></label>{wt}"
+         f"<button class=btn type=submit>Upload</button></form>"
+         "<button class=btn type=button id=newfile title='create an empty text file in this folder'>New file</button>"
+         "<a class=btn href='?zip=1'>Download zip</a>"
+         "<a class=btn href='history'>History</a>"
+         "<button class=btn type=button id=copy>Copy link</button>"
+         "<button class='btn danger' type=button data-del='.'>Delete folder</button>"
          "</div>"
-         f"<a class=back href='{kit.prefix}/'>← throway</a>"
+         f"<ul>{lis}</ul>"
+         f"{hint}"
          + pagecsp.SCRIPT
          + "var W=" + json.dumps({"dir": durl, "home": home}) + ";"
          "function tok(){var w=document.getElementById('wt');return w?w.value.trim():''};"
@@ -867,13 +865,15 @@ def listing(kit, key, dirpath, meta):
          "function hdrs(){var h={'Accept':'application/json'};var t=tok();if(t){h['X-Throway-Write']=t}return h};"
          "var af=document.getElementById('addf');"
          "if(af){var fi=af.querySelector('input[type=file]');var fb=af.querySelector('.filebtn');"
-         "fi.addEventListener('change',function(){var n=fi.files.length;fb.firstChild.textContent=n?(n+' file'+(n>1?'s':'')+' chosen'):'choose files'});"
+         "var sb=af.querySelector('[type=submit]');sb.hidden=true;sb.style.display='none';"   # choosing is uploading, like on the homepage
+         "fi.addEventListener('change',function(){var n=fi.files.length;if(!n)return;"
+         "fb.firstChild.textContent='Uploading '+n+' file'+(n>1?'s':'');if(af.requestSubmit)af.requestSubmit();else{sb.style.display='';sb.hidden=false}});"
          "af.addEventListener('submit',function(e){var t=tok();if(!t){return}"  # offener Dir: natives Formular (PRG)
          "e.preventDefault();fetch('',{method:'POST',body:new FormData(af),headers:hdrs()})"
-         ".then(function(r){if(r.ok){location.href=W.dir}else{return r.json().then(function(j){alert((j.error||'failed')+(j.hint?' — '+j.hint:''))})}})"
+         ".then(function(r){if(r.ok){location.href=W.dir}else{fb.firstChild.textContent='Add files';fi.value='';return r.json().then(function(j){alert((j.error||'failed')+(j.hint?' — '+j.hint:''))})}})"
          ".catch(function(x){alert(''+x)})})};"
          "document.querySelectorAll('[data-del]').forEach(function(b){b.onclick=function(){"
-         "var dir=b.dataset.del==='.';if(!confirm('Delete '+(dir?'this dir and all its files?':b.dataset.del+'?')))return;"
+         "var dir=b.dataset.del==='.';if(!confirm('Delete '+(dir?'this folder and all its files?':b.dataset.del+'?')))return;"
          "var u=dir?'':b.dataset.del;"
          "fetch(u,{method:'DELETE',headers:hdrs()})"
          ".then(function(r){if(r.ok){location.href=dir?W.home:W.dir}else{return r.json().then(function(j){alert((j.error||'failed')+(j.hint?' — '+j.hint:''))})}})"
@@ -882,7 +882,7 @@ def listing(kit, key, dirpath, meta):
          "fetch(b.dataset.ren+'?rename='+encodeURIComponent(n),{method:'POST',headers:hdrs()}).then(function(r){if(r.ok){location.reload()}else{return r.json().then(function(j){alert((j.error||'rename failed')+(j.hint?' — '+j.hint:''))})}}).catch(function(x){alert(''+x)})}});"
          "var nf=document.getElementById('newfile');if(nf){nf.onclick=function(){var n=prompt('File name (e.g. notes.md)','notes.md');if(!n)return;location.href=encodeURIComponent(n)+'?edit=1'}};"
          "var cp=document.getElementById('copy');"
-         "if(cp&&navigator.clipboard){cp.onclick=function(){navigator.clipboard.writeText(W.dir).then(function(){cp.textContent='copied ✓'},function(){cp.textContent=W.dir})}}"
+         "if(cp&&navigator.clipboard){cp.onclick=function(){navigator.clipboard.writeText(W.dir).then(function(){cp.textContent='Copied'},function(){cp.textContent=W.dir})}}"
          "</script>"
          "</main></body></html>")
     from throway import moderation
@@ -896,11 +896,11 @@ def _not_text_page(kit, fname, back_url):
         "<!doctype html><html lang=en><head><meta charset=utf-8>"
         f"{kit.meta_mobile}<title>{esc(fname)} — throway</title><style>{kit.base_css}</style>"
         "</head><body><main>"
-        f"<h1>{esc(fname)} is not a text file</h1>"
+        f"{theme.header(kit.prefix)}<h1>{esc(fname)} is not a text file</h1>"
         "<p style='color:var(--muted)'>editable: false — only text/* and application/json can be "
         "edited here; replace it by uploading a new version.</p>"
         "<div style='display:flex;gap:.6rem;flex-wrap:wrap;margin-top:1rem'>"
-        f"<a class=btn href='{esc(back_url)}'>← back to dir</a></div>"
+        f"<a class=btn href='{esc(back_url)}'>Back to the folder</a></div>"
         "</main></body></html>"), "text/html")
 
 
@@ -929,12 +929,12 @@ def editor_page(kit, *, title, content, put_url, patch_url, back_url, raw_url,
     is_md = markdown or title.lower().endswith((".md", ".markdown"))
     render_url = kit.prefix + "/render"
     view_href = esc(raw_url) if is_md else f"{esc(raw_url)}?download=1"
-    links = f"<a class='btn ghost' href='{view_href}'>view</a>"
+    links = f"<a class='btn ghost' href='{view_href}'>View</a>"
     if history_url:
-        links += f"<a class='btn ghost' href='{esc(history_url)}'>history</a>"
+        links += f"<a class='btn ghost' href='{esc(history_url)}'>History</a>"
     sv_btn = ("<button class='btn ghost' id=saveview type=button title='save and open rendered markdown'>Save &amp; view</button>"
               if is_md else "")
-    pv_btn = "<button class='btn ghost' id=pv type=button title='rendered markdown (same renderer as the .md page)'>preview</button>" if is_md else ""
+    pv_btn = "<button class='btn ghost' id=pv type=button title='rendered markdown (same renderer as the .md page)'>Preview</button>" if is_md else ""
     wt = ("<input id=wt type=password placeholder='write token' autocomplete=off>"
           if protected else "")
     nbytes = len(content) if isinstance(content, (bytes, bytearray)) else len(text.encode())
@@ -944,31 +944,29 @@ def editor_page(kit, *, title, content, put_url, patch_url, back_url, raw_url,
          f"<style>{kit.base_css}"
          "html,body{height:100%}"
          "body.editor main{max-width:1100px;height:100dvh;display:flex;flex-direction:column;padding:1rem 1.5rem 1.2rem;box-sizing:border-box}"
-         ".edhead h1{margin:0 0 .45rem;font-size:1.15rem}"
+         ".edhead h1{margin:0 0 .3rem;font-size:1.15rem;letter-spacing:-.01em}"
          ".edhead .fname{font-family:ui-monospace,monospace}"
          ".edsub{color:var(--muted);font-size:.8rem;font-weight:400;margin-left:.4rem}"
          ".edtools{position:sticky;top:0;z-index:5;display:flex;gap:.35rem;flex-wrap:wrap;align-items:center;background:var(--bg);padding:.35rem 0;border-bottom:1px solid var(--line)}"
-         "button.btn{min-height:44px;background:var(--accent);color:#fff;border:0;border-radius:8px;font:600 .95rem system-ui,sans-serif;padding:.55rem 1.1rem;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}"
-         "a.btn{min-height:44px;display:inline-flex;align-items:center}"
-         ".btn.ghost{background:var(--card);color:var(--ink);border:1px solid var(--line)}"
-         ".btn.ghost:hover{border-color:var(--accent);color:var(--accent)}"
-         "button.fmt{min-height:40px;min-width:40px;background:var(--card);border:1px solid var(--line);border-radius:8px;cursor:pointer;font:600 .9rem system-ui,sans-serif;color:var(--ink)}"
+         ".edtools a.btn.ghost,.edtools button.btn.ghost,button.fmt{background:none;color:var(--ink);padding:0 .6rem;font-weight:400}"
+         ".edtools .btn.ghost:hover,button.fmt:hover{background:var(--card2);opacity:1}"
+         "button.fmt{min-height:44px;min-width:36px;border:0;border-radius:var(--r);cursor:pointer;font:.95rem system-ui,sans-serif}"
          ".sep{width:1px;height:26px;background:var(--line);margin:0 .25rem}"
          "#status{min-height:1.4rem;font-size:.82rem;color:var(--muted);margin:.35rem 0;display:flex;gap:.6rem;flex-wrap:wrap;align-items:center}"
-         "#status.err{color:var(--danger)}#status.ok{color:#16a34a}"
-         "#status a{color:var(--accent);cursor:pointer}"
-         "#wt{margin:.2rem 0;min-height:44px;border:1px solid var(--line);border-radius:8px;padding:.4rem .6rem;background:var(--card);color:var(--ink)}"
+         "#status.err{color:var(--danger)}#status.ok{color:var(--ok)}"
+         "#status a{cursor:pointer}"
+         "#wt{margin:.2rem 0;min-height:44px;border:1px solid var(--line);border-radius:var(--r);padding:.4rem .6rem;background:var(--card);color:var(--ink)}"
          ".edbody{flex:1;min-height:0;display:flex;gap:0}"
-         ".gutter{flex:none;width:2.7rem;overflow:hidden;text-align:right;padding:.7rem .4rem .7rem 0;font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted);background:var(--card);border:1px solid var(--line);border-right:0;border-radius:8px 0 0 8px;user-select:none;white-space:pre}"
-         "textarea#t{flex:1;min-width:0;height:100%;resize:none;font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;padding:.7rem;border:1px solid var(--line);border-radius:0 8px 8px 0;background:var(--card);color:var(--ink);box-sizing:border-box;tab-size:2}"
-         ".preview{flex:1;min-width:0;height:100%;overflow:auto;padding:.7rem 1.1rem;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font-size:.95rem;line-height:1.55}"
+         ".gutter{flex:none;width:2.7rem;overflow:hidden;text-align:right;padding:.7rem .4rem .7rem 0;font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted);background:var(--card);border:1px solid var(--line);border-right:0;border-radius:6px 0 0 6px;user-select:none;white-space:pre}"
+         "textarea#t{flex:1;min-width:0;height:100%;resize:none;font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;padding:.7rem;border:1px solid var(--line);border-radius:0 6px 6px 0;background:var(--card);color:var(--ink);box-sizing:border-box;tab-size:2}"
+         ".preview{flex:1;min-width:0;height:100%;overflow:auto;padding:.7rem 1.1rem;border:1px solid var(--line);border-radius:var(--r);background:var(--bg);color:var(--ink);font-size:.95rem;line-height:1.55}"
          ".preview pre{background:var(--card2);padding:.6rem;border-radius:6px;overflow:auto;font-size:.85rem}"
          ".preview code{font-family:ui-monospace,monospace;font-size:.88em}"
          ".preview table{border-collapse:collapse}.preview td,.preview th{border:1px solid var(--line);padding:.2rem .5rem}"
          ".preview img{max-width:100%}"
-         "#conflict{background:var(--card2);border:1px solid var(--danger);border-radius:8px;padding:.6rem .8rem;margin-bottom:.4rem;font-size:.85rem}"
+         "#conflict{background:var(--card2);border:1px solid var(--danger);border-radius:var(--r);padding:.6rem .8rem;margin-bottom:.4rem;font-size:.85rem}"
          "#conflict textarea{width:100%;min-height:120px;font:12px/1.4 ui-monospace,monospace;margin:.4rem 0;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px}"
-         "@media(max-width:560px){.fmtdesk,.fsbtn{display:none}.edtools{gap:.25rem}.edtools .btn{padding:.45rem .65rem;font-size:.85rem}body.editor main{padding:.7rem .7rem .9rem}.gutter{display:none}textarea#t{border-radius:8px}}"
+         "@media(max-width:560px){.fmtdesk,.fsbtn{display:none}.edtools{gap:.25rem}.edtools .btn{padding:.45rem .65rem;font-size:.85rem}body.editor main{padding:.7rem .7rem .9rem}.gutter{display:none}textarea#t{border-radius:var(--r)}}"
          "</style></head><body class=editor><main>"
          f"<div class=edhead><h1>{'new' if create else 'edit'} <span class=fname>{esc(title)}</span>"
          f"<span class=edsub>{kit.fmt_size(nbytes)}</span></h1></div>"
@@ -980,11 +978,11 @@ def editor_page(kit, *, title, content, put_url, patch_url, back_url, raw_url,
          "<span class=fmtdesk>"
          "<button class=fmt type=button data-wrap='**' title='bold'><b>B</b></button>"
          "<button class=fmt type=button data-wrap='_' title='italic'><i>I</i></button>"
-         "<button class=fmt type=button data-line='- ' title='list'>&#8226; list</button>"
+         "<button class=fmt type=button data-line='- ' title='list'>List</button>"
          "<button class=fmt type=button data-wrap='`' title='code'>&lt;/&gt;</button>"
-         "<button class=fmt type=button data-link title='link'>link</button>"
+         "<button class=fmt type=button data-link title='link'>Link</button>"
          "</span><span class='sep fmtdesk'></span>"
-         f"{pv_btn}{links}<a class='btn ghost' id=back href='{esc(back_url)}'>&#8592; back</a>"
+         f"{pv_btn}{links}<a class='btn ghost' id=back href='{esc(back_url)}'>Back</a>"
          "<button class='btn ghost fsbtn' id=fs type=button title='fullscreen'>&#9974;</button>"
          "<button class='btn ghost fsbtn' id=fontminus type=button title='smaller text'>A&#8722;</button>"
          "<button class='btn ghost fsbtn' id=fontplus type=button title='larger text'>A+</button>"
@@ -1298,6 +1296,13 @@ def render_flip(kit, key):
 
 # --- history -----------------------------------------------------------------
 
+HISTORY_CSS = (
+    "li{display:grid;grid-template-columns:5rem minmax(0,1fr) auto;gap:0 1rem;padding:.7rem 0}"
+    "li .act{grid-row:1;color:var(--muted)}li .file{grid-row:1;grid-column:2;font-weight:600;overflow-wrap:anywhere}"
+    "li .ts{grid-row:1;grid-column:3}li .ts,li .det{color:var(--muted);font-size:.9rem}li .det{grid-column:2/-1}"
+    "@media(max-width:560px){li{grid-template-columns:4.2rem minmax(0,1fr)}li .ts{grid-row:3;grid-column:2}}")
+
+
 def _history_view(kit, key, dirpath, meta):
     """GET /d/<key>/history — JSON for agents, HTML for browsers."""
     h = _history(key)
@@ -1320,18 +1325,11 @@ def _history_view(kit, key, dirpath, meta):
     htm = ("<!doctype html><html lang=en><head><meta charset=utf-8>"
            f"{kit.meta_mobile}"
            f"<title>throway dir history — {title}</title>"
-           f"<style>{kit.base_css}"
-           "li{flex-wrap:wrap}"
-           "li .ts{color:var(--muted);font-size:.8rem;margin-right:.6rem}"
-           "li .act{font-weight:600;color:var(--accent);margin-right:.6rem}"
-           "li .file{font-family:ui-monospace,monospace;overflow-wrap:anywhere}"
-           "li .det{color:var(--muted);font-size:.8rem;width:100%}"
-           "</style></head><body><main>"
-           f"<h1>History — {title}</h1>"
+           f"<style>{kit.base_css}{HISTORY_CSS}</style></head><body><main>{theme.header(kit.prefix)}"
+           f"<h1>History</h1><p class=sub><a href='{kit.prefix}/{NS}/{key}'>{title}</a></p>"
            f"{'<p style=color:var(--muted);font-size:.85rem>No edits yet.</p>' if not h else ''}"
            f"<ul>{rows}</ul>"
            f"{ahint}"
-           f"<a class=back href='{kit.prefix}/{NS}/{key}'>← dir</a>"
            "</main></body></html>")
     kit.send(200, htm, "text/html")
 
@@ -1540,7 +1538,7 @@ def listing_browse(kit):
     h = ("<!doctype html><html lang=en><head><meta charset=utf-8>"
          f"{kit.meta_mobile}"
          f"<title>throway — public dirs</title>"
-         f"<style>{kit.base_css}{_browse.LIST_CSS}</style></head><body><main>"
+         f"<style>{kit.base_css}{_browse.LIST_CSS}</style></head><body><main>{theme.header(kit.prefix)}"
          f"<h1>Public folders <small>{len(entries)}</small></h1>"
          f"<form class='sbar' method='get' action='{kit.prefix}/{NS}'>"
          f"{hidden_tags}"
@@ -1551,7 +1549,6 @@ def listing_browse(kit):
          + (f"<ul class='pub'>{''.join(rows)}</ul>" if rows else "") +
          f"<p class='foot'><a href='{kit.prefix}/browse'>All public uploads</a></p>"
          f"{ahint}"
-         f"<a class=back href='{kit.prefix}/'>← throway</a>"
          "</main></body></html>")
     from throway import moderation
     kit.send(200, moderation.with_admin_bar(kit, h), "text/html")

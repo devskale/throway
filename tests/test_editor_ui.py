@@ -96,4 +96,4 @@ def test_dir_page_has_new_file_and_rename(ws):
     h = body.decode()
     _node_check(h)
     assert "id=newfile" in h and h.count("data-ren=") == 2 and "?rename=" in h and "?edit=1" in h
-    assert ".btn.ghost{" in h
+    assert "id=newfile" in h

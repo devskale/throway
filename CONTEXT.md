@@ -129,6 +129,11 @@ Lebt in `throway/og.py` (1.54.0).
 beginnen mit `pagecsp.SCRIPT`, nie mit `<script>`, und `onclick=`-Attribute
 laufen nicht. Uploads bekommen ihre Header von `throway/guard.py`.
 
+**Theme** — das Aussehen aller eigenen Seiten (`throway/theme.py`, 1.94.0):
+Farben, Schrift, Buttons, Listen (`BASE`) und die Kopfzeile (`header()`).
+Seiten ergänzen nur ihr Besonderes und definieren keine eigenen Farben.
+Ausnahme ist die Galerie-Einbettung, sie liegt auf fremden Seiten.
+
 **Login-Bremse** — zählt nur Fehlversuche, je Netz und je Konto. Lebt in
 `throway/throttle.py` (1.86.0), getrennt vom allgemeinen Anfragelimit.
 

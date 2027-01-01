@@ -37,7 +37,7 @@ import re
 import time
 from urllib.parse import quote, quote_plus, unquote_plus
 
-from throway import dirs, pagecsp, pics, storage as _storage
+from throway import dirs, pagecsp, pics, storage as _storage, theme
 
 
 _VALID_SORTS = ("relevance", "created", "views", "name", "size", "expires")
@@ -150,29 +150,27 @@ LIST_CSS = (
     "form.sbar{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:1rem 0 1.2rem}"
     "form.sbar input[type=search]{flex:1 1 240px;min-width:0}"
     "form.sbar input[type=search],form.sbar select{min-height:42px;padding:.45rem .7rem;border:1px solid var(--line);"
-    "border-radius:8px;font:inherit;font-size:.95rem;background:var(--bg);color:var(--ink)}"
-    "form.sbar input:focus-visible,form.sbar select:focus-visible{outline:2px solid var(--accent);outline-offset:-1px}"
-    "form.sbar button{min-height:42px;padding:.45rem 1.1rem;border:0;border-radius:8px;background:var(--accent);"
-    "color:#fff;font:inherit;font-size:.95rem;font-weight:600;cursor:pointer}"
+    "border-radius:var(--r);font:inherit;font-size:.95rem;background:var(--bg);color:var(--ink)}"
+    "form.sbar input:focus-visible,form.sbar select:focus-visible{outline:2px solid var(--brand);outline-offset:-1px}"
+    "form.sbar button{min-height:42px;padding:.45rem 1.1rem;border:0;border-radius:var(--r);background:var(--accent);"
+    "color:var(--on);font:inherit;font-size:.95rem;font-weight:600;cursor:pointer}"
     "p.active{margin:-.4rem 0 1rem;font-size:.9rem;color:var(--muted)}"
-    "p.active a,p.foot a,p.empty a{color:var(--accent)}"
-    "ul.pub{border-top:1px solid var(--line)}"
     "ul.pub li{display:flex;justify-content:flex-start;align-items:flex-start;gap:.8rem;background:none;border:0;"
     "border-bottom:1px solid var(--line);border-radius:0;margin:0;padding:.85rem 0}"
     "ul.pub li a{display:inline;min-height:0}"
     "ul.pub .res{flex:1;min-width:0}"
     "ul.pub a.name{font-weight:600;font-size:1.02rem;overflow-wrap:anywhere}"
     "ul.pub .snip{font-size:.85rem;margin-top:.15rem;overflow-wrap:anywhere}"
-    "ul.pub li .meta{font-size:.82rem;color:var(--muted);margin-top:.15rem;white-space:normal}"
+    "ul.pub li .meta{font-size:.9rem;color:var(--muted);margin-top:.15rem;white-space:normal}"
     "ul.pub .meta a,ul.pub .flagbtn{color:inherit;font:inherit;text-decoration:underline;text-underline-offset:2px;"
     "text-decoration-color:var(--line)}"
     "ul.pub .flagbtn{border:0;background:none;padding:0;cursor:pointer}"
     "ul.pub .meta a:hover,ul.pub .flagbtn:hover{color:var(--accent)}"
     "ul.pub .flagbtn:disabled{cursor:default;text-decoration:none;color:inherit}"
     "ul.pub audio{display:block;width:100%;max-width:420px;margin:.4rem 0}"
-    "mark{background:rgba(250,204,21,.35);color:inherit;padding:0 .12rem;border-radius:3px}"
-    "h1{margin-bottom:.2rem}h1 small{color:var(--muted);font-weight:normal}"
-    "p.sub{margin:0}p.sub,p.foot,p.empty{color:var(--muted);font-size:.9rem}"
+    "mark{background:rgba(255,75,31,.25);color:inherit;padding:0 .12rem;border-radius:3px}"
+    "h1 small{color:var(--muted);font-weight:400}"
+    "p.sub{margin:0}p.foot,p.empty{color:var(--muted);font-size:.95rem}"
     "@media(max-width:560px){form.sbar input[type=search]{flex-basis:100%}form.sbar select{flex:1;min-width:0}"
     "form.sbar input[type=search],form.sbar select{font-size:16px}}"
 )
@@ -635,7 +633,7 @@ def _render_page(kit, items, counts, *, q_raw, terms, want_type,
         "<!doctype html><html lang=en><head><meta charset=utf-8>"
         f"{kit.meta_mobile}"
         f"<title>throway — public search</title><style>{kit.base_css}"
-        f"{LIST_CSS}</style></head><body><main>"
+        f"{LIST_CSS}</style></head><body><main>{theme.header(prefix)}"
         f"<h1>Public uploads <small>{total}</small></h1>"
         "<p class='sub'>Only uploads that someone listed publicly. Every other link stays secret.</p>"
         f"<form class='sbar' id='searchForm' method='get' action='{prefix}/browse'>"
@@ -650,7 +648,7 @@ def _render_page(kit, items, counts, *, q_raw, terms, want_type,
         f"<p class='foot'><a href='{prefix}/d'>Folders</a> · <a href='{prefix}/pics'>Galleries</a> · "
         f"<a href='{prefix}/admin'>Admin</a></p>"
         f"{ahint}"
-        f"<a class=back href='{prefix}/'>← throway</a></main>{js}</body></html>"
+        f"</main>{js}</body></html>"
     )
 
 

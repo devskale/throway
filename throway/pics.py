@@ -61,7 +61,7 @@ import secrets
 import threading
 import time
 
-from throway import dirs as _dirs, pagecsp, slugid
+from throway import dirs as _dirs, pagecsp, slugid, theme
 from throway import storage as _storage
 
 # --- config (own env family, like THROWAWAY_*) ----------------------------
@@ -975,45 +975,43 @@ def gallery_public_meta(kit, gid, g, count):
 
 _GALLERY_CSS = (
     ".grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin:1rem 0}"
-    ".grid a{display:block;background:var(--card2);border-radius:8px;overflow:hidden}"
+    ".grid a{display:block;background:var(--card2);border-radius:var(--r);overflow:hidden}"
     ".grid img{width:100%;aspect-ratio:1;object-fit:cover;display:block}"
     ".pgn{display:flex;align-items:center;gap:.8rem;margin:1.2rem 0;flex-wrap:wrap}"
-    ".drop{border:2px dashed #d1d5db;border-radius:12px;padding:1.5rem 1rem;text-align:center;"
+    ".drop{border:1.5px dashed var(--muted);border-radius:var(--r);padding:2rem 1rem;text-align:center;"
     "cursor:pointer;background:var(--card);display:block;transition:border-color .15s,background .15s;margin:0 0 1rem;position:relative}"
-    ".drop:hover,.drop.hover{border-color:var(--accent);background:#eff6ff}"
+    ".drop:hover,.drop.hover{border-color:var(--brand);background:var(--card2)}"
     ".drop:focus-within{outline:2px solid var(--accent);outline-offset:2px}"
-    ".drop svg{width:34px;height:34px;color:var(--accent);display:block;margin:0 auto .4rem}"
-    ".drop .big{font-weight:600;font-size:1.02rem}"
+    ".drop svg{width:34px;height:34px;color:var(--muted);display:block;margin:0 auto .4rem}"
+    ".drop .big{font-weight:650;font-size:1.25rem;letter-spacing:-.02em}"
     ".drop .sub{color:var(--muted);font-size:.83rem;margin-top:.2rem}"
     ".drop .meta{margin-top:.45rem}"
     ".srinput{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;clip:rect(0 0 0 0)}"
     ".meta{color:var(--muted);font-size:.85rem}"
     ".stbar{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap;margin:0 0 .8rem}"
-    ".starHint{color:#6b7280;font-size:.85rem;margin:0}"
-    ".shareSet{display:inline-flex;align-items:center;gap:.4rem;background:#f59e0b;color:#fff;"
-    "border:0;border-radius:999px;font-weight:600;font-size:.85rem;padding:.45rem .9rem;"
+    ".starHint{color:var(--muted);font-size:.85rem;margin:0}"
+    ".shareSet{display:inline-flex;align-items:center;gap:.4rem;background:var(--accent);color:var(--on);"
+    "border:0;border-radius:var(--r);font-weight:600;font-size:.85rem;padding:.45rem .9rem;"
     "cursor:pointer;min-height:36px}"
     ".shareSet .cnt{font-weight:700}"
     ".shareSet[hidden]{display:none}"
-    ".shareSet svg{width:15px;height:15px;fill:#fff;stroke:#fff;stroke-width:1.5}"
+    ".shareSet svg{width:15px;height:15px;fill:currentColor;stroke:currentColor;stroke-width:1.5}"
     "details.embedbox{margin:.8rem 0 0;font-size:.85rem}"
     "details.embedbox summary{cursor:pointer;color:var(--muted)}"
     "details.embedbox input{width:100%;margin-top:.4rem;background:var(--card);"
-    "border:1px solid var(--line);border-radius:8px;padding:.45rem .6rem;"
+    "border:1px solid var(--line);border-radius:var(--r);padding:.45rem .6rem;"
     "font:.75rem ui-monospace,monospace;color:var(--ink)}"
-    "form.cnew{background:var(--card);border:1px solid var(--line);border-radius:8px;"
-    "padding:1rem;margin:1rem 0;display:flex;gap:.6rem;flex-wrap:wrap;align-items:center}"
-    "form.cnew input[type=text]{flex:1;min-height:44px;border:1px solid var(--line);"
-    "border-radius:8px;padding:.4rem .8rem;font-size:1rem}"
+    "form.cnew{margin:1.4rem 0 0;display:flex;gap:.6rem;flex-wrap:wrap;align-items:center}"
+    "form.cnew input[type=text]{flex:1 1 220px;min-width:0;background:var(--bg);color:var(--ink);min-height:44px;border:1px solid var(--line);"
+    "border-radius:var(--r);padding:.4rem .8rem;font-size:1rem}"
     "form.cnew label{display:flex;gap:.4rem;align-items:center;color:var(--muted);font-size:.9rem}"
-    "button{min-height:44px;background:var(--accent);color:#fff;border:0;border-radius:8px;"
+    "button{min-height:44px;background:var(--accent);color:var(--on);border:0;border-radius:var(--r);"
     "font-weight:600;padding:.5rem 1.2rem;cursor:pointer}"
-    ".gl{background:var(--card);border:1px solid var(--line);border-radius:8px;"
-    "padding:.7rem .9rem;margin:.4rem 0;display:flex;justify-content:space-between;"
+    ".gl{border-bottom:1px solid var(--line);padding:.8rem 0;display:flex;justify-content:space-between;"
     "align-items:center;gap:.6rem;flex-wrap:wrap}"
-    ".gl a{color:var(--ink);font-weight:500;text-decoration:none;overflow-wrap:anywhere}"
+    ".gl a{color:var(--ink);font-weight:600;text-decoration:none;overflow-wrap:anywhere}"
     ".gl .meta{white-space:nowrap}"
-    ".secret{background:#fffbe6;border:1px solid #eab308;border-radius:8px;"
+    ".secret{background:var(--card);border-left:3px solid var(--brand);"
     "padding:1rem;margin:1rem 0;overflow-wrap:anywhere}"
     ".secret code{background:var(--card);padding:.1rem .4rem;border-radius:4px}"
 )
@@ -1080,7 +1078,7 @@ def _page(kit, title, body, extra_css=""):
             + kit.meta_mobile
             + f"<title>{kit.html_escape(title)}</title>"
             + f"<style>{kit.base_css}{extra_css}</style></head><body><main>"
-            + body + "</main></body></html>")
+            + theme.header(kit.prefix) + body + "</main></body></html>")
 
 
 def index_html(kit, gals, created=None):
@@ -1105,7 +1103,7 @@ def index_html(kit, gals, created=None):
             "weg ist weg.</span></div>")
     days = max(1, PICS_TTL // 86400)
     return _page(kit, "pics — galerien",
-                 "<h1>pics</h1>"
+                 "<h1>Galerien</h1>"
                  + f"<p class=meta>Eigene Bildgalerie anlegen — Bilder laufen nach {days} Tagen ab, "
                  + f"max {_fmt(PICS_MAX_FILE)} pro Bild. Du bekommst einen Admin-Link f\xfcr "
                  + "verbergen / l\xf6schen / sortieren.</p>"
@@ -1114,7 +1112,7 @@ def index_html(kit, gals, created=None):
                  + "<label><input type=checkbox name=listed value=1> \xf6ffentlich gelistet</label>"
                  + "<button>Galerie anlegen</button></form>"
                  + created_html
-                 + f"<h2>Galerien</h2>{rows or '<p class=meta>Noch keine \xf6ffentlichen Galerien.</p>'}"
+                 + f"<h2>Öffentliche Galerien</h2>{rows or '<p class=meta>Noch keine \xf6ffentlichen Galerien.</p>'}"
                  + kit.agent_hint(
                      f"curl -X POST '{kit.public_base}/pics?create=1&name=party'  # new gallery (JSON incl. admin token)",
                      f"curl -A curl {kit.public_base}/pics                        # this index as JSON",
@@ -1338,8 +1336,8 @@ def _lb_script(imgs, admin_post=None):
 
 _SOCIAL_CSS = (
     ".grid a{position:relative}"
-    ".lk,.clk,.st{display:inline-flex;align-items:center;gap:4px;border:0;border-radius:999px;"
-    "padding:4px 9px 4px 7px;font:600 12px/1.1 system-ui,-apple-system,sans-serif;"
+    ".lk,.clk,.st{display:inline-flex;align-items:center;justify-content:center;gap:4px;border:0;border-radius:17px;"
+    "min-height:34px;min-width:34px;padding:4px 8px;font:600 12px/1.1 system-ui,-apple-system,sans-serif;"
     "background:rgba(17,24,39,.62);color:#fff;cursor:pointer;backdrop-filter:blur(3px)}"
     ".lk svg,.clk svg,.st svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2}"
     ".lk.on,.clk.on{background:#f43f5e}"
@@ -1362,8 +1360,8 @@ _SOCIAL_CSS = (
     "padding:.55rem .7rem;font:inherit;width:100%;box-sizing:border-box;"
     "background:#fff;color:#111827}"
     ".cform textarea{min-height:72px;resize:vertical}"
-    ".cform button{align-self:flex-end;min-height:44px;background:#2563eb;color:#fff;"
-    "border:0;border-radius:8px;font-weight:600;padding:.5rem 1.2rem;cursor:pointer}"
+    ".cform button{align-self:flex-end;min-height:44px;background:#141414;color:#fff;"
+    "border:0;border-radius:6px;font-weight:600;padding:.5rem 1.2rem;cursor:pointer}"
     ".cstat{color:#b91c1c;font-size:.85rem;margin:.3rem 0 0}"
     ".clist{margin-top:.8rem}"
     ".cmt{border-top:1px solid #f0f0f2;padding:.65rem 0}"
@@ -1377,6 +1375,17 @@ _SOCIAL_CSS = (
     ".cfp{color:#6b7280;font-size:.78rem;margin:.8rem 0 0}"
 )
 
+# 1.94.0: on our own pages the guestbook follows the theme; the embed keeps
+# its white card, because it sits on a foreign page of unknown colour
+_SOCIAL_PAGE_CSS = _SOCIAL_CSS + (
+    ".ccmts{max-width:none;margin:2.4rem 0 0;padding:1.4rem 0 0;background:none;color:inherit;"
+    "border-radius:0;box-shadow:none;border-top:1px solid var(--line)}"
+    ".ccmts .cnum,.cmt .ts,.cfp{color:var(--muted)}"
+    ".cform input,.cform textarea{background:var(--bg);color:var(--ink);border-color:var(--line);border-radius:var(--r)}"
+    ".cform button{background:var(--accent);color:var(--on)}"
+    ".cmt{border-color:var(--line)}.cstat{color:var(--danger)}"
+    ".clk{background:var(--card2);color:var(--ink)}")
+
 _EMBED_CSS = (
     "*{box-sizing:border-box}"
     "html{scrollbar-width:none}"            # auto-height: kein Scrollen nötig -
@@ -1389,7 +1398,7 @@ _EMBED_CSS = (
     ".grid img{width:100%;aspect-ratio:1;object-fit:cover;display:block}"
     ".pgn{display:flex;align-items:center;justify-content:center;gap:.7rem;margin:.6rem 0 0;"
     "font-size:.8rem;color:#6b7280}"
-    ".pgn a{color:#2563eb;text-decoration:none}"
+    ".pgn a{color:#141414}"
     ".stbar{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap;margin:0 0 .8rem}"
     ".starHint{color:#6b7280;font-size:.85rem;margin:0}"
     ".shareSet{display:inline-flex;align-items:center;gap:.4rem;background:#f59e0b;color:#fff;"
@@ -1877,7 +1886,7 @@ def gallery_html(kit, gid, g, items, page, pages, total,
                  + _LB_HTML
                  + _lb_script(lb_imgs)
                  + _social_js(kit, gid, sort_likes, stars),
-                 _GALLERY_CSS + _LB_CSS + _SOCIAL_CSS)
+                 _GALLERY_CSS + _LB_CSS + _SOCIAL_PAGE_CSS)
 
 
 _ADMIN_CSS = (
@@ -1887,9 +1896,9 @@ _ADMIN_CSS = (
     ".card img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;background:var(--card2)}"
     ".ops{display:flex;gap:.3rem;flex-wrap:wrap}"
     ".ops button{min-height:36px;font-size:.8rem;padding:.2rem .55rem;border:1px solid var(--line);"
-    "border-radius:6px;background:#fff;cursor:pointer}"
+    "border-radius:var(--r);background:var(--bg);color:var(--ink);cursor:pointer}"
     ".ops button:hover{border-color:var(--accent)}"
-    ".ops .danger{color:#b91c1c}"
+    ".ops .danger{color:var(--danger)}"
     ".bar{background:var(--card2);border-radius:6px;height:10px;overflow:hidden;margin:.3rem 0 .6rem}"
     ".bar i{display:block;height:100%;background:var(--accent)}"
     "h2{font-size:1.05rem;margin-top:2rem}"
@@ -1946,7 +1955,7 @@ def admin_html(kit, gid, g, secret, vis, hid, page, pages, used):
                  + _LB_HTML
                  + _lb_script(lb_imgs,
                               admin_post=f"{kit.prefix}/pics/g/{gid}/{secret}"),
-                 _ADMIN_CSS + _LB_CSS + _SOCIAL_CSS)
+                 _ADMIN_CSS + _LB_CSS + _SOCIAL_PAGE_CSS)
 
 
 # --- HTTP adapters (thin glue over the domain) ------------------------------

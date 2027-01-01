@@ -188,7 +188,7 @@ def link_doc(target):
         ".url{background:#f3f4f6;border:1px solid #e5e7eb;border-radius:8px;"
         "padding:.75rem 1rem;word-break:break-all;font-family:ui-monospace,monospace;"
         "font-size:.88rem;margin:1rem 0}"
-        "a.btn{display:inline-block;background:#2563eb;color:#fff;text-decoration:none;"
+        "a.btn{display:inline-block;background:#141414;color:#fff;text-decoration:none;"
         "padding:.6rem 1.1rem;border-radius:8px;font-weight:600}"
         "p.note{color:#6b7280;font-size:.85rem;margin-top:1rem}"
         "</style></head><body>"

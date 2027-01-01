@@ -93,19 +93,22 @@
   }
   function filesBlock(files) {
     return '<div class=files>' + files.map(function (f) {
-      return '<div>\u2022 <a href="' + esc(f.url) + '" target=_blank>' + esc(f.name) + '</a> (' + f.size + ' B)</div>';
+      return '<div><a href="' + esc(f.url) + '" target=_blank>' + esc(f.name) + '</a> ' + fmtSize(f.size) + '</div>';
     }).join('') + '</div>';
+  }
+  function fmtSize(n) {
+    return n < 1000 ? n + ' B' : n < 1e6 ? Math.round(n / 1000) + ' kB' : (n / 1e6).toFixed(1) + ' MB';
   }
   function fmtWhen(iso) {
     if (!iso) return 'retained \u221e';
-    try { return new Date(iso).toLocaleString(); } catch (e) { return iso; }
+    try { return new Date(iso).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch (e) { return iso; }
   }
   function copyBtns(root) {
     /* 1.60.0: Feedback wie in der Galerie ("copied") — vorher stumm. */
     [].forEach.call(root.querySelectorAll('[data-copy]'), function (b) {
       b.addEventListener('click', function () {
         var inp = this.previousElementSibling;
-        var done = function () { b.textContent = 'copied \u2713'; setTimeout(function () { b.textContent = 'copy'; }, 1500); };
+        var done = function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1500); };
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(inp.value).then(done, function () { inp.select(); done(); });
         } else { inp.select(); done(); }
@@ -184,16 +187,13 @@
     if (el('folder')) el('folder').addEventListener('click', function () { send({ move: 1 }, 'move'); });
   }
   function showResult(d) {
-    var html = '<h3>Done \u2713</h3>' + row('URL',
-      '<div class=urlbox><input readonly value="' + esc(d.url) + '"><button class=btn data-copy>copy</button></div>');
-    if (d.dir) {
-      html += row('Dir', d.files.length + ' files \u00b7 ' + (d.expires_at ? 'expires ' + fmtWhen(d.expires_at) : 'retained \u221e')) + filesBlock(d.files);
-    } else if (d.bundle) {
-      html += row('Bundle', d.files.length + ' files \u00b7 ' + (d.expires_at ? 'expires ' + fmtWhen(d.expires_at) : 'retained \u221e')) + filesBlock(d.files);
+    var ends = d.expires_at ? 'expires ' + fmtWhen(d.expires_at) : 'kept for good';
+    var html = '<h3>Your link is ready</h3>' +
+      '<div class=urlbox><input readonly aria-label="Link" value="' + esc(d.url) + '"><button class=btn data-copy>Copy</button></div>';
+    if (d.dir || d.bundle) {
+      html += '<p class=facts>' + (d.dir ? 'Folder' : 'Bundle') + ' \u00b7 ' + d.files.length + ' file' + (d.files.length === 1 ? '' : 's') + ' \u00b7 ' + ends + '</p>' + filesBlock(d.files);
     } else {
-      html += row('Name', esc(d.name)) + row('Size', d.size + ' B') +
-              row('Type', esc(d.content_type)) +
-              row('Expires', fmtWhen(d.expires_at));
+      html += '<p class=facts>' + esc(d.name) + ' \u00b7 ' + fmtSize(d.size) + ' \u00b7 ' + ends + '</p>';
       /* 1.75.0: Hoerbuch/Clip direkt anhoeren — der naechste Klick ist Play */
       if (/^audio\//.test(d.content_type)) {
         html += '<audio controls preload=none src="' + esc(d.url) + '" style="width:100%;margin:.4rem 0"></audio>';
@@ -202,18 +202,16 @@
       }
     }
     /* 1.60.0: der naechste Schritt ist ein Klick weit weg — open · edit (Text) · delete */
-    var acts = '<a class=btn href="' + esc(d.url) + '" target=_blank>open</a>';
-    if (d.dir) acts += '<a class=btn href="' + esc(d.url) + '" target=_blank>open dir — add files, edit, history</a>';
-    if (!d.dir && !d.bundle && d.editable) acts += '<a class=btn href="' + esc(d.url) + '?edit=1" target=_blank>edit</a>';
-    acts += '<button class=btn data-del>delete</button>';
+    var acts = '<a href="' + esc(d.url) + '" target=_blank>' + (d.dir ? 'Open, add files, history' : 'Open') + '</a>';
+    if (!d.dir && !d.bundle && d.editable) acts += '<a href="' + esc(d.url) + '?edit=1" target=_blank>Edit</a>';
+    if (navigator.share) acts += '<button type=button data-share>Share</button>';
+    acts += '<button type=button data-del>Delete</button>';
     html += '<div class=acts>' + acts + '</div>' + optionsHtml(d);
     /* 1.63.0: QR der URL — Desktop-Nutzer scannen sich den Link aufs Handy.
        Kommt aus dem qrcodejs-CDN (progressive enhancement: fehlt das Skript,
        gibt es einfach keinen QR). */
     var qr = (window.QRCode && !d.bundle) ? '<div class=qr id=qr title="scan to open on your phone"></div>' : '';
-    /* QR + native share sheet (smartphones) in einer Zeile unter den Aktionen */
-    var share = navigator.share ? '<button class=btn data-share>\u21d7 share link</button>' : '';
-    if (qr || share) html += '<div class=qrrow>' + share + qr + '</div>';
+    html += qr;
     resultEl.innerHTML = html;
     resultEl.style.display = 'block';
     var qrel = document.getElementById('qr');
@@ -225,12 +223,12 @@
     bindOptions(d);
     var del = resultEl.querySelector('[data-del]');
     if (del) del.addEventListener('click', function () {
-      if (!confirm('Delete this ' + (d.dir ? 'dir and all its files' : d.bundle ? 'bundle' : 'file') + '?')) return;
+      if (!confirm('Delete this ' + (d.dir ? 'folder and all its files' : d.bundle ? 'bundle' : 'file') + '?')) return;
       fetch(d.url, { method: 'DELETE', headers: { 'Accept': 'application/json' } })
         .then(function (r) { return r.ok ? null : r.json().catch(function () { return {}; }); })
         .then(function (j) {
           if (j) setStatus('Error: ' + (j.error || 'delete failed') + (j.hint ? ' — ' + j.hint : ''), true);
-          else { resultEl.style.display = 'none'; setStatus('deleted'); }
+          else { resultEl.style.display = 'none'; setStatus('Deleted.'); }
         })
         .catch(function (e) { setStatus('Error: ' + e, true); });
     });
@@ -420,12 +418,12 @@
         } else if (d && d.id && d.existed) {        /* create-or-get hit */
           galResult.style.display = 'block';
           galResult.innerHTML = '<h3>Gallery exists</h3>'
-            + row('Gallery', '<div class=urlbox><input readonly value="' + esc(d.url) + '"><button class=btn data-copy>copy</button></div>')
+            + row('Gallery', '<div class=urlbox><input readonly value="' + esc(d.url) + '"><button class=btn data-copy>Copy</button></div>')
             + '<div class=hint>This name is taken — the admin link was shown only at creation.</div>';
           [].forEach.call(galResult.querySelectorAll('[data-copy]'), function (b) {
             b.addEventListener('click', function () {
               navigator.clipboard.writeText(this.previousElementSibling.value);
-              this.textContent = 'copied \u2713';
+              this.textContent = 'Copied';
             });
           });
         } else {
@@ -449,7 +447,7 @@
   }
   function galRetry(row, f) {
     var b = document.createElement('button');
-    b.type = 'button'; b.textContent = 'retry';
+    b.type = 'button'; b.textContent = 'Try again';
     b.addEventListener('click', function () {
       b.remove();
       gal.queue.push(f);
@@ -527,14 +525,14 @@
   function showGalCreated(d) {
     galResult.style.display = 'block';
     galResult.innerHTML = '<h3>Gallery created \u2713</h3>'
-      + row('Gallery', '<div class=urlbox><input readonly value="' + esc(d.url) + '"><button class=btn data-copy>copy</button></div>')
-      + row('Admin link', '<div class=urlbox><input readonly value="' + esc(d.admin_url) + '"><button class=btn data-copy>copy</button></div>')
+      + row('Gallery', '<div class=urlbox><input readonly value="' + esc(d.url) + '"><button class=btn data-copy>Copy</button></div>')
+      + row('Admin link', '<div class=urlbox><input readonly value="' + esc(d.admin_url) + '"><button class=btn data-copy>Copy</button></div>')
       + '<div class=hint>Copy the admin link now — it is shown only once (hide / delete / reorder live there).</div>'
-      + '<div class=sharerow><a class=btn href="' + esc(d.url) + '" target=_blank>open gallery</a></div>';
+      + '<div class=sharerow><a class=btn href="' + esc(d.url) + '" target=_blank>Open gallery</a></div>';
     [].forEach.call(galResult.querySelectorAll('[data-copy]'), function (b) {
       b.addEventListener('click', function () {
         navigator.clipboard.writeText(this.previousElementSibling.value);
-        this.textContent = 'copied ✓';
+        this.textContent = 'Copied';
       });
     });
   }
@@ -594,7 +592,7 @@
     uploading = false;
     var d = asObj(resp);
     files.forEach(function (f) { dz.removeFile(f); });
-    if (d && d.url) { setStatus(''); showResult(d); }
+    if (d && d.url) { setStatus(''); showResult(d); resultEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
     else { setStatus('Error: ' + ((d && d.error) || 'upload failed'), true); }
     if (dz.getQueuedFiles().length) scheduleUpload();   /* added meanwhile */
   });
@@ -709,7 +707,7 @@
   }
   function authMsg(t, ok) {
     var m = $('acctMsg'); m.textContent = t;
-    m.style.color = ok === false ? '#dc2626' : 'var(--muted)';
+    m.style.color = ok === false ? 'var(--danger)' : 'var(--muted)';
   }
   function api(path, body) {
     return fetch(PREFIX + '/api/auth/' + path, {
@@ -727,10 +725,10 @@
     if (menu) {
       $('popTitle').textContent = 'Account';
     } else {
-      $('popTitle').textContent = mode === 'reg' ? 'Register — free, unlocks 14d' : 'Log in';
+      $('popTitle').textContent = mode === 'reg' ? 'Register for free' : 'Log in';
       $('popGo').textContent = mode === 'reg' ? 'Send verify mail' : 'Log in';
-      $('popSwitch').textContent = mode === 'reg' ? 'have an account? log in' : 'no account? register';
-      authMsg(mode === 'reg' ? 'We mail you a verify link (30 min). Lifetimes up to 14d.' : '');
+      $('popSwitch').textContent = mode === 'reg' ? 'Have an account? Log in' : 'No account? Register';
+      authMsg(mode === 'reg' ? 'We mail you a link, valid for 30 minutes. Then your links can live up to 14 days.' : '');
     }
     var p = $('authPop'); p.hidden = false;
     if (!menu) $('acctEmail').focus();
@@ -779,24 +777,10 @@
   }
   initAuth();
 
-  /* 1.79.7: homepage .gsearch UX — '/' shortcut, clear button, clean empty submit */
+  /* homepage search: '/' shortcut, clean empty submit */
   (function initHomeSearch() {
-    var form = $('homeSearchForm'), inp = $('homeSearch'), clr = $('homeSearchClear');
+    var form = $('homeSearchForm'), inp = $('homeSearch');
     if (!form || !inp) return;
-    function sync() {
-      var has = !!inp.value.trim();
-      form.classList.toggle('has-val', has);
-      if (clr) clr.hidden = !has;
-    }
-    inp.addEventListener('input', sync);
-    sync();
-    if (clr) {
-      clr.addEventListener('click', function () {
-        inp.value = '';
-        sync();
-        inp.focus();
-      });
-    }
     form.addEventListener('submit', function (ev) {
       if (!inp.value.trim()) {
         ev.preventDefault();
@@ -805,7 +789,7 @@
     });
     inp.addEventListener('keydown', function (ev) {
       if (ev.key === 'Escape') {
-        if (inp.value) { inp.value = ''; sync(); }
+        if (inp.value) inp.value = '';
         else inp.blur();
       }
     });
@@ -818,29 +802,4 @@
       inp.select();
     });
   })();
-
-  /* 1.78.0: spam flag button on homepage public lists */
-  document.addEventListener('click', function (ev) {
-    var b = ev.target && ev.target.closest ? ev.target.closest('.pflag') : null;
-    if (!b || b.disabled) return;
-    var reason = window.prompt('Report as spam? Optional reason (Cancel aborts):', '');
-    if (reason === null) return;
-    b.disabled = true;
-    fetch(PREFIX + '/browse/flag', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ kind: b.dataset.flagKind, id: b.dataset.flagId, reason: reason || '' })
-    })
-      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
-      .then(function (res) {
-        if (res.ok && res.j && res.j.flagged) {
-          b.classList.add('flagged');
-          b.textContent = res.j.hidden ? 'hidden' : '⚑ ' + res.j.flags;
-          if (res.j.hidden && b.closest('li')) b.closest('li').style.opacity = '.45';
-        } else {
-          b.disabled = false;
-        }
-      })
-      .catch(function () { b.disabled = false; });
-  });
 })();

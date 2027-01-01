@@ -28,12 +28,12 @@ page() directly (tests/test_index.py), behavior tests stay on HTTP.
 import html as _html
 import json as _json
 
-from throway import og as _og
+from throway import og as _og, theme
 
 # same mobile/tint metas as store._META_MOBILE (shared presentation
 # constant; joins the shared-mechanics theme when candidate 4 lands)
 _META_MOBILE = ("<meta name=viewport content='width=device-width,initial-scale=1'>"
-                "<meta name=theme-color content='#2563eb'>" + _og.icon_links())
+                "<meta name=theme-color content='" + theme.BRAND + "'>" + _og.icon_links())
 
 _INDEX_JS_URL = "index.js"
 
@@ -101,34 +101,24 @@ def _public_discovery(stats, prefix):
             name = _html.escape(e.get("name") or e.get("id") or "")
             url = _html.escape(e.get("url") or "#")
             meta = _html.escape(e.get("detail") or "")
-            obj_id = _html.escape(e.get("id") or "")
             out.append(
                 f"<li>"
                 f"<a href='{url}' title='{name}'>{name}</a>"
-                f"<span class='pmeta'>{lbl} &#183; {meta}</span>"
-                f"<button type='button' class='pflag' data-flag-kind='{kind}' data-flag-id='{obj_id}' "
-                f"title='Flag as spam' aria-label='Flag as spam'>&#9873;</button></li>"
+                f"<span class='pmeta'>{lbl} &#183; {meta}</span></li>"
             )
         return "".join(out)
 
     return (
         f"<section class='discover' aria-label='Public search and highlights'>"
+        "<h2>Public uploads</h2>"
         f"<form class='gsearch' id='homeSearchForm' method='get' action='{prefix}/browse' role='search'>"
-        f"<svg class='gicon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' "
-        f"stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>"
-        f"<circle cx='11' cy='11' r='8'/><path d='m21 21-4.35-4.35'/></svg>"
-        f"<input type='search' id='homeSearch' name='q' "
-        f"placeholder='Search public uploads…' "
-        f"autocomplete='off' spellcheck='false' enterkeyhint='search' aria-label='Search public documents'>"
-        f"<button type='button' class='gclear' id='homeSearchClear' aria-label='Clear search' hidden>&times;</button>"
-        f"<kbd class='gkbd' aria-hidden='true' title='Press / to search'>/</kbd>"
-        f"<button type='submit' class='gsub'>Search</button>"
+        f"<input type='search' id='homeSearch' name='q' placeholder='Search' "
+        f"autocomplete='off' spellcheck='false' enterkeyhint='search' aria-label='Search public uploads'>"
+        f"<button type='submit'>Search</button>"
         f"</form>"
-        + (f"<div class='pubcard' id='latestUploads'>"
-           f"<div class='pubhead'><b>Latest public uploads</b><span>"
-           f"<a href='{prefix}/browse?sort=views'>popular</a> &#183; "
-           f"<a href='{prefix}/browse'>all</a></span></div>"
-           f"<ul class='publist'>{_rows(latest)}</ul></div>" if latest else "")
+        + (f"<div id='latestUploads'><ul class='publist'>{_rows(latest)}</ul>"
+           f"<p class='more'><a href='{prefix}/browse'>All public uploads</a> or "
+           f"<a href='{prefix}/browse?sort=views'>the most viewed</a></p></div>" if latest else "")
         + "</section>"
     )
 
@@ -223,14 +213,14 @@ def page(stats):
          f"<meta name=twitter:description content='{_html.escape(seo_desc, quote=True)}'>"
          f"<meta name=twitter:image content='{_html.escape(og_image, quote=True)}'>"
          f"<script type='application/ld+json'>{ld_json}</script>"
-         f"<link rel=stylesheet href='{prefix}/assets/dropzone.min.css'>"
+         f"<style>{theme.TOKENS}{theme.CORE}</style>"
          f"<link rel=stylesheet href='{prefix}/assets/{_INDEX_CSS_URL}?v={version}'>"
          f"</head><body><main data-max-mb={stats['max_mb']} data-max-audio-mb={stats.get('max_audio_mb') or 0}>"
-         f"<header><div class='brand'><h1>throway<span class='dot'>.</span></h1></div>"
+         + theme.header(prefix,
          "<div class='hauth'>"
          "<div id='hauthAnon' class='hrow'>"
-         "<button type=button class='hbtn ghost' id='hLogin'>Log in</button>"
-         "<button type=button class='hbtn ghost' id='hReg'>Register</button>"
+         "<button type=button id='hLogin'>Log in</button>"
+         "<button type=button id='hReg'>Register</button>"
          "</div>"
          "<button type=button class='chip' id='hauthUser' hidden>"
          "<span class='avatar' id='hAvatar'>?</span><span id='hWho'></span>"
@@ -240,19 +230,20 @@ def page(stats):
          "<button type=button class='popx' id='popClose' aria-label='close'>&#10005;</button></div>"
          "<div class='popmenu' id='chipMenu' hidden>"
          "<div class='who'><span class='avatar big' id='mAvatar'></span><div><div id='mWho'></div>"
-         "<small>ttl up to 14d unlocked</small></div></div>"
+         "<small>Links can live up to 14 days</small></div></div>"
          "<button type=button class='menubtn' id='hLogout'>Log out</button>"
          "</div>"
          "<div class='popform' id='popForm'>"
          "<input id='acctEmail' type='email' placeholder='you@example.org' autocomplete='email'>"
-         "<input id='acctPass' type='password' placeholder='passphrase (8+ chars)' autocomplete='current-password'>"
-         "<button type=button class='hbtn pill go' id='popGo'>Log in</button>"
+         "<input id='acctPass' type='password' placeholder='Passphrase, 8 characters or more' autocomplete='current-password'>"
+         "<button type=button class='go' id='popGo'>Log in</button>"
          "<div class='hint' id='acctMsg'></div>"
-         "<button type=button class='switch' id='popSwitch'>no account? register</button>"
+         "<button type=button class='switch' id='popSwitch'>No account? Register</button>"
          "</div>"
          "</div>"
-         "</div></header>"
-         f"<p class='lede'><strong>Dump it. Link it. Forget it.</strong><br>Dead in {ttl_hours} hours. No account, no regrets.</p>"
+         "</div>")
+         + "<h1>Dump it. Link it. Forget it.</h1>"
+         f"<p class='lede'>Dead in {ttl_hours} hours. No account, no regrets.</p>"
          "<div class='uploader'>"
          "<div class='tabs' role='tablist' aria-label='Upload type'>"
          "<button type=button role=tab id=tab-files data-mode=files aria-controls=panel-files aria-selected=true tabindex=0>Files</button>"
@@ -264,7 +255,7 @@ def page(stats):
          "<div id='drop' class='dropzone' role=button tabindex=0 aria-label='Choose files to upload'>"
          "<div class='dz-message'>"
          "<div class='big'>Choose files — or drop them here</div>"
-         "<div class='sub'>uploads right away &#183; one file or many <span class='pastehint'>&#183; paste an image with &#8984;V / Ctrl+V</span></div>"
+         "<div class='sub'>One file or many, uploaded right away<span class='pastehint'>. Or paste an image.</span></div>"
          "</div></div>"
          # 1.60.0: No-JS-Fallback — Dropzone kommt aus einem CDN; ohne JS/CDN
          # blieb der Files-Tab tot. Plain-Formular (Dateien only), per
@@ -289,22 +280,19 @@ def page(stats):
          "<div class='panel' id='panel-link' role='tabpanel' aria-labelledby='tab-link' hidden>"
          "<div class='linkrow'>"
          "<input id='linkUrl' type='url' placeholder='https://example.com/page-or-file'>"
-         "<input id='linkName' placeholder='filename (optional)'>"
+         "<input id='linkName' placeholder='File name, optional'>"
          "<button id='linkGo'>Import</button>"
          "</div>"
          f"<div class='limits'>throway fetches the file and gives you a link to the copy. Public addresses only, up to {stats['max_mb']} MB.</div>"
          "</div>"
          "<div class='panel' id='panel-gallery' role='tabpanel' aria-labelledby='tab-gallery' hidden>"
          "<div class='galbar'>"
-         "<input id='galName' type='text' placeholder='gallery name, e.g. summer-party' maxlength=80>"
-         "<label class='mode'><input type='checkbox' id='galListed'> public</label>"
+         "<input id='galName' type='text' placeholder='Gallery name, e.g. summer-party' maxlength=80>"
+         "<label class='mode'><input type='checkbox' id='galListed'>List publicly</label>"
          "<button type=button id='galCreate' title='create the gallery now — you can add images any time'>Create gallery</button>"
-         "<a class='mode' href='" + prefix + "/pics' style='color:var(--accent);text-decoration:none'>all galleries &#8594;</a>"
+         "<a class='mode' href='" + prefix + "/pics'>All galleries</a>"
          "</div>"
          "<div id='galDrop' class='minidrop'>"
-         "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true' style='width:32px;height:32px;display:block;margin:0 auto .35rem;color:var(--accent)'>"
-         "<rect x='3' y='3' width='18' height='18' rx='2'/><circle cx='8.5' cy='8.5' r='1.5'/>"
-         "<path d='M21 15l-5-5L5 21'/></svg>"
          "<div class=big>Drop images here, or click to choose</div>"
          "<div class=sub>JPG, PNG, WebP, GIF or HEIC, up to 30 MB each</div>"
          "</div>"

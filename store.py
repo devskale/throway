@@ -38,7 +38,7 @@ import html as _html
 from urllib.parse import unquote, quote, urlparse, urljoin
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from throway import authreg, browse, comments, contract, dirs, guard, htmlscan, index, moderation, og, options, pagecsp, pics, retain, safebrowse, slugid, storage as _storage, media, throttle, warnpage
+from throway import authreg, browse, comments, contract, dirs, guard, htmlscan, index, moderation, og, options, pagecsp, pics, retain, safebrowse, slugid, storage as _storage, media, theme, throttle, warnpage
 from throway import mailer as _mailer
 
 
@@ -205,20 +205,20 @@ def _html_404(msg, hint):
     fetch()-Aufrufe der Homepage (Accept: */*) und Agenten bleiben JSON."""
     return ("<!doctype html><html lang=en><head><meta charset=utf-8>"
             f"{_META_MOBILE}<title>expired or not found — throway</title>"
-            f"<style>{_BASE_CSS}</style></head><body><main>"
+            f"<style>{_BASE_CSS}</style></head><body><main>{theme.header(PREFIX)}"
             "<h1>Link expired or not found</h1>"
             "<p>Files live 4 hours, folders 7 days — this one is gone, or the link never existed."
             " Nothing here is permanent.</p>"
             "<div style='display:flex;gap:.6rem;flex-wrap:wrap;margin-top:1rem'>"
-            f"<a class=btn href='{PREFIX}/'>← upload something new</a>"
-            f"<a class=btn href='{PUBLIC_BASE}/help'>how throway works</a></div>"
+            f"<a class=btn href='{PREFIX}/'>Upload something new</a>"
+            f"<a class=back style='margin:0 .6rem' href='{PUBLIC_BASE}/help'>how throway works</a></div>"
             "<details class=agenthint style='margin-top:1.2rem'><summary>For scripts &amp; AI agents</summary>"
             f"<pre style='white-space:pre-wrap'>{_html_escape(hint or msg)}</pre></details>"
             "</main></body></html>")
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.93.0"
+VERSION = "1.94.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -1461,34 +1461,9 @@ def _make_thumb(fpath, tpath, px=None):
 # Several pages used to ship without a viewport tag and were unreadable
 # on smartphones (zoomed-out desktop layout).
 _META_MOBILE = ("<meta name=viewport content='width=device-width,initial-scale=1'>"
-                "<meta name=theme-color content='#2563eb'>" + og.icon_links())
+                "<meta name=theme-color content='" + theme.BRAND + "'>" + og.icon_links())
 
-# shared stylesheet for the secondary pages (listings, help, history, …).
-# Mobile-first rules live here once: touch-friendly rows (44px tap targets),
-# truncating filenames, thumb boxes, responsive padding.
-_BASE_CSS = (
-    ":root{--bg:#fff;--card:#fafafa;--card2:#f4f4f5;--ink:#111827;--muted:#6b7280;--line:#e5e7eb;--accent:#2563eb;--danger:#dc2626}"
-    "@media (prefers-color-scheme: dark){:root{--bg:#0b1220;--card:#111a2b;--card2:#0f1626;--ink:#e5e7eb;--muted:#9ca3af;--line:#273449;--accent:#60a5fa;--danger:#f87171}body{color-scheme:dark}}"
-    "*{box-sizing:border-box}"
-    "body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--ink);line-height:1.55;min-height:100vh;-webkit-text-size-adjust:100%}"
-    "main{max-width:720px;margin:0 auto;padding:3rem 1.5rem}"
-    "h1{font-size:1.4rem;letter-spacing:-.01em}"
-    "ul{list-style:none;padding:0;margin:0}"
-    "li{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.5rem .8rem;margin:.4rem 0;display:flex;justify-content:space-between;align-items:center;gap:.6rem}"
-    "li a{color:var(--ink);text-decoration:none;font-weight:500;min-height:44px;display:flex;align-items:center;flex:1;overflow:hidden;overflow-wrap:anywhere}"
-    "li a:hover{color:var(--accent)}"
-    "li .sz,li .meta{color:var(--muted);font-size:.8rem;white-space:nowrap}"
-    "li .tags{color:var(--accent);font-size:.75rem;width:100%}"
-    "img.thumb{width:44px;height:44px;object-fit:cover;border-radius:6px;flex:none;background:var(--card2)}"
-    "a.btn{display:inline-block;min-height:44px;background:var(--accent);color:#fff;text-decoration:none;font-size:.95rem;font-weight:600;padding:.6rem 1.2rem;border-radius:8px}"
-    "a.btn:hover{background:#1d4ed8}"
-    "a.back{display:inline-flex;align-items:center;min-height:44px;margin-top:1rem;color:var(--muted);text-decoration:none;font-size:.9rem}"
-    "a.back:hover{color:var(--accent)}"
-    ".agenthint{margin-top:1.2rem}"
-    ".agenthint summary{cursor:pointer;color:var(--muted);font-size:.8rem;user-select:none}"
-    ".agenthint pre{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.7rem .9rem;font:75%/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-x:auto;color:var(--ink)}"
-    "@media(max-width:560px){main{padding:1.5rem 1rem 3rem}h1{font-size:1.25rem}}"
-)
+_BASE_CSS = theme.BASE      # the look of all pages: throway/theme.py (1.94.0)
 
 
 def _agent_hint(*lines):
@@ -2160,9 +2135,7 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(200, (
             "<!doctype html><html lang=en><head><meta charset=utf-8>"
             f"{_META_MOBILE}<title>throway history — {fid}</title>"
-            f"<style>{_BASE_CSS}li{{flex-wrap:wrap}}li .ts{{color:var(--muted);font-size:.8rem;margin-right:.6rem}}"
-            "li .act{font-weight:600;color:var(--accent);margin-right:.6rem}li .file{font-family:ui-monospace,monospace}"
-            "li .det{color:var(--muted);font-size:.8rem;width:100%}</style></head><body><main>"
+            f"<style>{_BASE_CSS}{dirs.HISTORY_CSS}</style></head><body><main>{theme.header(PREFIX)}"
             f"<h1>History — {_html_escape((self._meta_of(fid) or {}).get('name', fid))}</h1>"
             f"{'<p style=color:var(--muted);font-size:.85rem>No edits yet.</p>' if not h else ''}"
             f"<ul>{rows}</ul><a class=back href='{PREFIX}/{fid}?edit=1'>← edit</a>"
@@ -2203,11 +2176,11 @@ class Handler(BaseHTTPRequestHandler):
             "<!doctype html><html lang=en><head><meta charset=utf-8>"
             f"{_META_MOBILE}<title>{e(fname)} — throway</title><style>{_BASE_CSS}</style>"
             "</head><body><main>"
-            f"<h1>{e(fname)} is not a text file</h1>"
+            f"{theme.header(PREFIX)}<h1>{e(fname)} is not a text file</h1>"
             "<p style='color:var(--muted)'>editable: false — only text/* and application/json can be "
             "edited here; replace it by uploading a new version.</p>"
             "<div style='display:flex;gap:.6rem;flex-wrap:wrap;margin-top:1rem'>"
-            f"<a class=btn href='{back_url}'>← throway</a></div>"
+            f"<a class=btn href='{back_url}'>Back</a></div>"
             "</main></body></html>"), "text/html")
 
     def _send(self, code, body=b"", ctype="text/plain", extra=None):
@@ -2735,16 +2708,12 @@ class Handler(BaseHTTPRequestHandler):
              f"{_META_MOBILE}"
              f"<base href='{PREFIX}/{fid}/'>"
              f"<title>throway bundle {fid}</title>"
-             f"<style>{_BASE_CSS}"
-             ".btnrow{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:1rem}"
-             "@media(max-width:560px){.btnrow{flex-direction:column}.btnrow a.btn{text-align:center}}"
-             "</style></head><body><main>"
-             f"<h1>Bundle {fid}</h1><ul>{lis}</ul>"
-             "<div class=btnrow>"
-             f"<a class=btn href='?download=1'>download as zip</a>"
+             f"<style>{_BASE_CSS}</style></head><body><main>{theme.header(PREFIX)}"
+             f"<h1>{len(rows)} files</h1><p class=sub>Bundle {fid} &#183; {_fmt_size(sum(r[1] for r in rows))}</p><ul>{lis}</ul>"
+             "<div style='margin-top:1.4rem'>"
+             f"<a class=btn href='?download=1'>Download as zip</a>"
              "</div>"
              f"{hint}"
-             f"<a class=back href='{PREFIX}/'>← throway</a>"
              "</main></body></html>")
         self._send(200, h, "text/html")
 
@@ -4102,15 +4071,13 @@ WHERE TO GET MORE
              f"{card}"
              f"<script type='application/ld+json'>{ld}</script>"
              f"<style>{_BASE_CSS}"
-             "li{flex-wrap:wrap}"
-             "li .m{color:var(--muted);font-size:.8rem;width:100%}"
-             "p.lead{color:var(--muted);margin:.25rem 0 1.2rem}"
-             "</style></head><body><main>"
-             f"<h1>throway Documentation &amp; Help</h1>"
+             "li{display:block;padding:.8rem 0}li a{display:inline;min-height:0;font-size:1.05rem}"
+             "li .m{display:block;color:var(--muted);font-size:.95rem}"
+             f"</style></head><body><main>{theme.header(PREFIX)}"
+             "<h1>Help</h1>"
              f"<p class=lead>{_html_escape(desc)}</p>"
              f"<ul>{rows}</ul>"
              f"{ahint}"
-             f"<a class=back href='{PREFIX}/'>← throway</a>"
              "</main></body></html>")
         self._send(200, h, "text/html; charset=utf-8", {"Vary": "User-Agent"})
 
@@ -4152,7 +4119,7 @@ WHERE TO GET MORE
         }).replace("<", "\\u003c")
         esc = _html_escape(body)
         siblings = "".join(
-            f'<a class="chip{" cur" if k == key else ""}" href="{PREFIX}/help/{_html_escape(k)}">{_html_escape(k)}</a>'
+            f'<a{' class="cur"' if k == key else ""} href="{PREFIX}/help/{_html_escape(k)}">{_html_escape(k)}</a>'
             for k in HELP_ORDER
         )
         ahint = _agent_hint(
@@ -4166,17 +4133,12 @@ WHERE TO GET MORE
              f"{card}"
              f"<script type='application/ld+json'>{ld}</script>"
              f"<style>{_BASE_CSS}"
-             "main{max-width:820px}"
-             ".crumb{font-size:.85rem;color:var(--muted);margin-bottom:.8rem;display:flex;gap:.4rem;align-items:center;flex-wrap:wrap}"
-             ".crumb a{color:var(--muted);text-decoration:none}.crumb a:hover{color:var(--accent)}"
-             "h1{margin:.2rem 0 .35rem}"
-             "p.lead{color:var(--muted);margin:0 0 1.1rem;font-size:.95rem}"
-             "pre{white-space:pre-wrap;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;line-height:1.6;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:1rem}"
-             "nav.topics{display:flex;flex-wrap:wrap;gap:.35rem;margin-top:1.4rem;padding-top:1rem;border-top:1px solid var(--line)}"
-             "nav.topics .chip{font-size:.78rem;padding:.22rem .58rem;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--muted);text-decoration:none}"
-             "nav.topics .chip:hover,nav.topics .chip.cur{border-color:var(--accent);color:var(--accent)}"
-             ".agenthint{margin-top:.8rem}"
-             "</style></head><body><main>"
+             ".crumb{font-size:.92rem;color:var(--muted);margin-bottom:.5rem;display:flex;gap:.4rem}"
+             "pre{white-space:pre-wrap;overflow-x:auto;font:13px/1.65 var(--mono);background:var(--card);border-radius:var(--r);padding:1.2rem}"
+             "nav.topics{display:flex;flex-wrap:wrap;gap:0 1.2rem;margin-top:1.8rem;padding-top:.8rem;border-top:1px solid var(--line)}"
+             "nav.topics a{font-size:.92rem;color:var(--muted);text-decoration:none;min-height:40px;display:inline-flex;align-items:center}"
+             "nav.topics a:hover,nav.topics .cur{color:var(--ink)}nav.topics .cur{font-weight:650}"
+             f"</style></head><body><main>{theme.header(PREFIX)}"
              f"<nav class=crumb aria-label='Breadcrumb'><a href='{PREFIX}/'>throway</a><span>/</span>"
              f"<a href='{PREFIX}/help'>help</a><span>/</span><span>{_html_escape(key)}</span></nav>"
              f"<h1>{_html_escape(title)}</h1>"
@@ -4210,24 +4172,11 @@ WHERE TO GET MORE
         h = f"""<!doctype html><html lang=en><head><meta charset=utf-8>
 {_META_MOBILE}
 <title>throway — releases v{VERSION}</title>
-<style>
-  :root{{--bg:#fff;--card:#fafafa;--ink:#111827;--muted:#6b7280;--line:#e5e7eb;--accent:#2563eb;--danger:#dc2626}}
-  @media (prefers-color-scheme: dark){{:root{{--bg:#0b1220;--card:#111a2b;--card2:#0f1626;--ink:#e5e7eb;--muted:#9ca3af;--line:#273449;--accent:#60a5fa;--danger:#f87171}}body{{color-scheme:dark}}}}
-  *{{box-sizing:border-box}}
-  body{{margin:0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--ink);line-height:1.6;min-height:100vh}}
-  main{{max-width:820px;margin:0 auto;padding:3rem 1.5rem 5rem}}
-  h1{{font-size:1.6rem;border-bottom:2px solid var(--accent);padding-bottom:.3rem}}
-  h2{{font-size:1.2rem;margin-top:1.8rem;color:var(--accent)}}
-  pre{{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:1rem;overflow-x:auto;font-family:ui-monospace,monospace;font-size:13px}}
-  code{{background:var(--card);padding:.1rem .3rem;border-radius:4px;font-size:.9em;color:var(--accent)}}
-  a{{color:var(--accent)}}
-  .back{{display:inline-block;margin-bottom:1rem;color:var(--muted);text-decoration:none;font-size:.85rem}}
-  .back:hover{{color:var(--accent)}}
-  .raw{{color:var(--muted);font-size:.85rem}}
-</style></head><body><main>
-<a class=back href="{PREFIX}/">← throway</a>
+<style>{_BASE_CSS}pre{{white-space:pre-wrap;font:13px/1.65 var(--mono);background:var(--card);border-radius:var(--r);padding:1.2rem}}</style></head>
+<body><main>{theme.header(PREFIX)}
+<h1>Releases</h1>
 <pre>{esc}</pre>
-<p class=raw>raw: <a href="{PREFIX}/releases?raw=1">markdown</a></p>
+<p><a href="{PREFIX}/releases?raw=1">Markdown</a></p>
 </main></body></html>"""
         self._send(200, h, "text/html; charset=utf-8", {"Vary": "User-Agent"})
 
@@ -4239,18 +4188,12 @@ WHERE TO GET MORE
         h = f"""<!doctype html><html><head><meta charset=utf-8>
 {_META_MOBILE}
 <title>Agent description — copy me</title>
-<style>
-  body {{ font-family: system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; color: #222; }}
-  h1 {{ font-size: 1.3rem; }}
-  textarea {{ width: 100%; height: 60vh; font-family: ui-monospace, monospace; font-size: 13px; padding: 12px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 6px; }}
-  button {{ margin-top: .6rem; padding: .5rem 1rem; font-size: 14px; border: 0; border-radius: 6px; background: #2563eb; color: #fff; cursor: pointer; }}
-  button:active {{ opacity: .8; }}
-</style></head>
-<body>
-<h1>Agent description — copy this</h1>
-<p>Select all or click copy, then paste it into your agent's context.</p>
-<textarea id="desc" readonly>{esc}</textarea>
-<br><button id="copy">Copy</button> <span id="done"></span>
+<style>{_BASE_CSS}textarea{{width:100%;height:60vh;font:13px/1.6 var(--mono);padding:1rem;border:0;border-radius:var(--r);background:var(--card);color:var(--ink)}}</style></head>
+<body><main>{theme.header(PREFIX)}
+<h1>For your agent</h1>
+<p class=sub>Copy this into the context of your agent.</p>
+<textarea id="desc" readonly aria-label="Agent description">{esc}</textarea>
+<p><button class=btn id="copy">Copy</button> <span id="done"></span></p>
 {pagecsp.SCRIPT}
 document.getElementById('copy').onclick = function() {{
   var ta = document.getElementById('desc');
