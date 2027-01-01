@@ -1,11 +1,18 @@
 # throway — Releases
 
-**Current version:** `1.94.1`
+**Current version:** `1.95.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.95.0 — 2027-01-01 — Überall Englisch
+
+- **Geändert:** die Galerieseiten (Übersicht, Galerie, Einbettung, Verwaltung)
+  sind Englisch wie der Rest, samt Statusmeldungen und Screenreader-Texten.
+- **Geändert:** Kommentare ohne Namen heißen `Guest` statt `Gast`, auch in der
+  API. Schon gespeicherte behalten ihren Namen.
 
 ## 1.94.1 — 2027-01-01 — Der Punkt ist wieder blau
 

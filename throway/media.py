@@ -318,7 +318,7 @@ RULES
         "body": """AUDIO — AUDIOBOOKS (since 1.75.0)
 
 An audiobook chapter works like a video clip, with ONE difference that
-matters for Vorlesebücher: audio files may be up to
+matters for audiobooks: audio files may be up to
 {AUDIO_MAX_FILE_MB} MB — about an hour at 128 kbps — while every other
 file keeps {MAX_FILE_MB} MB. Audio has its own ring of {AUDIO_POOL_H}
 (throway/media.py, kind "audio"; videos never evict it and it never

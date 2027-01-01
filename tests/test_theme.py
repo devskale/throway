@@ -53,3 +53,24 @@ def test_every_page_has_the_shared_look_and_header(srv):
         assert theme.BRAND not in rest and "border-radius:999px" not in h, p     # colours only from the tokens, no pills
         if "look-1/m.md" not in p and "edit" not in p:
             assert h.count("class=logo") == 1, p
+
+
+GERMAN = re.compile(r"[äöüÄÖÜß]|&(?:#228|#246|#252|auml|ouml|uuml);|\b(?:und|oder|nicht|kein|keine|noch|dein|deine|eine|einen|"
+                    r"bilder|bild|galerie|galerien|kommentar|kommentare|seite|gast|neuer|fehler|fehlgeschlagen|unbekannt|"
+                    r"hochgeladen|ausstehend|kopiert|teilen|verbergen|einblenden|abschicken|liken|starren)\b", re.I)
+
+
+def test_gallery_pages_are_english(srv):
+    """Texts, status messages in scripts and screen reader labels, with and without content."""
+    _, g = srv.jpost("/pics?create=1&name=english-1&listed=1", data=b"", headers={"User-Agent": "curl/8"})
+    gid, tok = g["id"], g["token"]
+    pages = ["/pics", f"/pics/g/{gid}", f"/pics/g/{gid}?sort=likes", f"/pics/g/{gid}?embed=1", f"/pics/g/{gid}/{tok}"]
+    form = {"Content-Type": "application/x-www-form-urlencoded", "Accept": "text/html", **NAV}
+    html = [(p, srv.get(p, headers=NAV)[2].decode()) for p in pages]
+    srv.jpost(f"/pics/g/{gid}?comment=1", data=b"text=hi", headers={"Content-Type": form["Content-Type"], "Accept": "application/json"})
+    html += [(p, srv.get(p, headers=NAV)[2].decode()) for p in pages]
+    for name in ("english-2", "english-1"):                                  # created, exists already
+        html.append((name, srv.post("/pics?create=1", data=f"name={name}".encode(), headers=form)[2].decode()))
+    assert any("Guest" in h for _, h in html) and "already exists" in html[-1][1]
+    for p, h in html:
+        assert not GERMAN.findall(h), (p, GERMAN.findall(h)[:5])

@@ -87,7 +87,7 @@ def test_create_browser_form_shows_admin_link(srv):
                            headers={"Content-Type": "application/x-www-form-urlencoded", **BROWSER})
     assert st == 200
     html = body.decode()
-    assert "Admin-Link" in html and "/pics/g/" in html
+    assert "admin link" in html and "/pics/g/" in html
 
 
 def test_named_gallery_create_or_get(srv):
@@ -409,7 +409,7 @@ def test_lightbox_a11y_dialog_pattern(srv):
     assert "role=dialog aria-modal=true" in p and "tabindex=-1" in p
     assert 'id=lbcap aria-live=polite' in p
     # Thumb-Anchor hat einen Accessible Name (sonst "Link ohne Namen")
-    assert "groß öffnen" in p or "gro&#223; öffnen" in p
+    assert "open large" in p
     # JS: Fokus in den Dialog, Fokusfalle, Fokus-Rueckgabe, alt dynamisch
     assert "opener=a;open(i);lb.focus();" in p
     assert "if(opener&&opener.focus)" in p
@@ -587,7 +587,7 @@ def test_homepage_integrates_gallery_creation(srv):
                            data=urlencode({"name": "vom-homepage", "listed": "1"}),
                            headers={"Content-Type": "application/x-www-form-urlencoded",
                                     **BROWSER})
-    assert st == 200 and "Admin-Link" in body.decode()
+    assert st == 200 and "admin link" in body.decode()
     st, _, body = srv.get("/pics", headers=AGENT)
     assert "vom-homepage" in [g["id"] for g in json.loads(body)["galleries"]]
 
@@ -668,7 +668,7 @@ def test_gallery_embed_view(srv):
     assert "throway:pics:height" in p            # postMessage an host
     # was NICHT drin sein darf: uploader, header, limits
     assert "upDrop" not in p and "galDrop" not in p and "galName" not in p
-    assert "<h1>" not in p and "alle Galerien" not in p
+    assert "<h1>" not in p and "all galleries" not in p
     # normale seite: weiterhin mit uploader + embed-snippet
     st, _, page = srv.get(f"/pics/g/{g['id']}", headers=BROWSER)
     p2 = page.decode()
@@ -856,7 +856,7 @@ def test_comment_json_body_and_defaults(srv):
                         headers={**AGENT, "Content-Type": "application/json"})
     assert st == 200
     c = json.loads(b)
-    assert c["name"] == "Gast" and c["text"] == "hi"
+    assert c["name"] == "Guest" and c["text"] == "hi"
     # empty text rejected
     st, _, b = srv.post(f"/pics/g/{g['id']}?comment=1",
                         data=json.dumps({"name": "x", "text": "  "}).encode(),
@@ -1293,8 +1293,8 @@ def test_dropzone_url_hint(srv):
     st, _, html = srv.get(f"/pics/g/{g['id']}", headers=BROWSER)
     p = html.decode()
     assert st == 200
-    assert "Google-Photos" in p            # Stufe-0-Hinweis
-    assert "ziehen" in p and "Strg+V" in p
+    assert "Google Photos" in p            # Stufe-0-Hinweis
+    assert "drop or paste an image link" in p
 
 
 def test_deleting_a_pic_removes_every_thumb_width(tmp_path):

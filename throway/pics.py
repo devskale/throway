@@ -834,7 +834,7 @@ def add_comment(root, gid, name, text, ip):
     cl = load_comments(root, gid)
     if len(cl["list"]) >= PICS_MAX_COMMENTS:
         return None, (400, f"comment limit reached ({PICS_MAX_COMMENTS})")
-    c = {"id": secrets.token_hex(4), "name": name or "Gast", "text": text,
+    c = {"id": secrets.token_hex(4), "name": name or "Guest", "text": text,
          "ts": now, "n": 0, "fp": []}
     cl["list"].append(c)
     save_comments(root, gid, cl)
@@ -854,7 +854,7 @@ def del_comment(root, gid, cid):
 
 
 def public_comment(c):
-    return {"id": c["id"], "name": c.get("name", "Gast"),
+    return {"id": c["id"], "name": c.get("name", "Guest"),
             "text": c.get("text", ""), "ts": c.get("ts"),
             "likes": c.get("n", 0)}
 
@@ -1021,13 +1021,13 @@ _UP_JS = (
     "var inp=document.getElementById('f'),st=document.getElementById('upstat'),"
     "dzEl=document.getElementById('upDrop');"
     "function upd(){st.textContent=(done||fail||q.length)"
-    "? done+' hochgeladen'+(dupcount?', '+dupcount+' duplikate \u00fcbersprungen':'')+(fail?', '+fail+' fehlgeschlagen':'')+(q.length?', '+q.length+' ausstehend':'')"
+    "? done+' uploaded'+(dupcount?', '+dupcount+' duplicates skipped':'')+(fail?', '+fail+' failed':'')+(q.length?', '+q.length+' waiting':'')"
     ": '';}"
     "function sleep(ms){return new Promise(function(r){setTimeout(r,ms);});}"
     "inp.addEventListener('change',function(){"
     "var n=this.files.length;if(!n)return;"
     "for(var i=0;i<n;i++)q.push(this.files[i]);this.value='';"
-    "st.textContent=n+' ausgew\u00e4hlt \u2014 Upload startet\u2026';upd();pump();});"
+    "st.textContent=n+' selected \u2014 uploading\u2026';upd();pump();});"
     "['dragover','dragenter'].forEach(function(ev){"
     "dzEl.addEventListener(ev,function(e){e.preventDefault();dzEl.classList.add('hover');});});"
     "['dragleave','dragend'].forEach(function(ev){"
@@ -1036,7 +1036,7 @@ _UP_JS = (
     "var fl=e.dataTransfer.files,n=0;"
     "for(var i=0;i<fl.length;i++){if(fl[i].type&&fl[i].type.indexOf('image/')!==0)continue;"
     "q.push(fl[i]);n++;}"
-    "if(n){st.textContent=n+' ausgew\u00e4hlt \u2014 Upload startet\u2026';pump();return;}"
+    "if(n){st.textContent=n+' selected \u2014 uploading\u2026';pump();return;}"
     "var u=(e.dataTransfer.getData('text/uri-list')||e.dataTransfer.getData('text/plain')||'').trim();"
     "if(/^https?:\\/\\//i.test(u)){importUrl(u);}});"
     "document.addEventListener('paste',function(e){"
@@ -1047,16 +1047,16 @@ _UP_JS = (
     "if(/^https?:\\/\\//i.test(txt)){e.preventDefault();importUrl(txt);}"
     "});"
     "function importUrl(u){"
-    "st.textContent='lade bild von url\u2026';"
+    "st.textContent='loading image from link\u2026';"
     "fetch('__P__/pics/g/__GID__?url='+encodeURIComponent(u),"
     "{method:'POST',headers:{'Accept':'application/json'}})"
     ".then(function(r){return r.json().then(function(d){return {ok:r.ok,d:d};});})"
     ".then(function(x){"
     "if(x.ok&&(x.d.id||x.d.imported!=null)){"
-    "st.textContent='importiert \u2713 '+(x.d.imported!=null?x.d.imported+' bilder':'1 bild');"
+    "st.textContent='imported \u2713 '+(x.d.imported!=null?x.d.imported+' images':'1 image');"
     "setTimeout(function(){location.reload();},700);}"
-    "else st.textContent='import fehlgeschlagen: '+((x.d&&x.d.error)||'unbekannt');})"
-    ".catch(function(e){st.textContent='import fehlgeschlagen: '+e;});}"
+    "else st.textContent='import failed: '+((x.d&&x.d.error)||'unknown error');})"
+    ".catch(function(e){st.textContent='import failed: '+e;});}"
     "var dupcount=0;"
     "async function one(f){"
     "for(var a=0;a<3;a++){"
@@ -1086,7 +1086,7 @@ def index_html(kit, gals, created=None):
     e = kit.html_escape
     rows = "".join(
         f"<div class=gl><a href='{kit.prefix}/pics/g/{gid}'>{e(g.get('name') or gid)}</a>"
-        f"<span class=meta>{n} Bilder</span></div>"
+        f"<span class=meta>{n} image{'' if n == 1 else 's'}</span></div>"
         for gid, g, n in gals)
     created_html = ""
     if created:
@@ -1094,25 +1094,24 @@ def index_html(kit, gals, created=None):
         pub = f"{kit.public_base}/pics/g/{gid}"
         adm = f"{pub}/{g['token']}"
         created_html = (
-            "<div class=secret><b>Galerie erstellt!</b><br>"
-            f"\xd6ffentliche URL:<br><code>{e(pub)}</code><br><br>"
-            "<b>Dein Admin-Link (nur jetzt sichtbar — bitte jetzt speichern!):</b><br>"
+            "<div class=secret><b>Gallery created</b><br>"
+            f"Public link:<br><code>{e(pub)}</code><br><br>"
+            "<b>Your admin link (shown only once, save it now):</b><br>"
             f"<code>{e(adm)}</code><br><br>"
-            "<span class=meta>Mit dem Admin-Link verwaltest du die Galerie: "
-            "verbergen, l\xf6schen, neu sortieren. Er wird nirgends angezeigt — "
-            "weg ist weg.</span></div>")
+            "<span class=meta>Use the admin link to hide, delete and reorder images. "
+            "It is not shown again. If you lose it, it is gone.</span></div>")
     days = max(1, PICS_TTL // 86400)
-    return _page(kit, "pics — galerien",
-                 "<h1>Galerien</h1>"
-                 + f"<p class=meta>Eigene Bildgalerie anlegen — Bilder laufen nach {days} Tagen ab, "
-                 + f"max {_fmt(PICS_MAX_FILE)} pro Bild. Du bekommst einen Admin-Link f\xfcr "
-                 + "verbergen / l\xf6schen / sortieren.</p>"
+    return _page(kit, "pics — galleries",
+                 "<h1>Galleries</h1>"
+                 + f"<p class=meta>Create your own photo gallery. Images expire after {days} days, "
+                 + f"max {_fmt(PICS_MAX_FILE)} per image. You get an admin link to "
+                 + "hide, delete and sort them.</p>"
                  + "<form class=cnew method=post action='" + kit.prefix + "/pics?create=1'>"
-                 + "<input type=text name=name placeholder='Name der Galerie (z.B. Hochzeit M\u00fcnchen)'>"
-                 + "<label><input type=checkbox name=listed value=1> \xf6ffentlich gelistet</label>"
-                 + "<button>Galerie anlegen</button></form>"
+                 + "<input type=text name=name placeholder='Gallery name, e.g. Summer party'>"
+                 + "<label><input type=checkbox name=listed value=1> List publicly</label>"
+                 + "<button>Create gallery</button></form>"
                  + created_html
-                 + f"<h2>Öffentliche Galerien</h2>{rows or '<p class=meta>Noch keine \xf6ffentlichen Galerien.</p>'}"
+                 + f"<h2>Public galleries</h2>{rows or '<p class=meta>No public galleries yet.</p>'}"
                  + kit.agent_hint(
                      f"curl -X POST '{kit.public_base}/pics?create=1&name=party'  # new gallery (JSON incl. admin token)",
                      f"curl -A curl {kit.public_base}/pics                        # this index as JSON",
@@ -1174,8 +1173,8 @@ _LB_HTML = (
     "<img id=lbimg alt=''>"
     "<button type=button class='lbnav lbnext' id=lbnext aria-label='next'>&#8250;</button>"
     "<div class=lbcap id=lbcap aria-live=polite></div>"
-    "<button type=button class='lblk lk' id=lblk hidden aria-pressed=false aria-label='Bild liken'>" + _HEART_SVG + "<span class=n></span></button>"
-    "<button type=button class='lbsst st' id=lbsst hidden aria-pressed=false aria-label='Bild starren'>" + _STAR_SVG + "</button>"
+    "<button type=button class='lblk lk' id=lblk hidden aria-pressed=false aria-label='Like image'>" + _HEART_SVG + "<span class=n></span></button>"
+    "<button type=button class='lbsst st' id=lbsst hidden aria-pressed=false aria-label='Star image'>" + _STAR_SVG + "</button>"
     "</div>"
 )
 
@@ -1445,7 +1444,7 @@ _SOCIAL_JS = (
     "else if(navigator.clipboard&&navigator.clipboard.writeText){"
     "navigator.clipboard.writeText(u);"
     "var h=document.getElementById('starHint');if(h){var o=h.textContent;"
-    "h.textContent='Link kopiert!';setTimeout(function(){h.textContent=o;},2000);}}}"
+    "h.textContent='Link copied';setTimeout(function(){h.textContent=o;},2000);}}}"
     "function paintBtn(b,on){b.classList.toggle('on',on);"
     "b.setAttribute('aria-pressed',on?'true':'false')}"
     "function setN(b,n){var s=b.querySelector('.n');if(!s)return;"
@@ -1511,16 +1510,16 @@ _SOCIAL_JS = (
     "}"
     "function fmtTs(ts){if(!ts)return'';var d=new Date(ts*1000);"
     "function p(n){return (n<10?'0':'')+n}"
-    "return p(d.getDate())+'.'+p(d.getMonth()+1)+'. '+p(d.getHours())+':'+p(d.getMinutes())}"
+    "return d.getDate()+' '+'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')[d.getMonth()]+' '+p(d.getHours())+':'+p(d.getMinutes())}"
     "var HEART=\"" + _HEART_SVG.replace("</", "<\\/") + "\";"
     "function cmtNode(c){"
     "var d=document.createElement('div');d.className='cmt';d.setAttribute('data-cid',c.id);"
     "var h=document.createElement('div');h.className='ch';"
-    "var b=document.createElement('b');b.textContent=c.name||'Gast';"
+    "var b=document.createElement('b');b.textContent=c.name||'Guest';"
     "var ts=document.createElement('span');ts.className='ts';ts.textContent=fmtTs(c.ts);"
     "var bt=document.createElement('button');bt.type='button';bt.className='clk';"
     "bt.setAttribute('data-cid',c.id);bt.setAttribute('aria-pressed','false');"
-    "bt.setAttribute('aria-label','Kommentar liken');bt.innerHTML=HEART;"
+    "bt.setAttribute('aria-label','Like comment');bt.innerHTML=HEART;"
     "var sp=document.createElement('span');sp.className='n';bt.appendChild(sp);"
     "h.appendChild(b);h.appendChild(ts);h.appendChild(bt);"
     "var p=document.createElement('p');p.className='cmtx';p.textContent=c.text;"
@@ -1547,8 +1546,8 @@ _SOCIAL_JS = (
     "var n=(parseInt(s.getAttribute('data-n')||'0',10)||0)+1;"
     "s.setAttribute('data-n',n);s.textContent=n;});"
     "cstat('');}"
-    "else cstat((x.d&&x.d.error)||'konnte nicht gespeichert werden');})"
-    ".catch(function(){if(bt)bt.disabled=false;cstat('Netzwerkfehler');});});}"
+    "else cstat((x.d&&x.d.error)||'could not be saved');})"
+    ".catch(function(){if(bt)bt.disabled=false;cstat('Network error');});});}"
     "function cstat(t){var s=document.getElementById('cstat');"
     "if(!s){s=document.createElement('p');s.id='cstat';s.className='cstat';"
     "var f=document.getElementById('cform');if(!f)return;"
@@ -1590,15 +1589,15 @@ _SOCIAL_JS = (
 
 
 def _star_bar(kit, sort_likes):
-    """Motivation hint + live 'Als Set teilen' button (hidden until >=1 star)."""
-    hint = ("&#9733; Die beliebtesten Bilder stehen oben &#8212; starre deine "
-            "Favoriten und teile sie als Set." if sort_likes else
-            "&#9733; Sterne deine Lieblingsfotos und teile sie als Set.")
+    """Motivation hint + live 'Share as set' button (hidden until >=1 star)."""
+    hint = ("&#9733; The most liked images come first. Star your "
+            "favourites and share them as a set." if sort_likes else
+            "&#9733; Star your favourite photos and share them as a set.")
     return ("<div class=stbar>"
             f"<p class=starHint id=starHint>{hint}</p>"
             "<button type=button id=shareSet class=shareSet hidden>"
             + _STAR_SVG +
-            " Als Set teilen <span class=cnt data-n=0></span>"
+            " Share as set <span class=cnt data-n=0></span>"
             "</button></div>")
 
 
@@ -1634,20 +1633,21 @@ def _thumb_cell(kit, pid, m, likes=0, star=False):
     #   * <noscript>: ohne JS greift der Default (?thumb=1).
     star_attr = " data-star" if star else ""
     st = (f"<button type=button class=st data-pid={pid} aria-pressed=false "
-          f"aria-label='Bild starren'>{_STAR_SVG}</button>")
-    return (f"<a href='{src}' data-pid={pid} aria-label='{name} – groß öffnen'{star_attr}>"
+          f"aria-label='Star image'>{_STAR_SVG}</button>")
+    return (f"<a href='{src}' data-pid={pid} aria-label='{name} – open large'{star_attr}>"
             f"<img loading=lazy decoding=async alt='' "
             f"src='{src}?thumb={THUMB_WIDTHS[-1]}' srcset='{srcset}' sizes='{_SIZES}'>"
             f"<noscript><img decoding=async alt='' "
             f"src='{src}?thumb={THUMB_WIDTHS[0]}'></noscript>"
             + st +
             f"<button type=button class=lk data-pid={pid} aria-pressed=false "
-            f"aria-label='Bild liken'>{_HEART_SVG}{n}</button></a>")
+            f"aria-label='Like image'>{_HEART_SVG}{n}</button></a>")
 
 
 def _cmt_date(ts):
     try:
-        return time.strftime("%d.%m. %H:%M", time.localtime(ts))
+        t = time.localtime(ts)
+        return f"{t.tm_mday} {time.strftime('%b %H:%M', t)}"
     except Exception:
         return ""
 
@@ -1661,31 +1661,31 @@ def _comments_html(kit, gid, cmts):
         n = c.get("n", 0)
         rows.append(
             "<div class=cmt data-cid=" + c["id"] + ">"
-            "<div class=ch><b>" + e(c.get("name", "Gast")) + "</b>"
+            "<div class=ch><b>" + e(c.get("name", "Guest")) + "</b>"
             "<span class=ts>" + e(_cmt_date(c.get("ts"))) + "</span>"
             "<button type=button class=clk data-cid=" + c["id"] +
-            " aria-pressed=false aria-label='Kommentar liken'>" + _HEART_SVG +
+            " aria-pressed=false aria-label='Like comment'>" + _HEART_SVG +
             "<span class=n data-n=" + str(n) + ">" + (str(n) if n else "") +
             "</span></button></div>"
             "<p class=cmtx>" + e(c.get("text", "")).replace("\n", "<br>") + "</p>"
             "</div>")
     return (
-        "<section id=comments class=ccmts aria-label=Kommentare>"
-        "<h2 class=ch2>Kommentare <span class=cnum data-n=" + str(len(cmts)) +
+        "<section id=comments class=ccmts aria-label=Comments>"
+        "<h2 class=ch2>Comments <span class=cnum data-n=" + str(len(cmts)) +
         ">" + str(len(cmts)) + "</span></h2>"
         "<form id=cform class=cform method=post action='" + kit.prefix +
         "/pics/g/" + gid + "?comment=1'>"
         "<input type=text name=name maxlength=" + str(PICS_NAME_MAX_LEN) +
-        " placeholder='Dein Name (optional)' autocomplete=name>"
+        " placeholder='Your name (optional)' autocomplete=name>"
         "<textarea name=text required maxlength=" + str(PICS_COMMENT_MAX_LEN) +
-        " rows=3 placeholder='Danke, Lob, Erinnerung an den Abend &hellip;'>"
+        " rows=3 placeholder='Say thanks, share a memory &hellip;'>"
         "</textarea>"
-        "<button type=submit>Abschicken</button></form>"
+        "<button type=submit>Send</button></form>"
         "<div class=clist>" + ("".join(rows) or
-        "<p class=cempty>Noch keine Kommentare &mdash; schreib den ersten!</p>") +
+        "<p class=cempty>No comments yet. Write the first one.</p>") +
         "</div>"
-        "<p class=cfp>Ohne Anmeldung. Name + Kommentar bleiben so lange online "
-        "wie die Galerie. Seid nett zueinander.</p>"
+        "<p class=cfp>No account needed. Your name and comment stay online as long "
+        "as the gallery. Be kind.</p>"
         "</section>")
 
 
@@ -1694,9 +1694,9 @@ def _admin_comments_html(kit, root, gid, secret, page):
     e = kit.html_escape
     cmts = load_comments(root, gid)["list"]
     if not cmts:
-        return "<h2>Kommentare (0)</h2><p class=meta>noch keine</p>"
+        return "<h2>Comments (0)</h2><p class=meta>none yet</p>"
     rows = "".join(
-        "<div class=cmt><div class=ch><b>" + e(c.get("name", "Gast")) + "</b>"
+        "<div class=cmt><div class=ch><b>" + e(c.get("name", "Guest")) + "</b>"
         "<span class=ts>" + e(_cmt_date(c.get("ts"))) + "</span>"
         "<span class=meta>" + str(c.get("n", 0)) + " &#9829;</span>"
         "<form class=ops method=post action='" + kit.prefix + "/pics/g/" +
@@ -1704,10 +1704,10 @@ def _admin_comments_html(kit, root, gid, secret, page):
         "<input type=hidden name=id value=" + c["id"] + ">"
         "<input type=hidden name=action value=cdel>"
         "<input type=hidden name=p value=" + str(page) + ">"
-        "<button class=danger>l&#246;schen</button></form></div>"
+        "<button class=danger>delete</button></form></div>"
         "<p class=cmtx>" + e(c.get("text", "")).replace("\n", "<br>") + "</p></div>"
         for c in reversed(cmts))
-    return ("<h2>Kommentare (" + str(len(cmts)) + ")</h2>"
+    return ("<h2>Comments (" + str(len(cmts)) + ")</h2>"
             "<div class=clist>" + rows + "</div>")
 
 
@@ -1839,10 +1839,10 @@ def gallery_html(kit, gid, g, items, page, pages, total,
                     for pid, m in items)
     pgn = []
     if page > 1:
-        pgn.append(f"<a class=btn href='?p={page-1}{sp}'>&#8249; neuer</a>")
-    pgn.append(f"<span class=meta>Seite {page} / {pages}</span>")
+        pgn.append(f"<a class=btn href='?p={page-1}{sp}'>&#8249; newer</a>")
+    pgn.append(f"<span class=meta>Page {page} of {pages}</span>")
     if page < pages:
-        pgn.append(f"<a class=btn href='?p={page+1}{sp}'>&#228;lter &#8250;</a>")
+        pgn.append(f"<a class=btn href='?p={page+1}{sp}'>older &#8250;</a>")
     days = max(1, PICS_TTL // 86400)
     js = _UP_JS.replace("__P__", kit.prefix).replace("__GID__", gid)
     lb_imgs = [(f"{kit.prefix}/pics/i/{pid}", m.get("name", pid), pid,
@@ -1852,29 +1852,27 @@ def gallery_html(kit, gid, g, items, page, pages, total,
                   "<rect x='3' y='3' width='18' height='18' rx='2'/>"
                   "<circle cx='8.5' cy='8.5' r='1.5'/>"
                   "<path d='M21 15l-5-5L5 21'/></svg>")
-    sort_note = ("sortiert nach <b>Likes</b> &#8212; die beliebtesten Bilder "
-                 "stehen oben" if sort_likes else
-                 "kuratierte Reihenfolge &#8212; <a href='?sort=likes'>nach "
-                 "Likes sortieren</a>")
+    sort_note = ("sorted by <b>likes</b>, most liked first" if sort_likes else
+                 "curated order, <a href='?sort=likes'>sort by likes</a>")
     return _page(kit, f"pics — {title}",
                  f"<h1>{e(title)}</h1>"
-                 + f"<p class=meta>{total} Bilder &#183; {sort_note} &#183; l&auml;uft nach {days} Tagen ab"
-                 + f" &#183; max {_fmt(PICS_MAX_FILE)} pro Bild &#183; "
-                 + f"<a href='{kit.prefix}/pics'>alle Galerien</a></p>"
+                 + f"<p class=meta>{total} image{'' if total == 1 else 's'} &#183; {sort_note} &#183; images expire after {days} days"
+                 + f" &#183; max {_fmt(PICS_MAX_FILE)} per image &#183; "
+                 + f"<a href='{kit.prefix}/pics'>all galleries</a></p>"
                  + "<label class=drop id=upDrop for=f>"
                  + "<input id=f type=file accept='image/*' multiple class=srinput>"
                  + _DROP_ICON
-                 + "<div class=big>Bilder hierher ziehen oder klicken</div>"
-                 + "<div class=sub>JPG &#183; PNG &#183; WebP &#183; GIF &#183; HEIC — auch mehrere auf einmal (1000+), max "
-                 + _fmt(PICS_MAX_FILE) + " pro Bild — Bild-Links (auch aus Google-Photos-Tabs) hierher ziehen oder als Text einf\u00fcgen (Strg+V)</div>"
+                 + "<div class=big>Choose images — or drop them here</div>"
+                 + "<div class=sub>JPG &#183; PNG &#183; WebP &#183; GIF &#183; HEIC — many at once (1000+), max "
+                 + _fmt(PICS_MAX_FILE) + " per image. You can also drop or paste an image link, e.g. from Google Photos</div>"
                  + "<div class=meta id=upstat></div>"
                  + "</label>"
                  + _star_bar(kit, sort_likes)
                  + f"<div class=grid>{cells}</div>"
                  + f"<div class=pgn>{''.join(pgn)}</div>"
                  + _comments_html(kit, gid, comments or [])
-                 + "<details class=embedbox><summary>diese Galerie einbetten (embed)</summary>"
-                 + "<p class=meta>Auto-Höhe + Nachladen beim Scrollen — einfach beide Zeilen übernehmen:</p>"
+                 + "<details class=embedbox><summary>Embed this gallery</summary>"
+                 + "<p class=meta>Fits its height and loads more while scrolling. Copy both lines:</p>"
                  + "<input readonly id=embedcode value='"
                  + e(_embed_snippet(kit, gid, g.get("name") or gid))
                  + "'></details>"
@@ -1927,10 +1925,10 @@ def admin_html(kit, gid, g, secret, vis, hid, page, pages, used):
     pct = min(100.0, used * 100.0 / PICS_POOL)
     cards = "".join(_admin_card(kit, gid, secret, pid, page,
                                 [("up", "&#8593;"), ("down", "&#8595;"),
-                                 ("hide", "verbergen"), ("delete", "l&#246;schen")])
+                                 ("hide", "hide"), ("delete", "delete")])
                     for pid, m in vis)
     hcards = "".join(_admin_card(kit, gid, secret, pid, page,
-                                 [("unhide", "einblenden"), ("delete", "l&#246;schen")])
+                                 [("unhide", "show"), ("delete", "delete")])
                      for pid, m in hid)
     lb_imgs = [(f"{kit.prefix}/pics/g/{gid}/{secret}/i/{pid}", m.get("name", pid),
                 pid, bool(m.get("hidden")))
@@ -1938,20 +1936,20 @@ def admin_html(kit, gid, g, secret, vis, hid, page, pages, used):
     pgn = []
     if page > 1:
         pgn.append(f"<a class=btn href='?p={page-1}'>&#8249;</a>")
-    pgn.append(f"<span class=meta>Seite {page} / {pages}</span>")
+    pgn.append(f"<span class=meta>Page {page} of {pages}</span>")
     if page < pages:
         pgn.append(f"<a class=btn href='?p={page+1}'>&#8250;</a>")
     return _page(kit, "pics — admin",
                  f"<h1>{e(title)} &#183; admin</h1>"
-                 + f"<p class=meta>{_fmt(used)} von {_fmt(PICS_POOL)} belegt (pool geteilt zwischen allen Galerien)</p>"
+                 + f"<p class=meta>{_fmt(used)} of {_fmt(PICS_POOL)} used (shared by all galleries)</p>"
                  + f"<div class=bar><i style='width:{pct:.1f}%'></i></div>"
-                 + f"<h2>Sichtbar ({len(vis)}{('…' if page < pages else '')})</h2>"
+                 + f"<h2>Visible ({len(vis)}{('…' if page < pages else '')})</h2>"
                  + f"<div class=grid>{cards}</div>"
                  + f"<div class=pgn>{''.join(pgn)}</div>"
-                 + f"<h2 class=hidden-sec>Verborgen ({len(hid)})</h2>"
+                 + f"<h2 class=hidden-sec>Hidden ({len(hid)})</h2>"
                  + f"<div class='grid hidden-sec'>{hcards}</div>"
                  + _admin_comments_html(kit, kit.root, gid, secret, page)
-                 + f"<a class=back href='{kit.prefix}/pics/g/{gid}'>&#8592; zur Galerie</a>"
+                 + f"<a class=back href='{kit.prefix}/pics/g/{gid}'>&#8592; Back to gallery</a>"
                  + _LB_HTML
                  + _lb_script(lb_imgs,
                               admin_post=f"{kit.prefix}/pics/g/{gid}/{secret}"),
@@ -2091,10 +2089,10 @@ def _create(kit, root, qp):
                 "note": "gallery already exists — the admin token was shown "
                         "only at creation and is not re-issued",
             }, indent=2), "application/json")
-        return kit.send(200, _page(kit, "pics — galerie existiert",
-            "<h1>Galerie existiert schon</h1>"
-            + f"<p><a class=btn href='{kit.prefix}/pics/g/{gid}'>Zur Galerie</a></p>"
-            + "<p class=meta>Der Admin-Link wurde nur beim Anlegen gezeigt.",
+        return kit.send(200, _page(kit, "pics — gallery exists",
+            "<h1>This gallery already exists</h1>"
+            + f"<p><a class=btn href='{kit.prefix}/pics/g/{gid}'>Open gallery</a></p>"
+            + "<p class=meta>The admin link was shown only when it was created.",
             _GALLERY_CSS), "text/html")
     adm = f"{pub}/{g['token']}"
     if wants_json:
@@ -2600,7 +2598,7 @@ def api_endpoints(store_base):
             "method": "POST",
             "url": store_base + "/pics/g/<gid>?comment=1",
             "body": "urlencoded form (or JSON): name (<=40 chars, optional — "
-                    "defaults to Gast), text (<=500 chars)",
+                    "defaults to Guest), text (<=500 chars)",
             "note": f"guestbook comment, no login. Cooldown "
                     f"{PICS_COMMENT_COOLDOWN}s per visitor, max "
                     f"{PICS_MAX_COMMENTS} per gallery (env-tunable). Browsers "
@@ -2692,7 +2690,7 @@ LIKES & COMMENTS (guestbook, no login; since 1.38.0)
         same visitor, same button: toggles off)
    POST {PUBLIC_BASE}/pics/g/<gid>?comment=1     add a comment
         body: urlencoded form or JSON {{name, text}} — name <= 40 chars
-        (optional, defaults to "Gast"), text <= 500 chars;
+        (optional, defaults to "Guest"), text <= 500 chars;
         20 s cooldown per visitor, max 500 per gallery
    POST {PUBLIC_BASE}/pics/g/<gid>?clike=<cid>   toggle comment like
    GET  {PUBLIC_BASE}/pics/g/<gid>?likes=1       cheap counters for
