@@ -63,3 +63,13 @@ def test_help_explains_it(srv):
     for path in ("/help", "/help/secret", "/"):
         st, _, body = srv.get(path, headers=AGENT)
         assert st == 200 and b"secret" in body.lower(), path
+
+
+def test_every_kind_of_upload_keeps_the_chosen_time(srv):
+    """1.99.8: links ignored ttl= and once=, dirs never lived shorter than four hours."""
+    st, d = srv.jpost("/?url=https%3A%2F%2Fexample.com%2F&link=1&ttl=20m&once=1", data=b"", headers=AGENT)
+    assert st == 200 and d["expires_in"] == 1200 and d["once"] is True
+    nav = srv.get("/" + d["id"], headers=NAV)
+    assert nav[0] == 200 and b"example.com" in nav[2] and srv.get("/" + d["id"], headers=NAV)[0] == 404
+    st, d = srv.jpost("/?name=n.md&share=short-dir&ttl=30m", data=b"# hi", headers=AGENT)
+    assert st == 200 and d["persistence"]["max_age"] == 1800, d

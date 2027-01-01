@@ -247,7 +247,7 @@ _RESET_FORM = (
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.99.7"
+VERSION = "1.99.8"
 _PAGE_IMAGES = ("image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "image/svg+xml")
 TEXT_PAGE_MAX = 1_000_000                       # bigger text opens as the bare file
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
@@ -1111,7 +1111,7 @@ HELP = {
    GET  /<id>?raw=1   the encrypted bytes; with once=1 this deletes the note
    Read-only, no comments, never public: listed=, share=, tag=, comments=1
    and move= are 400. Lost link = lost note.
-   ttl= takes minutes (10m), hours (1h) or days; files live at least 1 minute.""",
+   ttl= takes minutes (10m), hours (1h) or days; at least 1 minute.""",
     },
     "overview": {
         "title": "Overview",
@@ -1159,10 +1159,10 @@ Base URL: {PUBLIC_BASE}""",
 
 LIFETIME (optional):
    POST {PUBLIC_BASE}/?name=x.txt&ttl=24h
-   -> default is {TTL_HOURS}h; &ttl=<h|d> extends a single file. Anonymous
+   -> default is {TTL_HOURS}h; &ttl=<m|h|d> extends a single file. Anonymous
       capped at {TTL_HOURS}h (dirs 7d); a registered session (free email
       account, POST /api/auth/register) unlocks up to 14d and can extend
-      existing files later via PUT /<id>?ttl=<h|d> (empty body).
+      existing files later via PUT /<id>?ttl=<m|h|d> (empty body).
 
 SHARE NAME (optional):
    POST {PUBLIC_BASE}/?share=my-note
@@ -1182,7 +1182,7 @@ DOWNLOAD ONCE (optional, single files only):
 CHANGE OPTIONS LATER (since 1.91.0; empty body):
    POST {PUBLIC_BASE}/<id>?listed=1|0   publish / withdraw (dirs: /d/<key>?listed=)
    POST {PUBLIC_BASE}/<id>?once=1|0     delete after the next download
-   POST {PUBLIC_BASE}/<id>?ttl=<h|d>    new end, counted from now (dirs: /d/<key>?ttl=)
+   POST {PUBLIC_BASE}/<id>?ttl=<m|h|d>    new end, counted from now (dirs: /d/<key>?ttl=)
    -> the link stays. These can be combined.
    POST {PUBLIC_BASE}/<id>?move=my-note  new link /d/my-note, the old one ends;
       a file or bundle becomes a dir (move=1: generated key), a dir
@@ -1352,10 +1352,10 @@ CREATE / PREPEND / RENAME / HISTORY / RENDER (since 1.64.0):
         "body": """LIMITS
 - URL lifetime:  {TTL_HOURS} hours by default; anonymous ttl= capped at
   {TTL_HOURS}h (dirs 7d) — longer needs a free registered session
-  (POST /api/auth/register): files then live 1m to 14d, dirs 4h to 14d,
+  (POST /api/auth/register): files and dirs then live 1m to 14d,
   and PUT /<id>?ttl= (empty body) extends a file's life any time
 - Dir lifetime: sliding, default 7 days, MAX 14 days via ttl= (clamped
-  [4h, 14d] for registered sessions; 7d anonymous);
+  [1m, 14d] for registered sessions; 7d anonymous);
   each add/edit/delete slides expires_at forward, capped at 30 days total
 - Max file size: {MAX_FILE_MB} MB
 - Pool size:     {POOL_MB} MB (oldest files evicted first)
@@ -1444,7 +1444,7 @@ HELP["account"] = {
 
    WHAT IT UNLOCKS
    - &ttl= on upload: files AND dirs up to {TTL_MAX_D} days (anonymous: {TTL_HOURS}h / 7d).
-   - PUT /<id>?ttl=<h|d> (empty body) extends an existing file later.
+   - PUT /<id>?ttl=<m|h|d> (empty body) extends an existing file later.
    Anonymous beyond the cap -> 403 forbidden with a hint — never a silent clamp.
    SCRIPTS (since 1.62.0): the login/verify/reset JSON includes "token" —
    send it as X-Throway-Session: <token> or Authorization: Bearer <token>;
@@ -3386,7 +3386,7 @@ class Handler(BaseHTTPRequestHandler):
 
         # POST /?url=<url>[&name=<name>][&link=1] -> server-side import / link doc
         if "url" in qp:
-            return self._url_import(qp, tags, retained=retained, listed=listed, comments_enabled=cmt_flag)
+            return self._url_import(qp, tags, retained=retained, listed=listed, comments_enabled=cmt_flag, once=once)
 
         # POST /?dir=1[&name=<name>][&listed=1][&tag=..][&ttl=..] -> create a dir
         if want_dir:
@@ -3616,7 +3616,7 @@ class Handler(BaseHTTPRequestHandler):
         })
         return self._send(200, body, "application/json")
 
-    def _url_import(self, qp, tags=None, retained=False, listed=False, comments_enabled=None):
+    def _url_import(self, qp, tags=None, retained=False, listed=False, comments_enabled=None, once=False):
         """POST /?url=<u>[&name=<name>][&link=1]
         Default: fetch the remote document server-side and store it.
         link=1:  store the URL itself as a tiny redirect HTML document."""
@@ -3633,6 +3633,9 @@ class Handler(BaseHTTPRequestHandler):
             urlparse(raw).port
         except ValueError:
             return self._err(400, "invalid url")
+        ttl = _ttl_or_400(self, qp)                  # 1.99.8: ttl= and once= were ignored here
+        if ttl is False:
+            return
         if "link" in qp:
             base = (override or
                     _safe_name(os.path.basename(unquote(urlparse(raw).path))) or
@@ -3640,13 +3643,13 @@ class Handler(BaseHTTPRequestHandler):
             if not base.lower().endswith((".html", ".htm")):
                 base += ".html"
             return self._store(_link_doc(raw), base, "text/html", tags, retained=retained, slug=slug,
-                              skip_guard=True, generated=True, listed=listed)
+                              skip_guard=True, generated=True, listed=listed, ttl_seconds=ttl, once=once)
         try:
             data, fname, ctype = _fetch_remote(raw, max_bytes=media.max_body_bytes())   # 1.75.0
         except _FetchError as e:
             return self._err(e.code, e.msg)
         return self._store(data, override or fname, ctype, tags, retained=retained, slug=slug,
-                           listed=listed, comments_enabled=comments_enabled)
+                           listed=listed, comments_enabled=comments_enabled, ttl_seconds=ttl, once=once)
 
     # 1.77.0: GET /browse moved to throway/browse.py (unified public search)
 
@@ -4445,14 +4448,14 @@ document.getElementById('copy').onclick = function() {{
                     "response": {"id": "str", "url": "str", "bundle": True, "editable": False, "writable": False, "persistence": {"type": "bundle", "expires_at": "str", "extendable_by": "none", "max_age": None}, "files": [{"name": "str", "url": "str", "size": "int", "content_type": "str"}], "expires_at": "str"},
                 },
                 "download": {"method": "GET", "url": PUBLIC_BASE + "/<id>", "note": "images and text-like types render inline; videos play inline in the browser's native player (Range/206 honoured, seeking works — since 1.74.0); bundle root serves index.html inline (browser) or zip (agent); append ?download=1 to force download; append ?thumb=1 for a small cached WebP preview (raster images only)"},
-                "import_url": {"method": "POST", "url": PUBLIC_BASE + "/?url=<url>[&name=<name>][&link=1][&tag=<t>]", "note": "MAX {MAX_FILE_MB}MB. Two modes: (1) default — fetch the remote http(s) document SERVER-SIDE and store it as a normal file (name from Content-Disposition/URL path, overridable via &name=); (2) &link=1 — store the URL itself as a tiny redirect HTML document (browsers get redirected, agents can PUT/PATCH it). Private/loopback hosts are blocked. Optional &tag=<t> (repeatable, up to 5) attaches tags.", "response": "same JSON as upload"},
+                "import_url": {"method": "POST", "url": PUBLIC_BASE + "/?url=<url>[&name=<name>][&link=1][&ttl=<m|h|d>][&once=1][&tag=<t>]", "note": "MAX {MAX_FILE_MB}MB. Two modes: (1) default — fetch the remote http(s) document SERVER-SIDE and store it as a normal file (name from Content-Disposition/URL path, overridable via &name=); (2) &link=1 — store the URL itself as a tiny redirect HTML document (browsers get redirected, agents can PUT/PATCH it). Private/loopback hosts are blocked. Optional &tag=<t> (repeatable, up to 5) attaches tags.", "response": "same JSON as upload"},
                 "browse_files": {"method": "GET", "url": PUBLIC_BASE + "/browse[?q=<terms>][&type=file|dir|bundle|gallery|image|video|audio|text|pdf|other][&tag=<t>][&sort=relevance|created|views|name|size|expires][&order=asc|desc]", "note": "PUBLIC index & unified search (agents JSON, browsers a search page): searches ALL live listed=1 objects at once — single files, bundles, dirs and pics galleries. Ordinary uploads are unlisted and never enumerated. Multi-term AND &q= matches name, id, tags, content_type, kind, inner filenames (matched_files) and bounded text content (snippet); repeatable &tag= (AND); &type= filters kind or file family; &sort= defaults to relevance when q is set, else created (desc). JSON returns items (unified), files (files+bundles, backwards-compat), dirs, galleries, counts, query, total."},
                 "tag_file": {"method": "POST", "url": PUBLIC_BASE + "/<id>?tag=<t>[&tag=<t2>][&untag=<t3>]", "note": "update tags on an existing single file without touching its content or expiry. Tags: lowercase [a-z0-9-], 1-24 chars, max 5 per file."},
                 "list_file": {"method": "POST", "url": PUBLIC_BASE + "/<id>?listed=1", "note": "publish (listed=1) or withdraw (listed=0) an EXISTING single file or bundle in the public index GET /browse. Idempotent; ordinary uploads are unlisted by default; retained objects need the retain token. Responses carry listed: true|false. See /help/files.", "response": {"id": "str", "url": "str", "listed": "bool", "bundle?": True}},
-                "set_options": {"method": "POST", "url": PUBLIC_BASE + "/<id>?once=1[&ttl=<h|d>][&listed=1]", "note": "change the options of an EXISTING file, bundle (/<id>) or dir (/d/<key>, empty body). listed=, once= (single files) and ttl= (from now; same caps as on upload) keep the link and can be combined. See /help/files.", "response": {"id": "str", "url": "str", "listed": "bool", "once?": True, "expires_at": "str"}},
+                "set_options": {"method": "POST", "url": PUBLIC_BASE + "/<id>?once=1[&ttl=<m|h|d>][&listed=1]", "note": "change the options of an EXISTING file, bundle (/<id>) or dir (/d/<key>, empty body). listed=, once= (single files) and ttl= (from now; same caps as on upload) keep the link and can be combined. See /help/files.", "response": {"id": "str", "url": "str", "listed": "bool", "once?": True, "expires_at": "str"}},
                 "move": {"method": "POST", "url": PUBLIC_BASE + "/<id>?move=<name>", "note": "give an EXISTING object the link /d/<name> and END the old one: a file or bundle becomes a dir (move=1: generated key), a dir (/d/<key>?move=<name>) is renamed. Sent on its own; a taken name -> 400, never a merge; files and bundles with comments stay put. See /help/files.", "response": {"id": "str", "url": "str", "dir": True, "expires_at": "str"}},
                 "download_bundle_file": {"method": "GET", "url": PUBLIC_BASE + "/<id>/<filename>", "note": "serve a single file from a bundle (Range/206 supported); append &thumb=1 for a small cached WebP preview (raster images only; falls back to the original bytes)"},
-                "create_dir": {"method": "POST", "url": PUBLIC_BASE + "/?dir=1[&name=<name>][&listed=1][&comments=0|1][&tag=<tag>][&ttl=<h|d>][&write=1|<token>][&slug=1]", "note": "create a dir — unnamed (&slug=1) or named (create-or-get, 5-32 chars [a-z0-9-]); flags (listed, comments, tag, ttl, write, show) apply on first creation only. Comments default ON on private dirs (&comments=0 disables; listed=1 defaults OFF, &comments=1 allows). ttl {DIR_DEFAULT_D}d (capped at 7d, account: {TTL_MAX_D}d, /help/account); &write=1; &show=1. Add: POST /d/<key>[?create=1&comments=0|1]. Details: /help/dirs, /help/comments", "response": {"id": "str", "url": "str", "dir": True, "editable": False, "writable": "bool (permission: true = open dir, writes without token; false = write/retain token needed — NEVER read-only)", "comments_enabled": "bool (default true on private dirs, false on listed=1; override with &comments=0|1)", "persistence": {"type": "dir", "expires_at": "str", "extendable_by": "activity", "max_age": "int"}, "files": [{"name": "str", "url": "str", "size": "int", "content_type": "str", "editable": "bool"}], "expires_at": "str", "max_age": "int", "name": "str?", "listed": "bool?", "open?": "bool (show-dir)", "tags": ["str"]}},
+                "create_dir": {"method": "POST", "url": PUBLIC_BASE + "/?dir=1[&name=<name>][&listed=1][&comments=0|1][&tag=<tag>][&ttl=<m|h|d>][&write=1|<token>][&slug=1]", "note": "create a dir — unnamed (&slug=1) or named (create-or-get, 5-32 chars [a-z0-9-]); flags (listed, comments, tag, ttl, write, show) apply on first creation only. Comments default ON on private dirs (&comments=0 disables; listed=1 defaults OFF, &comments=1 allows). ttl {DIR_DEFAULT_D}d (capped at 7d, account: {TTL_MAX_D}d, /help/account); &write=1; &show=1. Add: POST /d/<key>[?create=1&comments=0|1]. Details: /help/dirs, /help/comments", "response": {"id": "str", "url": "str", "dir": True, "editable": False, "writable": "bool (permission: true = open dir, writes without token; false = write/retain token needed — NEVER read-only)", "comments_enabled": "bool (default true on private dirs, false on listed=1; override with &comments=0|1)", "persistence": {"type": "dir", "expires_at": "str", "extendable_by": "activity", "max_age": "int"}, "files": [{"name": "str", "url": "str", "size": "int", "content_type": "str", "editable": "bool"}], "expires_at": "str", "max_age": "int", "name": "str?", "listed": "bool?", "open?": "bool (show-dir)", "tags": ["str"]}},
                 "add_to_dir": {"method": "POST", "url": PUBLIC_BASE + "/d/<key>[?url=<url>]", "body": "multipart/form-data file parts, or a raw body (filename from ?name=, default: the dir name)", "note": "add files to a dir; &url=<url> (since 1.99.2) fetches one public http(s) address into it instead of a body, a taken name gets a number unless you pass &name=; slides expires_at forward by ttl; 401 without the X-Throway-Write token when the dir is write-protected; 404 + hint when the dir does not exist — ?create=1 creates a missing named dir and adds the parts in one call (pass &comments=0 to disable default-on private comments on creation); raw-body content type comes from the request or is guessed from the filename (1.58.1)"},
                 "get_dir": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>", "note": "JSON listing for agents, HTML page for browsers"},
                 "get_dir_file": {"method": "GET", "url": PUBLIC_BASE + "/d/<key>/<file>", "note": "fetch one file from a dir (Range/206 supported); append &thumb=1 for a small cached WebP preview (raster images only; falls back to the original bytes)"},

@@ -750,14 +750,14 @@ serves) — do not edit by hand. Bodies, notes and response shapes: `GET /api`.
 | `upload` | POST | `/?name=<filename>[&ttl=<m\|h\|d>][&share=<name>][&once=1][&secret=1][&listed=1][&comments=0\|1][&slug=1]` | [`files`](https://skale.dev/throway/help/files) |
 | `upload_bundle` | POST | `/` | [`bundles`](https://skale.dev/throway/help/bundles) |
 | `download` | GET | `/<id>` | [`view`](https://skale.dev/throway/help/view) |
-| `import_url` | POST | `/?url=<url>[&name=<name>][&link=1][&tag=<t>]` | [`files`](https://skale.dev/throway/help/files) |
+| `import_url` | POST | `/?url=<url>[&name=<name>][&link=1][&ttl=<m\|h\|d>][&once=1][&tag=<t>]` | [`files`](https://skale.dev/throway/help/files) |
 | `browse_files` | GET | `/browse[?q=<terms>][&type=file\|dir\|bundle\|gallery\|image\|video\|audio\|text\|pdf\|other][&tag=<t>][&sort=relevance\|created\|views\|name\|size\|expires][&order=asc\|desc]` | [`files`](https://skale.dev/throway/help/files) |
 | `tag_file` | POST | `/<id>?tag=<t>[&tag=<t2>][&untag=<t3>]` | [`files`](https://skale.dev/throway/help/files) |
 | `list_file` | POST | `/<id>?listed=1` | [`files`](https://skale.dev/throway/help/files) |
-| `set_options` | POST | `/<id>?once=1[&ttl=<h\|d>][&listed=1]` | [`files`](https://skale.dev/throway/help/files) |
+| `set_options` | POST | `/<id>?once=1[&ttl=<m\|h\|d>][&listed=1]` | [`files`](https://skale.dev/throway/help/files) |
 | `move` | POST | `/<id>?move=<name>` | [`files`](https://skale.dev/throway/help/files) |
 | `download_bundle_file` | GET | `/<id>/<filename>` | [`view`](https://skale.dev/throway/help/view) |
-| `create_dir` | POST | `/?dir=1[&name=<name>][&listed=1][&comments=0\|1][&tag=<tag>][&ttl=<h\|d>][&write=1\|<token>][&slug=1]` | [`dirs`](https://skale.dev/throway/help/dirs) |
+| `create_dir` | POST | `/?dir=1[&name=<name>][&listed=1][&comments=0\|1][&tag=<tag>][&ttl=<m\|h\|d>][&write=1\|<token>][&slug=1]` | [`dirs`](https://skale.dev/throway/help/dirs) |
 | `add_to_dir` | POST | `/d/<key>[?url=<url>]` | [`dirs`](https://skale.dev/throway/help/dirs) |
 | `get_dir` | GET | `/d/<key>` | [`dirs`](https://skale.dev/throway/help/dirs) |
 | `get_dir_file` | GET | `/d/<key>/<file>` | [`dirs`](https://skale.dev/throway/help/dirs) |

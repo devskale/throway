@@ -13,11 +13,33 @@
   function isAudioFile(file) { return /^audio\//i.test(file.type || '') || AUDIO_NAME.test(file.name || ''); }
 
   function $(id) { return document.getElementById(id); }
-  var statusEl = $('status'), resultEl = $('result'), dirMode = $('dirMode'),
-      ttlSel = $('ttlSel'), createBtn = $('create'), createText = $('createText'),
-      createName = $('createName'), createTtl = $('createTtl'), createShare = $('createShare'),
-      shareSel = $('shareSel'), onceSel = $('onceSel'), createOnce = $('createOnce'),
-      pubSel = $('pubSel'), createPub = $('createPub');   /* 1.76.0: public = listed=1 */
+  /* 1.99.8: one line of options for all tabs, see index._params */
+  var statusEl = $('status'), resultEl = $('result'), dirMode = $('dirMode'), ttlSel = $('ttlSel'), onceSel = $('onceSel'),
+      pubSel = $('pubSel'), shareSel = $('shareSel'), createName = $('createName'), createOpen = $('createOpen'),
+      createBtn = $('create'), createText = $('createText'), paramLine = $('params');
+  var onceSet = false;                 /* a private note is gone after one view unless you say otherwise */
+  onceSel.addEventListener('change', function () { onceSet = true; });
+  function paramsState() {
+    var at = currentTab === 'text' && createOpen.checked ? 'open' : currentTab;
+    if (!onceSet) onceSel.checked = at === 'text';
+    document.querySelector('#panel-' + (currentTab === 'text' ? 'text' : currentTab) + ' .slot').appendChild(paramLine);
+    [].forEach.call(paramLine.querySelectorAll('[data-for]'), function (f) { f.hidden = f.getAttribute('data-for').split(' ').indexOf(at) < 0; });
+    ttlSel.placeholder = currentTab === 'files' && dirMode.checked ? '7d' : '4h';
+    $('noteHint').textContent = createOpen.checked ? 'Anyone with the link can read and edit it. # makes a heading, - a list.'
+      : 'Encrypted in your browser. Only the full link opens it.';
+  }
+  /* the options of the open tab as query flags */
+  function params(q) {
+    var use = function (el) { return !el.closest('[data-for]').hidden; }, ttl = ttlSel.value.trim();
+    if (use(ttlSel) && ttl) q.ttl = ttl;
+    if (use(onceSel) && onceSel.checked) q.once = 1;
+    if (use(pubSel) && pubSel.checked) q.listed = 1;
+    if (use(shareSel) && shareSel.value.trim()) q.share = shareSel.value.trim();
+    if (use(dirMode) && dirMode.checked) q.dir = 1;
+    return q;
+  }
+  createOpen.addEventListener('change', paramsState);
+  dirMode.addEventListener('change', paramsState);
 
   /* --- upload type tabs (segmented control) ---
      SOTA rules applied: unmistakable active state (pill + weight), instant
@@ -35,6 +57,7 @@
       if (p) p.hidden = !on;
       if (on && focus) t.focus();
     });
+    paramsState();
     try { history.replaceState(null, '', '#' + name); } catch (e) { /* noop */ }
   }
   tabBtns.forEach(function (t) {
@@ -105,7 +128,9 @@
   }
   function copyAll(links) {
     var dir, last, failed = [];
-    return postJson('/?dir=1').then(function (d) {
+    var q = params({ dir: 1 });
+    delete q.once;                                   /* a folder cannot open once */
+    return postJson('/' + qs(q)).then(function (d) {
       dir = d.id;
       return links.reduce(function (p, l, i) {          /* one after the other, easy on both sides */
         return p.then(function () {
@@ -129,9 +154,9 @@
     linkGo.disabled = true;
     var one = { url: links[0].url, name: name || (copy ? '' : links[0].title) };
     if (!copy) one.link = 1;
-    (links.length === 1 ? postJson('/' + qs(one)).then(function (d) { if (!copy) d.link = links[0].url; return { d: d }; })
+    (links.length === 1 ? postJson('/' + qs(params(one))).then(function (d) { if (!copy) d.link = links[0].url; return { d: d }; })
       : copy ? copyAll(links)
-      : postJson('/' + qs({ name: (name.replace(/[\\\/?%*:|"<>&]+/g, ' ').replace(/\s+/g, ' ').trim() || 'links') + '.md' }), listText(links, name)).then(function (d) { return { d: d }; }))
+      : postJson('/' + qs(params({ name: (name.replace(/[\\\/?%*:|"<>&]+/g, ' ').replace(/\s+/g, ' ').trim() || 'links') + '.md' })), listText(links, name)).then(function (d) { return { d: d }; }))
       .then(function (r) {
         showResult(r.d); setStatus(r.note || '', !!r.note);
         linkUrls.value = ''; linkName.value = ''; linkState();
@@ -194,23 +219,22 @@
   var optsOpen = false;
   function optionsHtml(d) {
     if (!d.expires_at) return '';                 /* retained: needs the token */
-    var user = !$('hauthUser').hidden, off = d.once ? ' disabled' : '';
-    var box = function (key, text) {
-      return '<label class=mode><input type=checkbox data-opt=' + key + (d[key] ? ' checked' : '') + '>' + text + '</label>';
+    var off = d.once ? ' disabled' : '';
+    var box = function (key, text, title) {
+      return '<label class=mode title="' + title + '"><input type=checkbox data-opt=' + key + (d[key] ? ' checked' : '') + '>' + text + '</label>';
     };
-    var times = [['4h', '4 hours'], ['24h', '24 hours'], ['7d', '7 days'], ['14d', '14 days']].map(function (t) {
-      var ok = user || t[0] === '4h' || (d.dir && t[0] !== '14d');
-      return '<option value=' + t[0] + (ok ? '' : ' disabled') + '>' + t[1] + ' from now' + (ok ? '' : ' (account)') + '</option>';
-    }).join('');
-    return '<details class=opts' + (optsOpen ? ' open' : '') + '><summary>Options</summary><div class=optgrid>'
-      + (d.dir || d.bundle ? '' : box('once', 'Delete after the next download'))
-      + box('listed', 'List publicly')
-      + '<label class=field>Keep until <select data-opt=ttl><option value="">' + esc(fmtWhen(d.expires_at)) + '</option>' + times + '</select></label>'
-      + '<div class=field><label for=optMove>Link name</label><input id=optMove data-opt=move maxlength=32 placeholder="e.g. my-note" value="' + esc(d.dir && d.name || '') + '"' + off + '>'
-      + '<button type=button class=btn data-opt=go' + off + '>Change link</button></div>'
-      + (d.dir ? '' : '<div class=field><button type=button class=btn data-opt=folder' + off + '>Turn into a folder</button></div>')
-      + '<div class=hint>' + (d.once ? 'The link works once. Opening it yourself uses it up.' : 'A new link name' + (d.dir ? '' : ' or a folder') + ' changes the link; the old one stops working.') + '</div>'
-      + '</div></details>';
+    return '<div class="optline opts"' + (optsOpen ? '' : ' hidden') + '>'
+      + '<label class=field title="Counted from now: 15m, 4h, 3d">Keep <input class=ttl data-opt=ttl list=ttls maxlength=6 placeholder="' + esc(leftShort(d.expires_at)) + '" autocomplete=off autocapitalize=off></label>'
+      + (d.dir || d.bundle ? '' : box('once', '1\u00d7 view', 'Deleted after the next view'))
+      + (d.secret ? '' : box('listed', 'Public', 'Anyone can find it under Public uploads')
+      + '<label class=field title="The old link stops working">Link name <input data-opt=move maxlength=32 autocapitalize=off placeholder="my-note" value="' + esc(d.dir && d.name || '') + '"' + off + '></label>'
+      + '<button type=button data-opt=go' + off + '>Change link</button>'
+      + (d.dir ? '' : '<button type=button data-opt=folder title="You can add files later. The link changes."' + off + '>Make folder</button>'))
+      + '</div>';
+  }
+  function leftShort(iso) {
+    var m = Math.max(1, Math.round((new Date(iso) - Date.now()) / 6e4));
+    return m < 120 ? m + 'm' : m < 2880 ? Math.round(m / 60) + 'h' : Math.round(m / 1440) + 'd';
   }
   /* 1.99.6: "in 4 hours" in the line below the link, the exact time is in the options */
   function endsIn(iso) {
@@ -223,7 +247,6 @@
     var box = resultEl.querySelector('.opts');
     if (!box) return;
     var el = function (k) { return box.querySelector('[data-opt=' + k + ']'); };
-    box.addEventListener('toggle', function () { optsOpen = box.open; });
     function send(q, key) {
       var moved = 'move' in q;
       [].forEach.call(box.querySelectorAll('input,select,button'), function (c) { c.disabled = true; });
@@ -235,7 +258,9 @@
           if (!x.ok) throw x.j.error || 'could not save';
           if (!moved) {                           /* absent flags mean "off" */
             d.once = d.listed = false;
+            var hash = d.secret ? d.url.slice(d.url.indexOf('#')) : '';     /* the key stays in the link */
             for (var k in x.j) d[k] = x.j[k];
+            d.url += hash;
           }
           return moved ? x.j : d;
         })
@@ -257,7 +282,8 @@
     ['once', 'listed'].forEach(function (k) {
       if (el(k)) el(k).addEventListener('change', function () { var q = {}; q[k] = this.checked ? 1 : 0; send(q, k); });
     });
-    el('ttl').addEventListener('change', function () { if (this.value) send({ ttl: this.value }, 'ttl'); });
+    el('ttl').addEventListener('change', function () { if (this.value.trim()) send({ ttl: this.value.trim() }, 'ttl'); });
+    if (!el('move')) return;
     var rename = function () {
       var v = el('move').value.trim();
       if (!v || v === d.name && d.dir) { setStatus('Enter a new link name', true); return; }
@@ -277,7 +303,7 @@
       more = filesBlock(d.files);
     } else {
       facts = d.link ? 'Goes to ' + esc(d.link.replace(/^https?:\/\/|\/$/g, '')) + ' \u00b7 ' + ends
-        : d.secret ? 'Private note' + (d.once ? ' \u00b7 opens once' : '') + ' \u00b7 ' + ends
+        : d.secret ? 'Private note' + (d.once ? ' \u00b7 1\u00d7 view' : '') + ' \u00b7 ' + ends
         : esc(d.name) + ' \u00b7 ' + fmtSize(d.size) + ' \u00b7 ' + ends;
       /* 1.75.0: Hoerbuch/Clip direkt anhoeren — der naechste Klick ist Play */
       if (/^audio\//.test(d.content_type)) {
@@ -292,7 +318,7 @@
        Kommt aus dem qrcodejs-CDN (progressive enhancement: fehlt das Skript,
        gibt es einfach keinen QR). Seit 1.99.6 auf Klick. */
     var qr = (window.QRCode && !d.bundle) ? '<div class=qr id=qr title="scan to open on your phone" hidden></div>' : '';
-    var opts = d.secret ? '' : optionsHtml(d);
+    var opts = optionsHtml(d);
     if (opts) acts += '<button type=button data-show=".opts" aria-expanded=' + optsOpen + ic('options', 'Options') + '</button>';
     if (qr) acts += '<button type=button data-show=".qr" aria-expanded=false' + ic('qr', 'QR code') + '</button>';
     acts += '<button type=button data-del' + ic('delete', 'Delete') + '</button>';
@@ -308,7 +334,7 @@
       b.addEventListener('click', function () {
         var box = resultEl.querySelector(b.getAttribute('data-show')), on = b.getAttribute('aria-expanded') !== 'true';
         b.setAttribute('aria-expanded', on);
-        if (box.tagName === 'DETAILS') box.open = on; else box.hidden = !on;
+        box.hidden = !on; if (box.classList.contains('opts')) optsOpen = on;
       });
     });
     copyBtns(resultEl);
@@ -377,11 +403,7 @@
       return;
     }
     var q = {};
-    if (dirMode.checked) q.dir = 1;
-    if (shareSel.value.trim()) q.share = shareSel.value.trim();
-    if (onceSel.checked) q.once = 1;
-    if (pubSel.checked) q.listed = 1;
-    if (ttlSel.value) q.ttl = ttlSel.value;
+    params(q);
     dz.options.url = PREFIX + '/' + qs(q);
     resultEl.style.display = 'none';
     dz.processQueue();
@@ -418,18 +440,22 @@
   });
 
   /* 1.99.7: a note is encrypted here; the key goes behind the # of the link and nowhere else */
-  var createOpen = $('createOpen');
-  function noteState() {
-    $('createOpts').hidden = !createOpen.checked;
-    $('noteHint').textContent = createOpen.checked ? 'Anyone with the link can read and edit it. # makes a heading, - a list.'
-      : 'Encrypted in your browser. Only the full link opens it.';
-  }
-  createOpen.addEventListener('change', noteState); noteState();
+  /* 1.99.8: the form can be set from the address: ?tab=note&ttl=15m&once=1&edit=1&public=1&name=x */
+  (function () {
+    var p = new URLSearchParams(location.search), tab = { files: 'tab-files', note: 'tab-text', link: 'tab-link', photos: 'tab-gallery' }[p.get('tab')];
+    var on = function (k) { return p.get(k) === '1'; };
+    if (p.get('ttl')) ttlSel.value = p.get('ttl').slice(0, 6);
+    if (p.has('once')) { onceSel.checked = on('once'); onceSet = true; }
+    pubSel.checked = on('public'); dirMode.checked = on('folder');
+    createOpen.checked = on('edit');
+    if (p.get('name')) shareSel.value = p.get('name').slice(0, 32);
+    paramsState();
+    if (tab) $(tab).click();
+  })();
   function b64(a) { return btoa(String.fromCharCode.apply(null, a)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
   function createSecret(text) {
     if (!(window.crypto && crypto.subtle)) { setStatus('This browser cannot encrypt. Tick "Anyone can edit" for an open note.', true); return; }
-    var key = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12)), q = { secret: 1, ttl: createTtl.value };
-    if (createOnce.checked) q.once = 1;
+    var key = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12)), q = params({ secret: 1 });
     resultEl.style.display = 'none'; setStatus('Creating…'); createBtn.disabled = true;
     crypto.subtle.importKey('raw', key, 'AES-GCM', false, ['encrypt'])
       .then(function (k) { return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, k, new TextEncoder().encode(text)); })
@@ -451,10 +477,7 @@
     /* 1.99.5: a note is a page with Edit; only a name with an ending makes it something else */
     q.name = createName.value.trim() || 'note';
     if (!/\.[a-z0-9]{1,8}$/i.test(q.name)) q.name += '.md';
-    if (createShare.value.trim()) q.share = createShare.value.trim();
-    if (createOnce.checked) q.once = 1;
-    if (createPub.checked) q.listed = 1;
-    if (createTtl.value) q.ttl = createTtl.value;
+    params(q);
     resultEl.style.display = 'none';
     setStatus('Creating…');
     createBtn.disabled = true;
@@ -469,7 +492,7 @@
   });
 
   /* --- gallery tab: create-or-get + client-side downscale + per-file rows --- */
-  var galName = $('galName'), galListed = $('galListed'), galFile = $('galFile'),
+  var galName = $('galName'), galListed = pubSel, galFile = $('galFile'),
       galDrop = $('galDrop'), galRows = $('galRows'), galResult = $('galResult');
   var gal = { gid: null, queue: [], busy: false };
 
@@ -810,15 +833,6 @@
     } else {
       pill.hidden = false; chip.hidden = true;
     }
-    var longTtls = ['24h', '7d', '14d'];
-    ['ttlSel', 'createTtl'].forEach(function (id) {
-      var sel = $(id); if (!sel) return;
-      for (var i = 0; i < sel.options.length; i++) {
-        var o = sel.options[i];
-        if (longTtls.indexOf(o.value) !== -1) o.disabled = !user;
-      }
-      if (!user && longTtls.indexOf(sel.value) !== -1) sel.value = id === 'createTtl' ? '1h' : '';
-    });
     if (!user) closePop();
   }
   function authMsg(t, ok) {

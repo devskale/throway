@@ -82,7 +82,7 @@ def test_result_has_share_and_open_buttons_and_equal_areas(srv):
     css = srv.get("/assets/index.css")[2].decode()
     assert "ic('link', 'Copy link')" in js and ">Share<" not in js and "ic('open', 'Open')" in js
     assert js.count("linkBox(d.url)") == 3                                          # result, two gallery results
-    assert "#drop,.minidrop,#createText,#linkUrls{min-height:230px}" in css
+    assert "#drop,.minidrop,#createText,#linkUrls{min-height:150px}" in css
     page = srv.get("/", headers={"User-Agent": "Mozilla/5.0", "Accept": "text/html"})[2].decode()
     assert page.index("id='galDrop'") < page.index("id='galName'") and "Anyone with the link can open it" in page
 

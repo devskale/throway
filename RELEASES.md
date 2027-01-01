@@ -1,11 +1,25 @@
 # throway — Releases
 
-**Current version:** `1.99.7`
+**Current version:** `1.99.8`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.99.8 — 2027-01-01 — Kleinere Optionen, freie Ablaufzeit
+
+- **Geändert:** eine kleine Optionszeile für alle Tabs, mit gleichen Namen und
+  gleicher Reihenfolge; Links haben damit auch Ablaufzeit, `1× view` und `Public`. Die Eingabefelder sind
+  niedriger.
+- **Neu:** die Ablaufzeit ist frei eintippbar (`15m`, `4h`, `3d`) und nach dem
+  Hochladen änderbar, auch bei privaten Notizen.
+- **Behoben:** `ttl=` und `once=1` wurden bei `?url=` ignoriert; Ordner lebten immer
+  mindestens 4 Stunden. Beide halten jetzt die gewählte Zeit ein, ab 1 Minute.
+- **Geändert:** eine private Notiz ist ohne weitere Angaben nach einmal Ansehen oder
+  4 Stunden weg, je nachdem, was zuerst kommt.
+- **Neu:** die Startseite lässt sich per Adresse voreinstellen:
+  `?tab=note&ttl=15m&once=1&edit=1&public=1&folder=1&name=…`.
 
 ## 1.99.7 — 2027-01-01 — Private Notizen, Symbole statt Wörter
 

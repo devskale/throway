@@ -41,12 +41,12 @@ input[type=checkbox]{min-height:0;width:18px;height:18px;margin:0;accent-color:v
 .tabs [role=tab]:hover{color:var(--ink);opacity:1}
 .tabs [role=tab][aria-selected=true]{color:var(--ink);font-weight:600;border-bottom-color:var(--brand)}
 .panel{padding-top:1.15rem}
-.limits{color:var(--muted);font-size:.85rem;line-height:1.5;margin:.75rem 0 0}
+.limits{color:var(--muted);font-size:.82rem;line-height:1.45;margin:.4rem 0 0}
 
 /* drop areas */
 #drop,.minidrop{display:flex;flex-direction:column;justify-content:center;text-align:center;cursor:pointer;background:var(--card);border:1.5px dashed var(--line);border-radius:calc(var(--r) + 2px);padding:1.5rem;transition:background .15s,border-color .15s}
 /* one size for every tab, so nothing jumps when you switch */
-#drop,.minidrop,#createText,#linkUrls{min-height:230px}
+#drop,.minidrop,#createText,#linkUrls{min-height:150px}
 #drop:hover,.minidrop:hover{border-color:var(--muted);background:var(--card2)}
 #drop.dz-drag-hover,.minidrop.hover{border-color:var(--brand);border-style:solid;background:var(--card2)}
 #drop .big,.minidrop .big{font-size:1.05rem;font-weight:600;letter-spacing:-.015em}
@@ -68,7 +68,7 @@ input[type=checkbox]{min-height:0;width:18px;height:18px;margin:0;accent-color:v
 .grow button{min-height:32px;padding:.1rem .7rem;font-size:.85rem}
 
 /* text, link, photos */
-#createText,#linkUrls{display:block;width:100%;padding:.9rem 1rem;font:.95rem/1.6 var(--mono);resize:vertical;background:var(--card)}
+#createText,#linkUrls{display:block;width:100%;padding:.7rem .9rem;font:.92rem/1.55 var(--mono);resize:vertical;background:var(--card)}
 .galbar{margin-top:.8rem}
 .linkrow,.galbar{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center}
 .linkrow input{flex:1 1 180px;min-width:0}
@@ -79,13 +79,16 @@ input[type=radio]{min-height:0;width:18px;height:18px;margin:0;accent-color:var(
 label.mode{display:flex;align-items:center;gap:.55rem;cursor:pointer;font-size:.93rem;min-height:44px}
 a.mode{color:var(--muted) !important;font-size:.9rem}
 
-/* options */
-.opts{margin-top:.6rem}
-.opts summary{cursor:pointer;font-size:.88rem;color:var(--muted);padding:.45rem 0;width:max-content;user-select:none;transition:color .15s}
-.opts summary:hover{color:var(--ink)}
-.optgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.45rem 1.5rem;padding-top:.4rem;align-items:center}
-.optgrid .field{display:flex;align-items:center;gap:.7rem;font-size:.92rem;white-space:nowrap}
-.optgrid .field input,.optgrid .field select{flex:1;min-width:0}
+/* options: one small line */
+.optline{display:flex;flex-wrap:wrap;align-items:center;gap:.15rem 1.1rem;margin-top:.55rem;font-size:.84rem;color:var(--muted)}
+.slot{display:flex;flex-wrap:wrap;align-items:center;gap:0 1.1rem;margin-top:.55rem}
+.slot .optline{margin:0}
+.optline .mode,.optline .field{display:inline-flex;align-items:center;gap:.4rem;min-height:32px;font-size:inherit;white-space:nowrap}
+.optline input[type=checkbox]{width:15px;height:15px}
+.optline input:not([type=checkbox]){min-height:30px;padding:.1rem .5rem;font-size:.84rem;width:8.5rem}
+.optline input.ttl{width:4.2rem}
+.optline button,.slot>button{min-height:36px;padding:.2rem .9rem;font-size:.88rem}
+.optline [hidden],.optline[hidden]{display:none}
 
 /* the finished link */
 #status{font-size:.95rem;margin-top:1.2rem}
@@ -111,12 +114,7 @@ a.mode{color:var(--muted) !important;font-size:.9rem}
 .acts a,.acts button{display:inline-flex;align-items:center;min-height:44px;background:none;color:var(--ink);padding:0;font-size:.96rem;font-weight:560;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px}
 .acts a:hover,.acts button:hover{opacity:1;text-decoration-color:currentColor}
 .acts [data-del]{color:var(--danger)}
-#result .opts{margin:0}
-#result .opts summary{display:none}
 #result [aria-expanded=true]{text-decoration-color:currentColor}
-#result .opts .btn{background:none;color:var(--ink);border:1px solid var(--line);flex:none}
-#result .opts .btn:hover{border-color:var(--ink);background:var(--card);opacity:1}
-#result .opts .hint{grid-column:1/-1;margin-top:.3rem}
 .qr{margin-top:.6rem}
 .qr[hidden]{display:none}
 .qr img,.qr canvas{background:#fff;padding:8px;width:136px;height:136px;border-radius:var(--r)}
@@ -155,7 +153,7 @@ details.agents pre{white-space:pre-wrap;font:12px/1.6 var(--mono);background:var
 
 /* without JavaScript: the plain form */
 html.js .plain{display:none}
-html:not(.js) #drop,html:not(.js) .controls,html:not(.js) .opts{display:none}
+html:not(.js) #drop,html:not(.js) .controls,html:not(.js) .slot{display:none}
 .plain{display:flex;gap:.7rem;flex-wrap:wrap;align-items:center}
 .plain input{flex:1;min-width:180px}
 
@@ -164,9 +162,8 @@ p.lede{font-size:.96rem;margin-bottom:1.35rem}
 nav.site a:not(.logo){display:none}
 .hauth{padding-left:0;border-left:0}
 .tabs{gap:0;justify-content:space-between}
-.optgrid{grid-template-columns:minmax(0,1fr)}
 input,select,textarea,#createText,#linkUrls,.urlbox input{font-size:16px}
-#drop,.minidrop,#createText,#linkUrls{min-height:200px}
+#drop,.minidrop,#createText,#linkUrls{min-height:140px}
 .controls button,.linkrow button,.galbar button,.linkrow input{width:100%;flex-basis:100%}
 .discover,nav.links{margin-top:2.4rem}
 }
@@ -178,7 +175,6 @@ input,select,textarea,#createText,#linkUrls,.urlbox input{font-size:16px}
 #result .acts a,#result .acts button{min-width:44px;justify-content:center;color:var(--muted);text-decoration:none}
 #result .acts a:hover,#result .acts button:hover,#result .acts [aria-expanded=true]{color:var(--ink)}
 #result .acts [data-del]:hover{color:var(--danger)}
-.noterow{display:flex;flex-wrap:wrap;align-items:center;gap:.2rem 1.2rem;margin-top:.8rem}
-.noterow select{min-height:44px}
-#createOpts[hidden]{display:none}
-@media(max-width:560px){.noterow button{width:100%}.noterow select{width:100%}.noterow{gap:.5rem 1.2rem}}
+#result .optline button{background:none;color:var(--ink);border:1px solid var(--line);min-height:30px}
+#result .optline button:hover{border-color:var(--ink);opacity:1}
+@media(max-width:560px){.optline .mode,.optline .field{min-height:38px}.optline input:not([type=checkbox]){font-size:16px;min-height:34px}.optline input.ttl{width:4.8rem}.optline button,.slot>button{min-height:40px}}

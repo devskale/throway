@@ -35,7 +35,7 @@ def test_markers_present():
     for m in (
         "dropzone.min.js", "class=logo",
         "id=tab-files", "id=tab-text", "id=tab-link", "id=tab-gallery",
-        "v9.9.9", ">4 hours<",
+        "v9.9.9", "placeholder='4h'",
         "'/throway/pics'", "'/throway/api'", "'/throway/help'",
         "https://github.com/devskale/throway",
         "Choose files or drop them here",
@@ -70,7 +70,7 @@ def test_actions_come_first():
     order = [h.index(m) for m in ("class='uploader'", "id='drop'", "id='onceSel'", "id='result'",
                                   "id='homeSearchForm'", "id='latestUploads'", "class='links'", "class='status'")]
     assert order == sorted(order)
-    assert h.count("<details class='opts'") == 2 and "id='createOpts' hidden" in h and "<details class='opts' open" not in h
+    assert h.count("class='ttl'") == 1 and h.count("class='slot'") == 4 and "<details class='opts' open" not in h
     assert "latestUploads" not in index.page(STATS)          # nothing public: no empty box
 
 

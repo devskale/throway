@@ -200,4 +200,4 @@ def test_api_help_and_homepage_carry_the_flag(srv):
     st, _, page = srv.get("/", headers=BROWSER)
     assert st == 200
     h = page.decode()
-    assert "id='pubSel'" in h and "id='createPub'" in h and "/browse'>Public uploads" in h
+    assert h.count("id='pubSel'") == 1 and "/browse'>Public uploads" in h

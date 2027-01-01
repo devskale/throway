@@ -69,20 +69,29 @@ def _status_line(stats):
     return "".join(out)
 
 
-def _options(ids, ttl_hours, folder=False):
-    """The choices most uploads never need — collapsed under the input."""
-    row = "<label class='mode'><input type='checkbox' id='{}'>{}</label>"
+def _params(ttl_hours):
+    """1.99.8: the one small line of options for every tab. data-for names the
+    tabs that show a field ("open" = a note anyone can edit); index.js moves the
+    line into the open tab, so a choice survives the switch."""
+    def tick(el, tabs, text, title):
+        return (f"<label class='mode' data-for='{tabs}' title='{title}'{'' if 'files' in tabs else ' hidden'}>"
+                f"<input type='checkbox' id='{el}'>{text}</label>")
+
+    def field(el, tabs, text, title, attrs):
+        return (f"<label class='field' data-for='{tabs}' title='{title}'{'' if 'files' in tabs else ' hidden'}>{text} "
+                f"<input id='{el}' autocomplete=off autocapitalize=off spellcheck=false {attrs}></label>")
     return (
-        "<details class='opts'><summary>Options</summary><div class='optgrid'>"
-        + (row.format("dirMode", "Folder I can add to later") if folder else "")
-        + row.format(ids["once"], "Delete after the first download")
-        + row.format(ids["pub"], "List publicly")
-        + f"<label class='field'>Keep for <select id='{ids['ttl']}'>"
-        f"<option value=''>{ttl_hours} hours</option>"
-        "<option value='24h'>24 hours</option><option value='7d'>7 days</option>"
-        "<option value='14d'>14 days</option></select></label>"
-        + f"<label class='field'>Link name <input id='{ids['share']}' placeholder='e.g. my-note' maxlength=32></label>"
-        "</div></details>")
+        "<div class='optline' id='params'>"
+        + field("ttlSel", "files text open link", "Keep", "Deleted after this time: 15m, 4h, 3d",
+                f"class='ttl' list='ttls' maxlength=6 placeholder='{ttl_hours}h'")
+        + tick("onceSel", "files text open link", "1\u00d7 view", "Deleted after the first view")
+        + tick("createOpen", "text open", "Anyone can edit", "Not encrypted; everybody with the link can change it")
+        + tick("pubSel", "files open link gallery", "Public", "Anyone can find it under Public uploads")
+        + tick("dirMode", "files", "Folder", "You can add files later")
+        + field("createName", "open", "File", "The ending decides how it is shown", "placeholder='note.md'")
+        + field("shareSel", "files open", "Link name", "The end of the link", "placeholder='random' maxlength=32")
+        + "</div><datalist id='ttls'><option>10m</option><option>1h</option><option>4h</option>"
+        "<option>24h</option><option>7d</option><option>14d</option></datalist>")
 
 
 def _public_discovery(stats, prefix):
@@ -133,7 +142,7 @@ def _faq(stats):
          "Anyone with the link, and they can change or delete it, too. Nobody else finds it unless you list it publicly."),
         ("Can I share a password?",
          "Yes, as a note. Your browser encrypts it, the key is only in the link and the server cannot read it. "
-         "It can delete itself after reading."),
+         "It is gone after one view or 4 hours."),
         ("How large can a file be?",
          f"{stats['max_mb']} MB{audio}, gallery photos up to 30 MB."),
         ("Can I upload from the command line?",
@@ -277,22 +286,13 @@ def page(stats):
          "<button type='submit'>Upload</button>"
          "<span class='hint'>no-JavaScript fallback: one file = share URL, many = bundle</span>"
          "</form>"
-         + _options({"once": "onceSel", "pub": "pubSel", "ttl": "ttlSel", "share": "shareSel"},
-                    ttl_hours, folder=True) +
+         "<div class='slot'>" + _params(ttl_hours) + "</div>"
          f"<div class='limits'>Up to {stats['max_mb']} MB per file{audio_note}. Anyone with the link can open it."
          f" <a href='{prefix}/help/account'>Keep it up to 14 days</a></div>"
          "</div>"
          "<div class='panel' id='panel-text' role='tabpanel' aria-labelledby='tab-text' hidden>"
          "<textarea id='createText' aria-label='Note' placeholder='Write or paste a note…' rows=6></textarea>"
-         "<div class='noterow'><button id='create'>Create link</button>"
-         "<select id='createTtl' aria-label='Keep for'><option value='10m'>10 minutes</option><option value='1h' selected>1 hour</option>"
-         f"<option value='{ttl_hours}h'>{ttl_hours} hours</option><option value='24h'>24 hours</option><option value='7d'>7 days</option><option value='14d'>14 days</option></select>"
-         "<label class='mode'><input type='checkbox' id='createOnce'>Delete after reading</label>"
-         "<label class='mode'><input type='checkbox' id='createOpen'>Anyone can edit</label></div>"
-         "<details class='opts' id='createOpts' hidden><summary>Options</summary><div class='optgrid'>"
-         "<label class='mode'><input type='checkbox' id='createPub'>List publicly</label>"
-         "<label class='field'>File name <input id='createName' placeholder='note.md or script.py'></label>"
-         "<label class='field'>Link name <input id='createShare' placeholder='e.g. my-note' maxlength=32></label></div></details>"
+         "<div class='slot'><button id='create'>Create link</button></div>"
          "<div class='limits' id='noteHint' aria-live=polite>Encrypted in your browser. Only the full link opens it.</div>"
          "</div>"
          "<div class='panel' id='panel-link' role='tabpanel' aria-labelledby='tab-link' hidden>"
@@ -303,7 +303,7 @@ def page(stats):
          "<label class='mode'><input type='radio' name='linkMode' value='copy'>Save a copy</label></fieldset>"
          "<div class='linkrow'><input id='linkName' placeholder='Title, optional' aria-label='Title, optional' maxlength=80>"
          "<button id='linkGo'>Create link</button></div>"
-         "<div class='limits' id='linkHint' aria-live=polite></div>"
+         "<div class='slot'></div><div class='limits' id='linkHint' aria-live=polite></div>"
          "</div>"
          "<div class='panel' id='panel-gallery' role='tabpanel' aria-labelledby='tab-gallery' hidden>"
          "<div id='galDrop' class='minidrop'>"
@@ -312,14 +312,13 @@ def page(stats):
          "</div>"
          "<div class='galbar'>"
          "<input id='galName' type='text' placeholder='Gallery name, e.g. summer-party' maxlength=80>"
-         "<label class='mode'><input type='checkbox' id='galListed'>List publicly</label>"
          "<button type=button id='galCreate' title='create the gallery now — you can add images any time'>Create gallery</button>"
          "<a class='mode' href='" + prefix + "/pics'>All galleries</a>"
          "</div>"
          "<input id='galFile' type='file' accept='image/*' multiple class=srinput>"
          "<div id='galRows'></div>"
          "<div id='galResult'></div>"
-         "<div class='limits'>Anyone with the link can add photos. They stay 90 days. Your admin link hides, deletes and sorts them.</div>"
+         "<div class='slot'></div><div class='limits'>Anyone with the link can add photos. They stay 90 days. Your admin link hides, deletes and sorts them.</div>"
          "</div>"
          "</div>"
          "<div id='status'></div>"

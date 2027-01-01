@@ -70,7 +70,7 @@ def _env_int(name, default):
 NS = "d"
 ROOT = os.environ.get("THROWAWAY_ROOT", "/srv/storage2/throway")
 
-MIN_AGE = _env_int("THROWAWAY_DIR_MIN_AGE", 4 * 3600)               # min sliding lifetime (4h)
+MIN_AGE = _env_int("THROWAWAY_DIR_MIN_AGE", 60)                     # min sliding lifetime (1m, since 1.99.8)
 MAX_AGE = _env_int("THROWAWAY_DIR_MAX_AGE", 14 * 24 * 3600)         # max sliding lifetime (14 days)
 DEFAULT_AGE = _env_int("THROWAWAY_DIR_DEFAULT_AGE", 7 * 24 * 3600)  # default when &ttl= not given
 ABS_MAX = _env_int("THROWAWAY_DIR_ABS_MAX", 30 * 24 * 3600)         # absolute lifetime ceiling (30d)
