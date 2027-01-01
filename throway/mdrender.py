@@ -73,6 +73,9 @@ _CSS = theme.TOKENS + theme.CORE + (
     ".ladd button:not(.no){min-height:44px;padding:0 1.1rem;border:0;border-radius:var(--r);background:var(--accent);color:var(--on);font:inherit;font-weight:600;cursor:pointer}"
     ".lmsg{min-height:1.5em;color:var(--muted);font-size:.9rem;margin:.5rem 0}.lmsg.bad{color:var(--danger)}"
     "@media print{.ladd,ul.links button{display:none}}"
+    "body.view main{max-width:min(1100px,94vw)}p.facts{color:var(--muted);font-size:.9rem;margin:0 0 1rem}"
+    "figure{margin:0}.media{display:block;max-width:100%;border-radius:var(--r)}"
+    "img.media,video.media{max-height:78vh;height:auto;margin:0 auto;background:var(--card)}audio.media{width:100%;max-width:640px}"
     "h1.file{font-size:1.06rem;font-weight:600;letter-spacing:0;overflow-wrap:anywhere}"
     "pre.txt{background:none;border:0;padding:0;margin:0;overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere;"
     "font:.9rem/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;tab-size:4}"
@@ -354,6 +357,50 @@ def fragment(text):
     return _blocks(lines)[0]
 
 
+def _bar(link, edit_url=None, history_url=None, raw_url=None, copy_text=False, download_url=None, files_url=None):
+    """The one bar on top of every upload that opens as a page (1.99.6)."""
+    def a(url, label, more=""):
+        return f'<a class="mdbtn{more} href="{_html.escape(url, quote=True)}">{label}</a>' if url else ""
+    return ('<nav class="mdbar" aria-label="Document actions">'
+            + a(edit_url, "Edit", ' primary" title="Edit (press e)" id="mdEditBtn"')
+            + a(files_url, "Files", '"') + a(history_url, "History", '"') + a(raw_url, "Raw", '"')
+            + ('<button type="button" class="mdbtn" id="mdCopyBtn">Copy text</button>' if copy_text and raw_url else "")
+            + a(download_url, "Download", '" download')
+            + (theme.share(link, "mdbtn") if link else "") + "</nav>")
+
+
+def media_page(kind, name, facts, src, link, download_url, csp_nonce, files_url=None, card="", comments_html=""):
+    """An image, video or audio file with the bar and comments (1.99.6).
+    src is the bare file; kind is image, video or audio."""
+    e = lambda t: _html.escape(t, quote=True)                         # noqa: E731
+    player = {"image": f'<img class=media src="{e(src)}" alt="{e(name)}">',
+              "video": f'<video class=media controls playsinline preload=metadata src="{e(src)}"></video>',
+              "audio": f'<audio class=media controls preload=metadata src="{e(src)}"></audio>'}[kind]
+    share = theme.SHARE_JS.replace(pagecsp.SCRIPT, f'<script nonce="{e(csp_nonce)}">')
+    return ("<!doctype html><html lang=en><head><meta charset=utf-8>"
+            "<meta name=viewport content='width=device-width,initial-scale=1'>"
+            f"{_og.icon_links()}{card}<title>{e(name)}</title><style>{_CSS}</style></head><body class=view><main>"
+            + _bar(link, raw_url=src if kind == "image" else None, download_url=download_url, files_url=files_url)
+            + f"<h1 class=file>{e(name)}</h1><p class=facts>{e(facts)}</p><figure data-cmt={kind}>{player}</figure></main>{share}{comments_html}</body></html>")
+
+
+def html_bar(link, **urls):
+    """The bar for an uploaded HTML page. It sits in front of <body> in a shadow
+    root: neither side's styles reach the other, the page keeps its layout."""
+    css = ("nav{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:0 1.2rem;padding:0 1rem;background:#fff;color:#62625d;"
+           "border-bottom:1px solid #dcdcd7;font:15px/1.4 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}"
+           "a,button{display:inline-flex;align-items:center;min-height:44px;padding:0;border:0;background:none;color:inherit;font:inherit;"
+           "text-decoration:none;cursor:pointer}a:hover,button:hover{color:#141414;text-decoration:underline;text-underline-offset:3px}"
+           ".primary{color:#141414;font-weight:600}"
+           "@media(prefers-color-scheme:dark){nav{background:#121211;color:#a5a59e;border-color:#373734}a:hover,button:hover,.primary{color:#f2f2ef}}"
+           "@media print{nav{display:none}}")
+    doc = _json.dumps(f"<style>{css}</style>{_bar(link, **urls)}").replace("<", "\\u003c")
+    return (theme.SHARE_JS + "<script>(function(){var h=document.createElement('div');h.id='throway-bar';h.style.cssText='all:initial;display:block';"
+            f"var r=h.attachShadow({{mode:'open'}});r.innerHTML={doc};document.documentElement.insertBefore(h,document.body);"
+            "var b=r.querySelector('[data-share]');b.onclick=function(){throwayCopy(b.getAttribute('data-share'),function(){"
+            "b.textContent='Link copied';setTimeout(function(){b.textContent='Copy link';},1800);});};})();</script>").encode()
+
+
 def render(text, title=None, raw_url=None, og=None, edit_url=None,
            history_url=None, comments_html="", csp_nonce=None, plain=False, list_edit=False):
     """Render markdown text as a full, self-contained HTML page.
@@ -384,20 +431,7 @@ def render(text, title=None, raw_url=None, og=None, edit_url=None,
     bar = ""
     bar_js = ""
     if MD_EDIT_BAR and (edit_url or history_url or raw_url):
-        btns = []
-        if edit_url:
-            btns.append('<a class="mdbtn primary" id="mdEditBtn" href="%s" title="Edit (press e)">Edit</a>'
-                        % _html.escape(edit_url, quote=True))
-        if history_url:
-            btns.append('<a class="mdbtn" href="%s">History</a>'
-                        % _html.escape(history_url, quote=True))
-        if raw_url:
-            btns.append('<a class="mdbtn" href="%s">Raw</a>'
-                        % _html.escape(raw_url, quote=True))
-            btns.append('<button type="button" class="mdbtn" id="mdCopyBtn">Copy text</button>')
-        if og and og.get("url"):
-            btns.append(theme.share(og["url"], "mdbtn"))
-        bar = '<nav class="mdbar" aria-label="Document actions">%s</nav>' % "".join(btns)
+        bar = _bar(og and og.get("url"), edit_url=edit_url, history_url=history_url, raw_url=raw_url, copy_text=True)
         cfg = _json.dumps({"edit": edit_url or "", "raw": raw_url or ""}).replace("<", "\\u003c")
         script_open = ('<script nonce="%s">' % _html.escape(csp_nonce, quote=True)
                        if csp_nonce else pagecsp.SCRIPT)

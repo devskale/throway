@@ -183,12 +183,12 @@
   }
   /* the finished link: Copy link copies it (theme.SHARE_JS), Open shows it */
   function linkBox(url) {
-    return '<div class=urlbox><input readonly aria-label="Link" value="' + esc(url) + '"></div>'
-      + '<div class=two><button type=button class="btn share" data-share="' + esc(url) + '">Copy link</button><a class="btn small" href="' + esc(url) + '" target=_blank>Open</a></div>';
+    return '<div class=ready><div class=urlbox><input readonly aria-label="Link" value="' + esc(url) + '"></div>'
+      + '<button type=button class="btn share" data-share="' + esc(url) + '">Copy link</button><a class="btn small" href="' + esc(url) + '" target=_blank>Open</a></div>';
   }
   /* 1.91.0: the options stay changeable after the upload. Most keep the link;
      a folder or a new link name moves the object, and the old link ends. */
-  var optsOpen = true;
+  var optsOpen = false;
   function optionsHtml(d) {
     if (!d.expires_at) return '';                 /* retained: needs the token */
     var user = !$('hauthUser').hidden, off = d.once ? ' disabled' : '';
@@ -208,6 +208,11 @@
       + (d.dir ? '' : '<div class=field><button type=button class=btn data-opt=folder' + off + '>Make it a folder I can add to</button></div>')
       + '<div class=hint>' + (d.once ? 'The link works once. Opening it yourself uses it up.' : 'A new link name' + (d.dir ? '' : ' or a folder') + ' changes the link; the old one stops working.') + '</div>'
       + '</div></details>';
+  }
+  /* 1.99.6: "in 4 hours" in the line below the link, the exact time is in the options */
+  function endsIn(iso) {
+    var h = Math.round((new Date(iso) - Date.now()) / 36e5), n = h < 48 ? Math.max(h, 1) : Math.round(h / 24);
+    return 'expires in ' + n + (h < 48 ? ' hour' : ' day') + (n === 1 ? '' : 's');
   }
   function bindOptions(d) {
     var box = resultEl.querySelector('.opts');
@@ -259,30 +264,33 @@
     if (el('folder')) el('folder').addEventListener('click', function () { send({ move: 1 }, 'move'); });
   }
   function showResult(d) {
-    var ends = d.expires_at ? 'expires ' + fmtWhen(d.expires_at) : 'kept for good';
-    var html = '<h3>Your link is ready</h3>' +
-      linkBox(d.url);
+    var ends = d.expires_at ? endsIn(d.expires_at) : 'kept for good';
+    var html = '<h3 class=vh>Your link is ready</h3>' +
+      linkBox(d.url), facts, more = '';
     if (d.dir || d.bundle) {
-      html += '<p class=facts>' + (d.dir ? 'Folder' : 'Bundle') + ' \u00b7 ' + d.files.length + ' file' + (d.files.length === 1 ? '' : 's') + ' \u00b7 ' + ends + '</p>' + filesBlock(d.files);
+      facts = (d.dir ? 'Folder' : 'Bundle') + ' \u00b7 ' + d.files.length + ' file' + (d.files.length === 1 ? '' : 's') + ' \u00b7 ' + ends;
+      more = filesBlock(d.files);
     } else {
-      html += d.link ? '<p class=facts>Goes to ' + esc(d.link.replace(/^https?:\/\/|\/$/g, '')) + ' \u00b7 ' + ends + '</p>'
-        : '<p class=facts>' + esc(d.name) + ' \u00b7 ' + fmtSize(d.size) + ' \u00b7 ' + ends + '</p>';
+      facts = d.link ? 'Goes to ' + esc(d.link.replace(/^https?:\/\/|\/$/g, '')) + ' \u00b7 ' + ends
+        : esc(d.name) + ' \u00b7 ' + fmtSize(d.size) + ' \u00b7 ' + ends;
       /* 1.75.0: Hoerbuch/Clip direkt anhoeren — der naechste Klick ist Play */
       if (/^audio\//.test(d.content_type)) {
-        html += '<audio controls preload=none src="' + esc(d.url) + '" style="width:100%;margin:.4rem 0"></audio>';
+        more = '<audio controls preload=none src="' + esc(d.url) + '" style="width:100%;margin:.4rem 0"></audio>';
       } else if (/^video\//.test(d.content_type)) {
-        html += '<video controls preload=none src="' + esc(d.url) + '" style="width:100%;max-height:320px;margin:.4rem 0"></video>';
+        more = '<video controls preload=none src="' + esc(d.url) + '" style="width:100%;max-height:320px;margin:.4rem 0"></video>';
       }
     }
     var acts = '';
     if (!d.dir && !d.bundle && d.editable && !d.link) acts += '<a href="' + esc(d.url) + '?edit=1" target=_blank>Edit</a>';
-    acts += '<button type=button data-del>Delete</button>';
-    html += '<div class=acts>' + acts + '</div>' + optionsHtml(d);
     /* 1.63.0: QR der URL — Desktop-Nutzer scannen sich den Link aufs Handy.
        Kommt aus dem qrcodejs-CDN (progressive enhancement: fehlt das Skript,
-       gibt es einfach keinen QR). */
-    var qr = (window.QRCode && !d.bundle) ? '<div class=qr id=qr title="scan to open on your phone"></div>' : '';
-    html += qr;
+       gibt es einfach keinen QR). Seit 1.99.6 auf Klick. */
+    var qr = (window.QRCode && !d.bundle) ? '<div class=qr id=qr title="scan to open on your phone" hidden></div>' : '';
+    var opts = optionsHtml(d);
+    if (opts) acts += '<button type=button data-show=".opts" aria-expanded=' + optsOpen + '>Options</button>';
+    if (qr) acts += '<button type=button data-show=".qr" aria-expanded=false>QR code</button>';
+    acts += '<button type=button data-del>Delete</button>';
+    html += '<div class=under><p class=facts>' + facts + '</p><div class=acts>' + acts + '</div></div>' + more + opts + qr;
     resultEl.innerHTML = html;
     resultEl.style.display = 'block';
     var qrel = document.getElementById('qr');
@@ -290,6 +298,13 @@
       try { new QRCode(qrel, { text: d.url, width: 148, height: 148, correctLevel: QRCode.CorrectLevel.M }); }
       catch (e) { qrel.remove(); }
     }
+    [].forEach.call(resultEl.querySelectorAll('[data-show]'), function (b) {
+      b.addEventListener('click', function () {
+        var box = resultEl.querySelector(b.getAttribute('data-show')), on = b.getAttribute('aria-expanded') !== 'true';
+        b.setAttribute('aria-expanded', on);
+        if (box.tagName === 'DETAILS') box.open = on; else box.hidden = !on;
+      });
+    });
     copyBtns(resultEl);
     bindOptions(d);
     var del = resultEl.querySelector('[data-del]');

@@ -1,11 +1,28 @@
 # throway — Releases
 
-**Current version:** `1.99.5`
+**Current version:** `1.99.6`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.99.6 — 2027-01-01 — Eine Seite für alle Uploads, kompaktes Ergebnis
+
+- **Neu:** Bilder, Videos und Audio öffnen sich im Browser als Seite mit
+  derselben Leiste wie Texte (`Download`, `Copy link`) und mit Kommentaren, auch
+  an einer Stelle im Bild. Eingebettete Bilder, Skripte und `?raw=1` bekommen
+  weiter die Datei.
+- **Neu:** HTML-Seiten haben oben dieselbe Leiste mit `Edit`, `History`, `Raw` und
+  `Copy link`, in Ordnern auch `Files`. Einzelne HTML-Dateien lassen sich jetzt
+  kommentieren. Die Leiste ist vom Stil der Seite getrennt und wird nicht gedruckt.
+- **Behoben:** `Raw` und `Copy text` auf Markdown-Seiten führten ins Leere.
+- **Behoben:** in fremde Seiten eingebettete Textdateien wurden seit 1.99.5
+  blockiert.
+- **Geändert:** nach dem Hochladen stehen Link, `Copy link` und `Open` in einer
+  Zeile, darunter in einer zweiten Name, Ablauf, `Edit`, `Options`, `QR code` und
+  `Delete`. Optionen und QR-Code klappen erst auf Klick auf.
+- **Geändert:** kürzerer Hinweis unter dem Tab `Note`.
 
 ## 1.99.5 — 2027-01-01 — Notizen und Linklisten zum Bearbeiten
 

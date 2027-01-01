@@ -60,7 +60,8 @@ def test_non_html_stays_inline(srv):
 def test_token_upload_renders(srv):
     st, d = srv.jpost("/?name=page.html", data=PAGE, headers=AUTH)
     assert st == 200 and d["renderable"] is True and "render_hint" not in d
-    st, hd, body = srv.get(f"/{d['id']}", headers=BROWSER)
+    assert b"throway-bar" in srv.get(f"/{d['id']}", headers={**BROWSER, "Accept": "text/html"})[2]
+    st, hd, body = srv.get(f"/{d['id']}?raw=1", headers=BROWSER)
     assert _h(hd, "Content-Disposition") == "inline"
     assert _h(hd, "Content-Type").startswith("text/html")
     assert "sandbox" in (_h(hd, "Content-Security-Policy") or "")

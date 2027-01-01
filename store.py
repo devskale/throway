@@ -248,7 +248,8 @@ _RESET_FORM = (
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.99.5"
+VERSION = "1.99.6"
+_PAGE_IMAGES = ("image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "image/svg+xml")
 TEXT_PAGE_MAX = 1_000_000                       # bigger text opens as the bare file
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
@@ -1270,7 +1271,11 @@ TEXT IN THE BROWSER (since 1.99.5)
    Any other text (.txt, .json, code; UTF-8, up to 1 MB, not HTML) opens as a
    page with Edit, History, Raw, Copy text and Copy link, unchanged character
    by character. Agents, ?raw=1 and requests without text/html in Accept get
-   the file. A markdown file that is only a heading and links, one per line
+   the file. Since 1.99.6 images, video, audio and HTML pages carry the same
+   bar (Download or Edit/History/Raw, Copy link) and comments when a browser
+   opens the link itself; <img>, players, frames, fetch and ?raw=1 get the
+   file. ?comments=0 shows HTML without bar and comments.
+   A markdown file that is only a heading and links, one per line
    ("- [Title](https://…)" or "- https://…"), shows as a list where people
    add, edit and remove links (the page stops at 250). Anyone with the link
    can edit; a dir with &write=1 is read-only without its token.""",
@@ -1677,6 +1682,9 @@ class _RequestKit:
                    meta=None, scope=None, key=None):
         return self._h._serve_file(fp, ctype, orig, force_dl, fid, cache=cache,
                                    renderable=renderable, meta=meta, scope=scope, key=key)
+
+    def with_bar(self, html, path, scope, key, meta):
+        return self._h._with_bar(html, path, scope, key, meta)
 
     def serve_thumb(self, fpath, ctype, px=None):
         return self._h._serve_thumb(fpath, ctype, px=px)
@@ -2412,12 +2420,15 @@ class Handler(BaseHTTPRequestHandler):
         Returns True when the request was handled here."""
         if not self._wants_md_render():
             return False
+        kind = ctype.partition("/")[0]
+        if kind in ("image", "video", "audio"):
+            return self._media_page(kind, fp, ctype, orig or fid, meta, scope, key)
         name = (orig or fid or "").lower()
         plain = not (ctype == "text/markdown" or name.endswith((".md", ".markdown")))
         try:
             # 1.99.5: other text opens as a page, too, so people find Edit and
             # Copy link. Pages stay pages, preview fetches have their own card.
-            if plain and (not _is_editable(ctype) or guard.is_document_html(ctype)
+            if plain and (self._framed() or not _is_editable(ctype) or guard.is_document_html(ctype)
                           or og.is_crawler(self.headers.get("User-Agent")) or os.path.getsize(fp) > TEXT_PAGE_MAX):
                 return False
             with open(fp, "rb") as f:
@@ -2426,29 +2437,13 @@ class Handler(BaseHTTPRequestHandler):
             return False
         from throway import mdrender
         fname = (orig or fid or "markdown").rsplit("/", 1)[-1]
-        base_path = self.path.split("?", 1)[0]
+        base_path = PREFIX + self._public_path()    # nginx strips the prefix; without it Raw was a dead link
         raw_url = base_path + "?raw=1"
         og_ctx = {"url": og.canonical(PUBLIC_BASE, PREFIX, base_path)}
         _q = self.path.split("?", 1)[1] if "?" in self.path else ""
-        cmt_html = ""
-        if (not plain and meta is not None and "comments=0" not in _q
-                and not og.is_crawler(self.headers.get("User-Agent", ""))
-                and comments.enabled_for(meta)):
-            obj_key = key or fid
-            api_path = (f"{PREFIX}/{DIR_NS}/{obj_key}/comments"
-                        if scope == "dir" else f"{PREFIX}/{obj_key}/comments")
-            cmt_html = comments.client_snippet(PREFIX, api_path=api_path)
+        cmt_html = self._comments_html(meta, scope, key or fid)
         nonce = secrets.token_urlsafe(16)
-        csp = (
-            f"default-src 'none'; "
-            f"style-src 'self' 'unsafe-inline'; "
-            f"script-src 'self' 'nonce-{nonce}'; "
-            f"connect-src 'self'; "
-            f"img-src 'self' data:; "
-            f"form-action 'none'; "
-            f"frame-ancestors 'none'; "
-            f"base-uri 'none'"
-        )
+        csp = self._page_csp(nonce)
         self._send(200, mdrender.render(text, title=fname, raw_url=raw_url,
                                         og=og_ctx, edit_url=edit_url,
                                         history_url=history_url,
@@ -2459,6 +2454,44 @@ class Handler(BaseHTTPRequestHandler):
                    {"Vary": "User-Agent, Accept",
                     "Content-Security-Policy": csp,
                     "Referrer-Policy": "no-referrer"})
+        return True
+
+    @staticmethod
+    def _page_csp(nonce):
+        return ("default-src 'none'; style-src 'self' 'unsafe-inline'; "
+                f"script-src 'self' 'nonce-{nonce}'; connect-src 'self'; "
+                "img-src 'self' data:; media-src 'self'; form-action 'none'; "
+                "frame-ancestors 'none'; base-uri 'none'")
+
+    def _framed(self):
+        """Embedded somewhere: that place wants the file, our pages refuse frames."""
+        return self.headers.get("Sec-Fetch-Dest") in ("iframe", "frame", "embed", "object")
+
+    def _comments_html(self, meta, scope, key):
+        if (meta is None or "comments=0" in self.path.partition("?")[2]
+                or og.is_crawler(self.headers.get("User-Agent", "")) or not comments.enabled_for(meta)):
+            return ""
+        return comments.client_snippet(PREFIX, api_path=f"{PREFIX}/{DIR_NS}/{key}/comments" if scope == "dir"
+                                       else f"{PREFIX}/{key}/comments")
+
+    def _media_page(self, kind, fp, ctype, name, meta, scope, key):
+        """1.99.6: an image, video or audio link opens as a page like any other
+        upload. <img>, players, frames, scripts and ?raw=1 get the file."""
+        from throway import mdrender
+        if (self._framed() or self.headers.get("Range") or og.is_crawler(self.headers.get("User-Agent"))
+                or kind == "image" and ctype not in _PAGE_IMAGES):
+            return False
+        path, name = PREFIX + self._public_path(), (name or "file").rsplit("/", 1)[-1]
+        link = og.canonical(PUBLIC_BASE, PREFIX, self._public_path())
+        nonce, size = secrets.token_urlsafe(16), os.path.getsize(fp)
+        facts = f"{kind.capitalize()} \u00b7 {_fmt_size(size)}"
+        self._send(200, mdrender.media_page(
+            kind, name, facts, path + "?raw=1", link, path + "?download=1", nonce,
+            files_url=f"{PREFIX}/{DIR_NS}/{key}?listing=1" if scope == "dir" and key else None,
+            card=og.meta(title=name, description=facts, url=link, image=og.image_for(link, ctype, size)),
+            comments_html=self._comments_html(meta, scope, key) if key else ""),
+            "text/html; charset=utf-8",
+            {"Vary": "User-Agent, Accept", "Referrer-Policy": "no-referrer", "Content-Security-Policy": self._page_csp(nonce)})
         return True
 
     def _serve_file(self, fp, ctype, orig, force_dl, fid, cache=None, renderable=True,
@@ -2494,12 +2527,12 @@ class Handler(BaseHTTPRequestHandler):
         _eff_scope = scope or self._file_scope()
         _inject_cmt = (
             not force_dl and is_inline and ctype == "text/html"
-            and _eff_scope == "dir"
+            and (_eff_scope == "dir" or _eff_scope == "file" and self._browser_nav())
             and not self._is_agent()
             and not _is_crawler
             and "raw=1" not in _q and "comments=0" not in _q
             and not (self.headers.get("Range") or "").strip()
-            and meta is not None and comments.enabled_for(meta)
+            and meta is not None and not self._framed()
         )
         # 1.89.0: Vorschau hinter der Warnseite — ohne Skripte, nie im Cache
         if self._previewing() and not force_dl and guard.is_document_html(ctype):
@@ -2507,7 +2540,7 @@ class Handler(BaseHTTPRequestHandler):
                               dict(warnpage.PREVIEW_HEADERS))
         # 1.62.0: starker ETag + If-None-Match -> 304 (Bedingungale GETs)
         raw_etag = _etag_open(f, fp)
-        etag = f'"{raw_etag.strip(chr(34))}-cmt"' if _inject_cmt else raw_etag
+        etag = f'"{raw_etag.strip(chr(34))}-v{VERSION}{"-cmt" if comments.enabled_for(meta) else ""}"' if _inject_cmt else raw_etag
         inm = (self.headers.get("If-None-Match") or "").strip()
         if inm and _etag_match(inm, etag):
             self.send_response(304)
@@ -2528,7 +2561,7 @@ class Handler(BaseHTTPRequestHandler):
                 and _is_crawler):
             return self._serve_html_card(f.read(), orig, fid, meta=meta)
         if _inject_cmt:
-            return self._serve_html_comments(f.read(), etag, cache, key=key, meta=meta)
+            return self._serve_html_comments(f.read(), etag, cache, _eff_scope, key=key, meta=meta)
         # 1.74.0: Range -> 206. Ein Video im Browser seekt (und Safari
         # spielt ueberhaupt) nur mit Byte-Ranges. Gilt fuer jeden File-Serve
         # (Single, Bundle-Datei, Dir-Datei — ein Pfad). If-Range mit
@@ -2580,11 +2613,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(c)
                 remaining -= len(c)
 
-    def _serve_html_comments(self, html, etag, cache, key=None, meta=None):
-        """Browser variant of an inline dir text/html serve (1.79.0): appends
-        comments.js before </body> when comments are enabled on the dir."""
-        api_path = f"{PREFIX}/{DIR_NS}/{key}/comments" if key else None
-        html = comments.inject_client(html, PREFIX, api_path=api_path)
+    def _serve_html_comments(self, html, etag, cache, scope, key=None, meta=None):
+        """Browser variant of an inline text/html serve (1.79.0, single files
+        since 1.99.6): the bar on top, comments.js when comments are on."""
+        html = self._with_bar(html, PREFIX + self._public_path(), scope, key, meta)
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(html)))
@@ -2598,6 +2630,24 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(html)
+
+    def _with_bar(self, html, path, scope, key, meta):
+        from throway import htmlscan, mdrender
+        # our own page for a shared link; or the author wants the page as it is
+        if html.startswith(guard.LINK_DOC_HEAD) or comments._opted_out(html):
+            return html
+        if key and comments.enabled_for(meta):
+            html = comments.inject_client(html, PREFIX, api_path=f"{PREFIX}/{DIR_NS}/{key}/comments" if scope == "dir"
+                                          else f"{PREFIX}/{key}/comments")
+        if not mdrender.MD_EDIT_BAR:
+            return html
+        base = f"{PREFIX}/{DIR_NS}/{key}" if scope == "dir" else path
+        bar = mdrender.html_bar(
+            og.canonical(PUBLIC_BASE, PREFIX, self._public_path()), raw_url=path + "?raw=1", history_url=base + "/history",
+            edit_url=None if (meta or {}).get("retain") else path + "?edit=1",
+            files_url=base + "?listing=1" if scope == "dir" else None)
+        at = htmlscan.first_tag_end("body", html)
+        return html[:at] + bar + html[at:] if at else html + bar
 
     def _file_card(self, f, ctype, name, size):
         """1.99.0: X & co. show nothing for a bare file. They get a page with
@@ -3047,7 +3097,8 @@ class Handler(BaseHTTPRequestHandler):
                 and warnpage.gate(self._kit(), "file", fid, f_meta, orig)):
             return
         self._serve_file(fp, ctype, orig, force_dl, fid,
-                         renderable=guard.renderable(f_meta or self._meta_of(fid)))
+                         renderable=guard.renderable(f_meta or self._meta_of(fid)),
+                         meta=f_meta, scope="file", key=fid)
 
     def do_POST(self):
         if not self._rate(): return

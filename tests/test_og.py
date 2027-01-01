@@ -127,7 +127,9 @@ HTML = (b"<!doctype html><html lang=en><head><meta charset=utf-8>"
 
 def test_html_browser_bytes_untouched(srv):
     f = _upload(srv, "page.html", HTML, "text/html")
-    st, h, body = srv.get(f"/{f['id']}", headers=BROWSER)
+    page = srv.get(f"/{f['id']}", headers=BROWSER)[2]                    # 1.99.6: bar and comments, no card
+    assert b"throway-bar" in page and b"og:" not in page
+    st, h, body = srv.get(f"/{f['id']}?raw=1", headers=BROWSER)
     assert st == 200
     assert body == HTML                              # cmp-grade identity
     assert b"og:" not in body and b"twitter:" not in body
@@ -246,7 +248,7 @@ def test_crawlers_get_a_card_for_files_people_get_the_file(srv):
     assert 'og:title" content="cat.jpg"' in h and f'og:image" content="{d["url"]}?raw=1"' in h
     assert srv.get(f"/{d['id']}?raw=1", headers=x)[2] == img                 # the image itself
     for who in (BROWSER, AGENT, {"User-Agent": "Slackbot-LinkExpanding 1.0"}):
-        assert srv.get("/" + d["id"], headers=who)[2] == img
+        assert srv.get("/" + d["id"] + ("?raw=1" if who is BROWSER else ""), headers=who)[2] == img
     _, t = srv.jpost("/?name=a%3Cb.txt", data=b"first line <b>\nsecond", headers=AGENT)
     h = srv.get("/" + t["id"], headers=x)[2].decode()
     assert "first line &lt;b&gt;" in h and "<b>" not in h

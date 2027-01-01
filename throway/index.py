@@ -81,7 +81,7 @@ def _options(ids, ttl_hours, folder=False, filename=False):
         f"<option value=''>{ttl_hours} hours</option>"
         "<option value='24h'>24 hours</option><option value='7d'>7 days</option>"
         "<option value='14d'>14 days</option></select></label>"
-        + ("<label class='field'>File name <input id='createName' placeholder='note.md'></label>"
+        + ("<label class='field'>File name <input id='createName' placeholder='note.md or script.py'></label>"
            if filename else "")
         + f"<label class='field'>Link name <input id='{ids['share']}' placeholder='e.g. my-note' maxlength=32></label>"
         "</div></details>")
@@ -289,8 +289,7 @@ def page(stats):
          "<div class='controls'><button id='create'>Create link</button></div>"
          + _options({"once": "createOnce", "pub": "createPub", "ttl": "createTtl", "share": "createShare"},
                     ttl_hours, filename=True) +
-         "<div class='limits'>Anyone with the link can read and edit it. Lines starting with # become headings, with - a list. "
-         "For code, give it a file name like script.py under Options.</div>"
+         "<div class='limits'>Anyone with the link can read and edit it. # makes a heading, - a list.</div>"
          "</div>"
          "<div class='panel' id='panel-link' role='tabpanel' aria-labelledby='tab-link' hidden>"
          "<textarea id='linkUrls' rows=6 spellcheck=false autocapitalize=off aria-label='Web addresses, one per line' "

@@ -224,7 +224,7 @@ def test_md_easy_edit_bar_editor_save_and_view_and_js_syntax(srv):
     page = raw.decode("utf-8")
     assert f'id="mdEditBtn" href="/throway/{fid}?edit=1"' in page
     assert f'href="/throway/{fid}/history"' in page
-    assert f'href="/{fid}?raw=1"' in page
+    assert f'href="/throway/{fid}?raw=1"' in page
     assert 'id="mdCopyBtn"' in page
     assert "prefers-color-scheme: dark" in page
 

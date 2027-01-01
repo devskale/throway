@@ -169,6 +169,10 @@ def check_html_abuse(data, ctype, authenticated=False):
     return None
 
 
+LINK_DOC_HEAD = (b'<!doctype html><html lang="en"><head><meta charset="utf-8">'
+                 b'<meta name="viewport" content="width=device-width,initial-scale=1"><title>External link')
+
+
 def link_doc(target):
     """Click-through interstitial HTML document for ?link=1 uploads.
 

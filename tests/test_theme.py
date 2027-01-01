@@ -300,3 +300,53 @@ def test_protected_link_lists_have_no_buttons(srv):
         assert st in (200, 201), body
         page = srv.get(f"/d/{d['id']}/links.md", headers=NAV)[2].decode()
         assert "<ul class=links>" in page and ("class=ladd" in page) is want
+
+
+def test_every_upload_opens_as_a_page_with_the_same_bar(srv):
+    """1.99.6: people get the bar and comments, everything that embeds or scripts gets the file."""
+    from test_pics import jpeg
+    agent, img = {"User-Agent": "curl/8"}, jpeg()
+    clip = b"\0" * 64
+    for name, data, tag in (("a.jpg", img, "<img class=media"), ("a.mp4", clip, "<video class=media"), ("a.mp3", clip, "<audio class=media")):
+        _, d = srv.jpost(f"/?name={name}", data=data, headers=agent)
+        url = "/" + d["id"]
+        st, h, body = srv.get(url, headers=NAV)
+        page = body.decode()
+        assert st == 200 and h["Content-Type"].startswith("text/html") and tag in page and "comments.js" in page, name
+        assert ">Download</a>" in page and ">Copy link</button>" in page and f'src="/throway{url}?raw=1"' in page
+        for path, who in (("", agent), ("?raw=1", NAV), ("?download=1", NAV), ("", {**NAV, "Accept": "image/avif,image/webp,*/*"}),
+                          ("", {**NAV, "Sec-Fetch-Dest": "iframe"})):
+            assert srv.get(url + path, headers=who)[2] == data, (name, path)
+        assert srv.get(url, headers={**NAV, "Range": "bytes=0-3"})[0] == 206
+    srv.jpost(f"{url}?comments=0", data=b"", headers=agent)
+    assert b"comments.js" not in srv.get(url, headers=NAV)[2]
+    _, d = srv.jpost("/?name=x%3Cb%3E.jpg", data=img, headers=agent)
+    assert b"<b>" not in srv.get("/" + d["id"], headers=NAV)[2]
+
+
+def test_markdown_raw_link_has_the_prefix(srv):
+    """1.99.6: behind nginx the path comes without /throway, Raw and Copy text led nowhere."""
+    _, d = srv.jpost("/?name=n.md", data=b"# Hi", headers={"User-Agent": "curl/8"})
+    assert f'href="/throway/{d["id"]}?raw=1"' in srv.get("/" + d["id"], headers=NAV)[2].decode()
+
+
+def test_html_page_gets_the_bar_but_shared_links_do_not(tmp_path):
+    s = Server(tmp_path / "h", env_extra={"THROWAWAY_RETAIN_TOKEN": "tok", "THROWAWAY_HTML_RENDER_AUTH": "0"})
+    try:
+        own = {"User-Agent": "curl/8"}
+        _, link = s.jpost("/?url=https%3A%2F%2Fexample.com%2F&link=1", data=b"", headers=own)
+        assert b"throway-bar" not in s.get("/" + link["id"], headers=NAV)[2]
+        _, d = s.jpost("/?name=p.html", data=b"<title>x</title><body class=a><p>hi</p></body>",
+                       headers={**own, "Authorization": "Bearer tok"})
+        page = s.get("/" + d["id"], headers=NAV)[2].decode()
+        assert page.startswith("<title>x</title><body class=a><") and "throway-bar" in page and "comments.js" in page
+        assert "?edit=1" not in page                                        # kept for good: only with the token
+    finally:
+        s.stop()
+
+
+def test_result_is_two_lines_and_the_rest_opens_on_click(srv):
+    """1.99.6: link, Copy link and Open in one row; options and QR code stay closed."""
+    js = srv.get("/assets/index.js")[2].decode()
+    assert "var optsOpen = false" in js and 'data-show=".opts"' in js and 'data-show=".qr"' in js
+    assert "<div class=ready>" in js and "class=under" in js and 'phone" hidden' in js

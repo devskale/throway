@@ -75,7 +75,8 @@ def test_agents_fetch_downloads_and_identity_skip_it(srv):
         assert srv.get(path, headers=h)[2] == PAGE
     st, own = srv.jpost("/?name=o.html", data=PAGE, headers={**AGENT, **AUTH})
     assert "warning_page" not in own
-    assert srv.get(f"/{own['id']}", headers=BROWSER)[2] == PAGE
+    assert srv.get(f"/{own['id']}?raw=1", headers=BROWSER)[2] == PAGE
+    assert WARN not in srv.get(f"/{own['id']}", headers=BROWSER)[2]
     txt = srv.upload_raw(b"hello", name="n.txt")[1]
     assert "warning_page" not in txt
     assert srv.get(f"/{txt['id']}?raw=1", headers=BROWSER)[2] == b"hello"
@@ -112,7 +113,7 @@ def test_no_unprotected_side_doors(tmp_path, gate):
         html = s.upload_raw(PAGE, name="a.html")[1]["id"]
         hd = _low(s.get(f"/{html}?thumb=1", headers=BROWSER)[1])
         assert hd["content-disposition"].startswith("attachment") and "sandbox" in hd["content-security-policy"]
-        for name, qs in (("a.svg", ""), ("a.svg", "?thumb=1"), ("a.xml", "")):
+        for name, qs in (("a.svg", "?raw=1"), ("a.svg", "?thumb=1"), ("a.xml", "")):
             fid = s.upload_raw(svg, name=name)[1]["id"]
             csp = _low(s.get(f"/{fid}{qs}", headers=BROWSER)[1])["content-security-policy"]
             assert "sandbox" in csp and "allow-scripts" not in csp, (name, qs)

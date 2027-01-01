@@ -703,11 +703,8 @@ def _serve_index(kit, index_path, dirpath, key, meta=None):
         return kit.send(200, html, "text/html; charset=utf-8", dict(warnpage.PREVIEW_HEADERS))
     extra_hdrs = {"Content-Disposition": "inline",
                   **guard.security_headers("text/html", scope="dir")}
-    from throway import comments as _comments
-    if ("comments=0" not in kit.query and "raw=1" not in kit.query
-            and _comments.enabled_for(meta)):
-        html = _comments.inject_client(html, kit.prefix,
-                                       api_path=f"{kit.prefix}/{NS}/{key}/comments")
+    if "raw=1" not in kit.query and "comments=0" not in kit.query:
+        html = kit.with_bar(html, f"{kit.prefix}/{NS}/{key}/index.html", "dir", key, meta)
         extra_hdrs["Vary"] = "User-Agent"
     kit.send(200, html, "text/html; charset=utf-8", extra_hdrs)
 

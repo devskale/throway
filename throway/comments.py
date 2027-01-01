@@ -683,7 +683,8 @@ anchor) that the client resolves to a pin.
 
 PRIVATE vs. PUBLIC POLICY (all env-tunable via THROWAWAY_*):
    - Private (unlisted) links: comments are ON by default. Browsers automatically
-     get the pin-comment layer injected on dir HTML and rendered Markdown pages
+     get the pin-comment layer on HTML (dirs, and single files since 1.99.6),
+     rendered Markdown pages and the pages of images, video and audio
      (opt out via ?comments=0 or <meta name="throway:comments" content="off">).
      Agents, ?raw=1 and ?download=1 always get exact original bytes.
    - Public (listed=1) links: comments are OFF by default (POST -> 403, no JS
