@@ -1,11 +1,21 @@
 # throway — Releases
 
-**Current version:** `1.95.0`
+**Current version:** `1.96.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.96.0 — 2027-01-01 — Teilen und Öffnen, gleich große Flächen
+
+- **Neu:** unter jedem neuen Link stehen zwei kleine Buttons, `Share` und
+  `Open`, auch bei Galerien. Ohne Teilen-Funktion im Browser kopiert `Share`
+  den Link.
+- **Geändert:** die Flächen für Dateien, Text und Fotos sind gleich groß und
+  stehen an derselben Stelle.
+- **Geändert:** die Startseite sagt, dass Bilder, Video und Audio direkt im
+  Browser aufgehen.
 
 ## 1.95.0 — 2027-01-01 — Überall Englisch
 

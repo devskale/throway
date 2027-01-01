@@ -74,3 +74,14 @@ def test_gallery_pages_are_english(srv):
     assert any("Guest" in h for _, h in html) and "already exists" in html[-1][1]
     for p, h in html:
         assert not GERMAN.findall(h), (p, GERMAN.findall(h)[:5])
+
+
+def test_result_has_share_and_open_buttons_and_equal_areas(srv):
+    """1.96.0: Share and Open under every new link, one size for the areas of all tabs."""
+    js = srv.get("/assets/index.js")[2].decode()
+    css = srv.get("/assets/index.css")[2].decode()
+    assert "data-share>Share</button>" in js and ">Open</a>" in js
+    assert js.count("shareOpen(d.url)") == 3 and js.count("bindShare(") == 4          # result, two gallery results
+    assert "#drop,.minidrop,#createText{min-height:230px}" in css
+    page = srv.get("/", headers={"User-Agent": "Mozilla/5.0", "Accept": "text/html"})[2].decode()
+    assert page.index("id='galDrop'") < page.index("id='galName'") and "video and audio open right" in page
