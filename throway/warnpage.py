@@ -1,28 +1,34 @@
-"""warnpage — click-through warning for anonymous HTML + report page (1.82.0).
+"""warnpage — warning in front of anonymous HTML + report page (1.82.0).
 
 Narrow interface:
   - gate(kit, kind, obj_id, meta, name, once=False) -> True when the warning
     page was sent instead of the content
+  - blur_in(html) -> the page with the fade-in for its first view (1.88.0)
   - report_page(kit) -> GET /report, a form for any throway link
   - resolve(root, prefix, url) -> (kind, id) or None
 
 Anonymous HTML is somebody else's page on the operator's domain. A browser
-navigation sees this page first; "Continue" remembers the choice for one
-object and seven days in a cookie. The warning is a page of its own, so the
-uploaded page cannot hide it — and the link alone cannot skip it: there is no
-query flag for "seen", only the cookie, which needs a click on this origin.
+navigation sees this page first. It opens the upload after AUTO_SECONDS of
+visible countdown or on "Continue" (1.88.0), and remembers that for one object
+and seven days in a cookie. The warning is a page of its own, so the uploaded
+page cannot hide it — and the link alone cannot skip it: there is no query
+flag for "seen", only the cookie, which this origin sets. once=1 links wait
+for the click: opening them deletes them.
 Agents, fetch(), downloads and social-card crawlers never see it.
 """
 import hashlib
 import html as _html
 import json
 import os
+import re
 import secrets
 from urllib.parse import quote, unquote, urlparse
 
-from throway import guard, og
+from throway import guard, htmlscan, og
 
 COOKIE_DAYS = 7
+AUTO_SECONDS = 3
+REVEAL_COOKIE = "throway_in"     # = digest of the object just opened, 10 s
 
 
 def cookie_name(kind, obj_id):
@@ -30,12 +36,26 @@ def cookie_name(kind, obj_id):
     return f"throway_seen_{digest}"
 
 
-def _seen(kit, name):
+def _has_cookie(kit, name, value="1"):
     for part in (kit.header("Cookie") or "").split(";"):
         k, _, v = part.strip().partition("=")
-        if k == name and v == "1":
+        if k == name and v == value:
             return True
     return False
+
+
+# On <html>: a filter there does not trap position:fixed children.
+_BLUR_IN = (b"<style>@keyframes throway-in{from{filter:blur(22px);opacity:.25}}"
+            b"@media(prefers-reduced-motion:no-preference){html{animation:throway-in 1s ease-out}}</style>")
+
+
+def blur_in(html):
+    """Add the fade-in as early as possible without leaving standards mode."""
+    at = htmlscan.first_tag_end("head", html) or htmlscan.first_tag_end("html", html)
+    if not at:
+        m = re.match(rb"\s*<!doctype[^>]*>", html[:1024], re.I)
+        at = m.end() if m else 0
+    return html[:at] + _BLUR_IN + html[at:]
 
 
 def _headers(nonce):
@@ -58,7 +78,28 @@ _CSS = (".box{max-width:34rem;margin:2.5rem auto}"
         ".box label{display:block;margin:.8rem 0 .25rem;font-weight:600}"
         ".box input,.box textarea{width:100%;box-sizing:border-box;padding:.55rem .7rem;"
         "border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}"
-        ".note{color:var(--muted);font-size:.88rem}")
+        ".note{color:var(--muted);font-size:.88rem}"
+        ".box{transition:filter .3s,opacity .3s}.box.out{filter:blur(14px);opacity:0}"
+        ".bar{height:4px;border-radius:2px;background:var(--line);overflow:hidden}"
+        ".bar i{display:block;height:100%;background:var(--accent);transform-origin:left}"
+        ".box #stop{padding:0;border:0;background:none;color:inherit;font-weight:400;text-decoration:underline}"
+        "@media(prefers-reduced-motion:reduce){.box{transition:none}}")
+
+
+# The clock runs only while the tab is visible: nobody misses the warning.
+_GATE_JS = """(function(){
+var AUTO=%(auto)d,left=AUTO*1000,last=0,on=AUTO>0,done=false;
+var $=function(i){return document.getElementById(i)},go=$('go'),msg=$('msg');
+function stop(){on=false;if($('auto'))$('auto').hidden=true;}
+function open(){if(done)return;stop();document.cookie=%(seen)s;
+if(document.cookie.indexOf(%(name)s)<0){msg.textContent='Your browser blocks cookies, so the choice cannot be saved. Add ?download=1 to the address to download the file.';return;}
+done=true;%(reveal)sdocument.querySelector('.box').classList.add('out');setTimeout(function(){location.reload();},280);}
+function tick(t){if(!on)return;if(last&&!document.hidden)left-=Math.min(t-last,100);last=t;
+if(left<=0){open();return;}
+$('fill').style.transform='scaleX('+left/(AUTO*1000)+')';$('sec').textContent=Math.ceil(left/1000);requestAnimationFrame(tick);}
+go.addEventListener('click',open);$('rep').addEventListener('click',stop);
+if(on){$('auto').hidden=false;$('stop').addEventListener('click',stop);requestAnimationFrame(tick);}
+})();"""
 
 
 def _doc(kit, title, body):
@@ -70,18 +111,27 @@ def _doc(kit, title, body):
 
 def gate(kit, kind, obj_id, meta, name, once=False):
     """Send the warning page when a browser opens anonymous HTML for the
-    first time. Returns True when the request was handled here."""
+    first time. Returns True when the request was handled here. Right after
+    the warning it marks the request, so that the page blurs in."""
     if (not guard.needs_warning(meta) or not kit.browser_nav()
             or og.is_crawler(kit.header("User-Agent") or "")):
         return False
     cookie = cookie_name(kind, obj_id)
-    if _seen(kit, cookie):
+    digest = cookie.rpartition("_")[2]
+    if _has_cookie(kit, cookie):
+        if _has_cookie(kit, REVEAL_COOKIE, digest):
+            kit.mark_reveal()
         return False
     nonce = secrets.token_urlsafe(16)
     path = kit.prefix + (f"/d/{quote(obj_id)}" if kind == "dir" else f"/{quote(obj_id)}")
     label = _html.escape((name or obj_id)[:80])
-    opts = json.dumps(f"{cookie}=1; path={kit.prefix or '/'}; max-age={COOKIE_DAYS * 86400}; samesite=lax"
-                      + ("; secure" if kit.is_https() else ""))
+    where = f"; path={kit.prefix or '/'}; samesite=lax" + ("; secure" if kit.is_https() else "")
+    auto = 0 if once else AUTO_SECONDS
+    script = _GATE_JS % {
+        "auto": auto, "name": json.dumps(cookie),
+        "seen": json.dumps(f"{cookie}=1; max-age={COOKIE_DAYS * 86400}{where}"),
+        "reveal": "" if once else
+                  f"document.cookie={json.dumps(f'{REVEAL_COOKIE}={digest}; max-age=10{where}')};"}
     host = _html.escape(urlparse(kit.public_base).netloc or "this site")
     body = (
         "<h1>Uploaded by an anonymous user</h1>"
@@ -89,16 +139,14 @@ def gate(kit, kind, obj_id, meta, name, once=False):
         "Do not enter passwords, payment details or other personal data.</p>"
         + ("<p>This link works only once: it is deleted when you continue.</p>" if once else "")
         + "<div class=row><button type=button id=go>Continue to the page</button>"
-        f"<a href='{kit.prefix}/report?url={quote(path, safe='')}'>Report abuse</a></div>"
-        f"<p class=note id=msg>You will not be asked again for this link for {COOKIE_DAYS} days.</p>"
+        f"<a id=rep href='{kit.prefix}/report?url={quote(path, safe='')}'>Report abuse</a></div>"
+        + (f"<div id=auto hidden><div class=bar id=bar><i id=fill></i></div>"
+           f"<p class=note>Opens in <span id=sec>{auto}</span> s. "
+           "<button type=button id=stop>Stop</button></p></div>" if auto else "")
+        + f"<p class=note id=msg>You will not be asked again for this link for {COOKIE_DAYS} days.</p>"
         "<noscript><p class=note>Continuing needs JavaScript. You can also add "
         "<code>?download=1</code> to the address to download the file.</p></noscript>"
-        f"<script nonce='{nonce}'>document.getElementById('go').addEventListener('click',function(){{"
-        f"document.cookie={opts};"
-        f"if(document.cookie.indexOf({json.dumps(cookie)})<0){{"
-        "document.getElementById('msg').textContent='Your browser blocks cookies, so the choice cannot be "
-        "saved. Add ?download=1 to the address to download the file.';return;}"
-        "location.reload();});</script>")
+        f"<script nonce='{nonce}'>{script}</script>")
     kit.send(200, _doc(kit, "Anonymous upload — throway", body), "text/html; charset=utf-8",
              _headers(nonce))
     return True

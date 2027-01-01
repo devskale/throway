@@ -414,8 +414,10 @@ curl -X POST -H "Authorization: Bearer <token>" "https://skale.dev/throway/d/<ke
   non-renderable dir root shows the listing). Non-HTML stays inline.
 - `THROWAWAY_HTML_RENDER_AUTH=0` turns the gate off (operator switch).
 - **Warning page (since 1.82.0), gate off:** anonymous HTML opens as a page,
-  but a browser sees a warning first; "Continue" is remembered per link for
-  7 days. Agents, `fetch()`, `?download=1` and HTML with identity never see
+  but a browser sees a warning first. It opens the page after a 3 second
+  countdown or on "Continue" (since 1.88.0; `once=1` links wait for the
+  click), remembered per link for 7 days. For 10 seconds after that the page
+  blurs in through one added `<style>`. Agents, `fetch()`, `?download=1` and HTML with identity never see
   it. Upload responses carry `"warning_page": true`, `/api` shows
   `html_warning_page`.
 - **All uploaded HTML** runs in its own sandboxed origin — in dirs and with

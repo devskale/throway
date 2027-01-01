@@ -218,7 +218,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.87.12"
+VERSION = "1.88.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -1613,6 +1613,14 @@ class _RequestKit:
     def browser_nav(self):
         return self._h._browser_nav()
 
+    def mark_reveal(self):
+        """First view right after the warning page (1.88.0). Bound to the path:
+        the handler lives on for the next request of a kept-alive connection."""
+        self._h._reveal = self._h.path
+
+    def revealing(self):
+        return self._h._revealing()
+
     def not_text_page(self, fname, back_url):
         return self._h._not_text_page(fname, back_url)
 
@@ -2157,6 +2165,10 @@ class Handler(BaseHTTPRequestHandler):
         Agent-UA). fetch() schickt */* (oder explizit JSON) -> bleibt JSON."""
         return (not self._is_agent()) and ("text/html" in (self.headers.get("Accept") or ""))
 
+    def _revealing(self):
+        return (getattr(self, "_reveal", None) == self.path
+                and "raw=1" not in self.path.partition("?")[2])
+
     def _gone(self, msg="expired"):
         """404 fuer expirete/entfernte Objekte: Browser-Navigation bekommt
         die erklaerende HTML-Seite, alles andere den knappen Text wie seit jeher."""
@@ -2435,6 +2447,16 @@ class Handler(BaseHTTPRequestHandler):
             and not (self.headers.get("Range") or "").strip()
             and meta is not None and comments.enabled_for(meta)
         )
+        # 1.88.0: direkt nach der Warnseite blendet die Seite ein. Nur dieser
+        # eine Aufruf, darum ohne ETag und nie im Cache.
+        if (self._revealing() and not force_dl and guard.is_document_html(ctype)
+                and ctype.startswith("text/html") and not self.headers.get("Range")):
+            html = f.read()
+            if _inject_cmt:
+                html = comments.inject_client(html, PREFIX, api_path=f"{PREFIX}/{DIR_NS}/{key}/comments")
+            return self._send(200, warnpage.blur_in(html), "text/html; charset=utf-8", {
+                "Content-Disposition": "inline", "Cache-Control": "no-store", "Vary": "User-Agent, Cookie",
+                **guard.security_headers(ctype, scope=_eff_scope)})
         # 1.62.0: starker ETag + If-None-Match -> 304 (Bedingungale GETs)
         raw_etag = _etag_open(f, fp)
         etag = f'"{raw_etag.strip(chr(34))}-cmt"' if _inject_cmt else raw_etag
@@ -2622,10 +2644,15 @@ class Handler(BaseHTTPRequestHandler):
                 description=("HTML bundle hosted on throway — "
                              "opens live in the browser."),
                 url=url))
+        reveal = self._revealing()
+        if reveal:
+            html = warnpage.blur_in(html)
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(html)))
         self.send_header("Content-Disposition", "inline")
+        if reveal:
+            self.send_header("Cache-Control", "no-store")
         for k, v in guard.security_headers("text/html", scope="bundle").items():
             self.send_header(k, v)
         # agents get the zip, browsers the page, crawlers injected meta

@@ -679,6 +679,9 @@ def _serve_index(kit, index_path, dirpath, key, meta=None):
         html = _comments.inject_client(html, kit.prefix,
                                        api_path=f"{kit.prefix}/{NS}/{key}/comments")
         extra_hdrs["Vary"] = "User-Agent"
+    if kit.revealing():
+        html = warnpage.blur_in(html)
+        extra_hdrs["Cache-Control"] = "no-store"
     kit.send(200, html, "text/html; charset=utf-8", extra_hdrs)
 
 

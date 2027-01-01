@@ -1,11 +1,24 @@
 # throway — Releases
 
-**Current version:** `1.87.12`
+**Current version:** `1.88.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.88.0 — 2027-01-01 — Warnseite schließt sich selbst, Seite blendet ein
+
+- **Neu:** Die Warnseite vor anonymem HTML öffnet die Seite nach 3 Sekunden von
+  selbst. Ein Balken und eine Zahl zeigen die Restzeit; „Stop“ hält an, in einem
+  Hintergrund-Tab steht die Uhr.
+- **Neu:** Der Hinweis verschwimmt, die Seite wird von unscharf zu scharf. Dafür
+  bekommen Aufrufe in den ersten 10 Sekunden einen `<style>`-Block, ohne ETag und
+  `no-store`; danach kommen wieder die Originalbytes.
+  Wer im System weniger Bewegung eingestellt hat, sieht keinen Effekt.
+- **Ausnahme:** `once=1`-Links warten auf den Klick, denn Öffnen löscht sie.
+- **Beweise:** `tests/test_warnpage.py`; Ablauf in Chrome geprüft; `pytest` 677/677,
+  `ruff` 0, `validate-matrix` 30/30, `validate-gaps` 37/37.
 
 ## 1.87.12 — 2027-01-01 — Neuer Text auf der Startseite
 

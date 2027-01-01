@@ -187,3 +187,48 @@ def test_report_rejects_nonsense_and_escapes(srv):
     fid = srv.jpost("/?name=%3Cimg%20src=x%3E.html", data=PAGE, headers=AGENT)[1]["id"]
     assert b"<img" not in srv.get(f"/{fid}", headers=BROWSER)[2]
     assert os.path.isfile(os.path.join(str(srv.root), fid))
+
+
+def test_warning_opens_by_itself_after_a_visible_countdown(srv):
+    fid = srv.upload_raw(PAGE, name="a.html")[1]["id"]
+    page = srv.get(f"/{fid}", headers=BROWSER)[2]
+    assert b"id=bar" in page and b"id=stop" in page and b"AUTO=3" in page
+    # a once link is deleted by opening it: only a click may do that
+    once = srv.jpost("/?name=o.html&once=1", data=PAGE, headers=AGENT)[1]["id"]
+    page = srv.get(f"/{once}", headers=BROWSER)[2]
+    assert WARN in page and b"id=bar" not in page and b"AUTO=0" in page
+
+
+@pytest.fixture
+def fresh(tmp_path):
+    """Own server: the shared one is close to its request limit by now."""
+    s = Server(str(tmp_path / "blur"), env_extra={"THROWAWAY_HTML_RENDER_AUTH": "0"})
+    yield s
+    s.stop()
+
+
+def test_page_blurs_in_once_and_then_serves_its_own_bytes(fresh):
+    srv = fresh
+    fid = srv.upload_raw(b"<!doctype html>" + PAGE, name="a.html")[1]["id"]
+    bid = _bundle(srv)
+    _dir(srv, "blur-dir")
+    for path in (f"/{fid}", f"/{bid}", f"/{bid}/p.html", "/d/blur-dir", "/d/blur-dir/p.html"):
+        warn = srv.get(path, headers=BROWSER)[2]
+        seen = _cookie(warn)["Cookie"]
+        reveal = re.search(rb"throway_in=[0-9a-f]{16}", warn).group().decode()
+        st, hd, first = srv.get(path, headers={**BROWSER, "Cookie": f"{seen}; {reveal}"})
+        hd = _low(hd)
+        assert st == 200 and b"throway-in" in first and b"UPLOADED" in first, path
+        assert hd["cache-control"] == "no-store" and "etag" not in hd, path
+        assert hd["content-security-policy"].startswith("sandbox "), path
+        plain = srv.get(path, headers={**BROWSER, "Cookie": seen})[2]
+        assert b"throway-in" not in plain and b"UPLOADED" in plain, path
+        # the cookie belongs to one object, and alone it opens nothing
+        assert b"throway-in" not in srv.get(path, headers={**BROWSER, "Cookie": f"{seen}; throway_in={'0' * 16}"})[2]
+        assert WARN in srv.get(path, headers={**BROWSER, "Cookie": reveal})[2]
+    c = f"{_cookie(srv.get(f'/{fid}', headers=BROWSER)[2])['Cookie']}"
+    warn = srv.get(f"/{fid}", headers=BROWSER)[2]
+    c += "; " + re.search(rb"throway_in=[0-9a-f]{16}", warn).group().decode()
+    assert srv.get(f"/{fid}", headers={**BROWSER, "Cookie": c})[2].startswith(b"<!doctype html>")
+    assert srv.get(f"/{fid}?raw=1", headers={**BROWSER, "Cookie": c})[2] == b"<!doctype html>" + PAGE
+    assert srv.get(f"/{fid}", headers={**AGENT, "Cookie": c})[2] == b"<!doctype html>" + PAGE
