@@ -47,6 +47,7 @@ def test_markers_present():
 def test_the_tagline_is_the_only_heading_on_top():
     h = index.page({**STATS, "ttl_hours": 7})
     assert h.count("<h1") == 1 and "<h1 class='lede'>Disposable File Sharing" in h and "Dump it" not in h
+    assert h.index("</nav><h1 class='lede'>") < h.index("class='uploader'")         # right under the logo
     assert "placeholder='7h'" in h and "Files last 7 hours" in h                    # the lifetime is still on the page
     assert h.count("Disposable File Sharing, Temp URLs &amp; Agent API") >= 4       # title, cards, page
 

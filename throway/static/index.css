@@ -1,6 +1,6 @@
 /* Homepage. Colours, type and the header come from throway/theme.py. */
 [hidden]{display:none !important}
-nav.site{margin-bottom:1.9rem}
+nav.site{margin-bottom:-.55rem;position:relative}      /* 1.99.14: the slogan sits right under the logo */
 h1.lede{color:var(--muted);font-size:1rem;font-weight:400;letter-spacing:0;line-height:1.5;margin:0 0 1.4rem}
 
 /* controls */
