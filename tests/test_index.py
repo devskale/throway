@@ -44,6 +44,11 @@ def test_markers_present():
     assert "noindex" not in h
 
 
+def test_tagline_uses_the_configured_lifetime():
+    h = index.page({**STATS, "ttl_hours": 7})
+    assert "Dump it. Link it. Forget it." in h and "Dead in 7 hours. No account, no regrets." in h
+
+
 def test_stats_rendered():
     h = index.page(STATS)
     assert "3 files stored &#183; 2.0 MB of 100.0 MB" in h   # fmt via module formatter

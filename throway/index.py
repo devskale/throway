@@ -252,7 +252,7 @@ def page(stats):
          "</div>"
          "</div>"
          "</div></header>"
-         f"<p class='lede'>Upload something, share the link. It deletes itself after {ttl_hours} hours. No account needed.</p>"
+         f"<p class='lede'><strong>Dump it. Link it. Forget it.</strong><br>Dead in {ttl_hours} hours. No account, no regrets.</p>"
          "<div class='uploader'>"
          "<div class='tabs' role='tablist' aria-label='Upload type'>"
          "<button type=button role=tab id=tab-files data-mode=files aria-controls=panel-files aria-selected=true tabindex=0>Files</button>"

@@ -1,11 +1,19 @@
 # throway — Releases
 
-**Current version:** `1.87.11`
+**Current version:** `1.87.12`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.87.12 — 2027-01-01 — Neuer Text auf der Startseite
+
+- **Text:** „Dump it. Link it. Forget it. Dead in 4 hours. No account, no
+  regrets.“ ersetzt den bisherigen Satz über dem Upload. Titel und Beschreibung
+  für Suchmaschinen und Link-Vorschau bleiben.
+- **Beweise:** `tests/test_index.py`; `pytest` 675/675, `ruff` 0,
+  `validate-matrix` 30/30, `validate-gaps` 37/37.
 
 ## 1.87.11 — 2027-01-01 — Per PUT angelegte Textdateien bleiben editierbar
 
