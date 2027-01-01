@@ -1444,6 +1444,9 @@ def listing_browse(kit):
     if order not in ("asc", "desc"):
         order = "desc"
 
+    if not qp.get("order") and sort == "name" and not kit.wants_agent_repr():
+        order = "asc"                    # a page sorted by name starts at A
+
     entries = []
     for d in public_entries(kit):
         created = d["created"]; updated = d["updated"]
@@ -1513,39 +1516,17 @@ def listing_browse(kit):
             parts.append("order=" + quote(order_val, safe=""))
         return f"{kit.prefix}/{NS}" + ("?" + "&amp;".join(parts) if parts else "")
 
-    active_tags = ""
-    if want_tags:
-        pills = []
-        for t in want_tags:
-            rest = [x for x in want_tags if x != t]
-            pills.append(f"<a class='tagpill on' href='{_durl(tags_val=rest)}'>#{esc(t)} ×</a>")
-        active_tags = f"<div class='tagbar'><span class='lbl'>Tags:</span> {' '.join(pills)}</div>"
-
     hidden_tags = "".join(f"<input type='hidden' name='tag' value='{esc(t)}'>" for t in want_tags)
-    sort_html = "".join(
-        f"<option value='{v}'{' selected' if sort == v else ''}>{lbl}</option>"
-        for v, lbl in (("created", "created"), ("updated", "updated"), ("name", "name"))
-    )
-    order_html = (
-        f"<option value='desc'{' selected' if order == 'desc' else ''}>desc</option>"
-        f"<option value='asc'{' selected' if order == 'asc' else ''}>asc</option>"
-    )
-    clear_link = (f"<a class='clear' href='{kit.prefix}/{NS}'>clear</a>"
-                  if (q_raw or want_tags or sort != "created" or order != "desc") else "")
-
-    card_rows = []
+    from throway import browse as _browse
+    sort_html = _browse.options_html((("created", "Newest"), ("updated", "Recently updated"), ("name", "Name")), sort)
+    rows = []
     for e in entries:
-        tlinks = []
+        facts = [_browse.count_of(e["files"], "file"), kit.fmt_size(e["size"]), f"updated {_browse.when(e['updated_at'])}"]
         for t in e["tags"]:
             nt = list(want_tags) if t in want_tags else list(want_tags) + [t]
-            tlinks.append(f"<a class='taglink' href='{_durl(tags_val=nt)}'>#{esc(t)}</a>")
-        tags_html = f"<span class=tags>{' '.join(tlinks)}</span>" if tlinks else ""
-        card_rows.append(
-            f'<li><a href="{esc(e["url"])}">{esc(e["name"])}</a> '
-            f'<span class=meta>{e["files"]} files · {kit.fmt_size(e["size"])} · updated {e["updated_at"]}</span>'
-            f'{tags_html}</li>'
-        )
-    cards = "".join(card_rows)
+            facts.append(f"<a href='{_durl(tags_val=nt)}'>#{esc(t)}</a>")
+        rows.append(f"<li><div class='res'><a class='name' href='{esc(e['url'])}'>{esc(e['name'])}</a>"
+                    f"<div class='meta'>{' · '.join(facts)}</div></div></li>")
     ahint = kit.agent_hint(
         f"curl -A curl {kit.public_base}/d                         # JSON: all listed dirs (?q=, ?tag=, ?sort=created|updated|name)",
         f"curl -A curl {kit.public_base}/browse                    # JSON: unified search across files, bundles, dirs & galleries",
@@ -1553,45 +1534,22 @@ def listing_browse(kit):
         f"curl -X POST '{kit.public_base}/?dir=1&name=<name>&listed=1'  # create a dir",
         f"curl {kit.public_base}/api                            # full machine-readable API",
     )
-    empty_msg = (
-        f"<p style='color:var(--muted);font-size:.85rem'>No matching public dirs. "
-        f"<a href='{kit.prefix}/{NS}'>Show all</a></p>"
-        if (not entries and (q_raw or want_tags))
-        else ("<p style='color:var(--muted);font-size:.85rem'>No listed dirs yet.</p>" if not entries else "")
-    )
+    empty = ("" if entries else
+             f"<p class='empty'>No matching folders. <a href='{kit.prefix}/{NS}'>Show all</a></p>" if (q_raw or want_tags)
+             else "<p class='empty'>No public folders yet.</p>")
     h = ("<!doctype html><html lang=en><head><meta charset=utf-8>"
          f"{kit.meta_mobile}"
          f"<title>throway — public dirs</title>"
-         f"<style>{kit.base_css}"
-         "li{flex-wrap:wrap}"
-         "form.sbar{display:flex;flex-wrap:wrap;gap:.45rem;align-items:center;margin:.3rem 0 .75rem}"
-         "form.sbar input[type=search]{flex:1 1 220px;padding:.5rem .8rem;border:1px solid var(--line);"
-         "border-radius:999px;font-size:.95rem;background:var(--bg);color:var(--ink)}"
-         "form.sbar select{padding:.42rem .5rem;border:1px solid var(--line);border-radius:8px;"
-         "background:var(--bg);color:var(--ink);font-size:.85rem}"
-         "form.sbar button{padding:.48rem .95rem;border:0;border-radius:999px;background:var(--accent);"
-         "color:#fff;font-weight:600;font-size:.88rem;cursor:pointer}"
-         "form.sbar a.clear{font-size:.85rem;color:var(--muted);text-decoration:none;padding:.2rem .4rem}"
-         ".tagbar{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center;margin:0 0 .7rem;font-size:.8rem}"
-         ".tagbar .lbl{color:var(--muted)}"
-         ".tagpill{text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:.1rem .55rem;color:var(--ink);font-size:.78rem}"
-         ".tagpill.on{background:var(--accent);border-color:var(--accent);color:#fff}"
-         "li .tags{display:flex;flex-wrap:wrap;gap:.35rem;width:100%;font-size:.76rem}"
-         "li .taglink{text-decoration:none;color:var(--accent)}"
-         "h1 small{color:var(--muted);font-weight:normal}"
-         "</style></head><body><main>"
-         f"<h1>Dirs <small>{len(entries)}</small></h1>"
-         f"<p class='sub' style='margin-top:-.35rem;margin-bottom:.7rem'>"
-         f"<a href='{kit.prefix}/browse'>Search all public (files, dirs, bundles &amp; galleries) →</a></p>"
+         f"<style>{kit.base_css}{_browse.LIST_CSS}</style></head><body><main>"
+         f"<h1>Public folders <small>{len(entries)}</small></h1>"
          f"<form class='sbar' method='get' action='{kit.prefix}/{NS}'>"
          f"{hidden_tags}"
-         f"<input type='search' name='q' value='{esc(q_raw)}' placeholder='Search public dirs…' autocomplete='off'>"
+         f"<input type='search' name='q' value='{esc(q_raw)}' placeholder='Search' aria-label='Search public folders' autocomplete='off'>"
          f"<select name='sort' aria-label='Sort by'>{sort_html}</select>"
-         f"<select name='order' aria-label='Order'>{order_html}</select>"
-         f"<button type='submit'>Search</button>{clear_link}"
-         "</form>"
-         f"{active_tags}{empty_msg}"
-         f"<ul>{cards}</ul>"
+         "<button type='submit'>Search</button></form>"
+         + _browse.active_tags(esc, want_tags, lambda rest: _durl(tags_val=rest)) + empty
+         + (f"<ul class='pub'>{''.join(rows)}</ul>" if rows else "") +
+         f"<p class='foot'><a href='{kit.prefix}/browse'>All public uploads</a></p>"
          f"{ahint}"
          f"<a class=back href='{kit.prefix}/'>← throway</a>"
          "</main></body></html>")

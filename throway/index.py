@@ -97,15 +97,15 @@ def _public_discovery(stats, prefix):
         for e in items:
             kind = _html.escape(e.get("kind") or "file")
             fam = _html.escape(e.get("family") or kind)
-            lbl = kind if kind in ("dir", "bundle", "gallery") else fam
+            lbl = {"dir": "folder", "other": "file"}.get(fam if kind == "file" else kind, fam if kind == "file" else kind)
             name = _html.escape(e.get("name") or e.get("id") or "")
             url = _html.escape(e.get("url") or "#")
             meta = _html.escape(e.get("detail") or "")
             obj_id = _html.escape(e.get("id") or "")
             out.append(
-                f"<li><span class='pbadge pb-{kind}'>{lbl}</span>"
+                f"<li>"
                 f"<a href='{url}' title='{name}'>{name}</a>"
-                f"<span class='pmeta'>{meta}</span>"
+                f"<span class='pmeta'>{lbl} &#183; {meta}</span>"
                 f"<button type='button' class='pflag' data-flag-kind='{kind}' data-flag-id='{obj_id}' "
                 f"title='Flag as spam' aria-label='Flag as spam'>&#9873;</button></li>"
             )

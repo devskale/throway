@@ -12,7 +12,7 @@ Contract under test:
   repeatable ?tag= (AND) with facet counts computed before ?type=.
 - Backwards-compatible JSON keys (files, total) alongside items, dirs,
   galleries, counts, query.
-- Web UI: search bar, sort controls, filter chips with counts, clickable
+- Web UI: search bar, sort controls, type and sort menus with counts, clickable
   #tags, escape-first <mark> highlights (XSS-safe), valid JS (node --check).
 - GET /d: unquote_plus multi-term ?q=, ?tag= (AND), web search/sort form,
   and link to unified /browse.
@@ -327,3 +327,28 @@ def test_views_tracking_sort_and_homepage_discovery(srv):
     assert "private-never-shown" not in html
 
 
+def test_lists_are_plain_text_and_menus_not_pills(srv):
+    """1.92.0: filters are two menus; kind, tags and Report are words in one line."""
+    s = _seed_all_kinds(srv)
+    page = _browse(srv, "tag=docs", headers=BROWSER)[2].decode()
+    dirs = srv.get("/d?tag=docs", headers=BROWSER)[2].decode()
+    for html in (page, dirs):
+        assert "999px" not in html and "class='chip" not in html and "badge" not in html
+        assert "Tagged #docs (<a href=" in html and "<time datetime=" in html
+    assert re.search(r"<option value='dir'>Folders \(1\)</option>", page) and "id='typeSel'" in page
+    assert "Folder · " in page and ">Report</button>" in page and s["d_pub"]["url"] in dirs
+    only = _browse(srv, "type=dir&sort=name", headers=BROWSER)[2].decode()
+    assert "<option value='dir' selected>" in only and "<option value='name' selected>" in only
+
+
+def test_pages_sorted_by_name_start_at_a_but_json_keeps_its_default(srv):
+    for n in ("bbb", "aaa", "ccc"):
+        srv.jpost(f"/?name={n}.txt&listed=1", data=b"x")
+        srv.jpost(f"/?dir=1&name=dir-{n}&listed=1", data=b"")
+    for path, a, c in (("/browse?sort=name", "aaa.txt", "ccc.txt"), ("/d?sort=name", "dir-aaa", "dir-ccc")):
+        page = srv.get(path, headers=BROWSER)[2].decode()
+        assert page.index(f">{a}<") < page.index(f">{c}<")
+        desc = srv.get(path + "&order=desc", headers=BROWSER)[2].decode()
+        assert desc.index(f">{a}<") > desc.index(f">{c}<")
+    names = [e["name"] for e in _jbrowse(srv, "sort=name&type=file")["items"]]
+    assert names == sorted(names, reverse=True)

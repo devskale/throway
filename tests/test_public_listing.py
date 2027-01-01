@@ -182,7 +182,7 @@ def test_page_escapes_names_and_keeps_dirs_apart(srv):
     st, page = _listing(srv, headers=BROWSER)
     assert st == 200
     assert b"ev&lt;b&gt;il.txt" in page and b"ev<b>il.txt" not in page
-    assert b"Public files" in page and b"/browse?type=video" in page and b"/d" in page
+    assert b"Public uploads" in page and b"<option value='video'>" in page and b"/d" in page
     st, _, raw = srv.get("/d", headers=AGENT)                         # the dir index is unchanged
     assert st == 200 and json.loads(raw).get("dirs") == []
     st, _, raw = srv.get("/browse?json=1", headers=BROWSER)         # ?json=1 forces the agent view

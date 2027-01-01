@@ -78,8 +78,8 @@ curl "$BASE/browse?q=release+docs&type=all"
     with `kind`: `file|bundle|dir|gallery`), plus backwards-compatible
     `files` (single files + bundles), `dirs`, `galleries`, facet `counts`,
     `query`, and `total`.
-  - **Browsers (HTML / `?html=1`):** Google-style search bar, sort & order
-    controls, filter chips with counts, clickable `#tag` filters, media
+  - **Browsers (HTML / `?html=1`):** search bar,
+    type and sort menus with counts, clickable `#tag` filters, media
     previews (including gallery cover thumbs), and highlighted `matched_files`
     snippets.
 - **Query & filters:**

@@ -1,11 +1,23 @@
 # throway — Releases
 
-**Current version:** `1.91.0`
+**Current version:** `1.92.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.92.0 — 2027-01-01 — Öffentliche Listen ohne Pillen
+
+- **Neu:** `/browse` und `/d` sind schlichte Listen. Typ und Sortierung sind je
+  ein Auswahlmenü; Art, Tags und „Report“ stehen als Text in einer Zeile.
+- Zeiten sind lesbar („expires in 7 days“), die genaue Zeit steht im Tooltip.
+- Nach Name sortierte Seiten beginnen bei A, nach Ablauf sortierte mit dem, was
+  zuerst endet. `order=` und alle JSON-Antworten verhalten sich wie bisher.
+- Startseite: eckige Buttons und Suchleiste, keine Abzeichen in der Liste.
+- **Beweise:** `tests/test_public_search.py`; in Chrome hell, dunkel und in
+  Handybreite geprüft; `pytest` 691/691, `ruff` 0, `validate-matrix` 30/30,
+  `validate-gaps` 37/37.
 
 ## 1.91.0 — 2027-01-01 — Optionen nach dem Upload ändern
 

@@ -25,12 +25,12 @@ Search contract (Google-style, Web + Agent):
   - JSON (agents / `?json=1`): `items` (unified sorted list), `files`
     (single files + bundles, 1.76.0 backwards-compatible), `dirs`,
     `galleries`, `counts`, `query`, `total`.
-  - HTML (browsers / `?html=1`): Google-style search bar, filter chips with
+  - HTML (browsers / `?html=1`): search bar, type and sort menus with
     facet counts, clickable tag filters, sort controls, previews and safe
     escape-first `<mark>` highlights.
 """
 
-from collections import Counter
+import calendar
 import json
 import os
 import re
@@ -137,20 +137,76 @@ def _load_searchable_texts(entry):
                     out.append((fn, txt))
         return out
     return []
-_TYPE_CHIPS = (
-    ("", "all"),
-    ("file", "files"),
-    ("dir", "dirs"),
-    ("bundle", "bundles"),
-    ("gallery", "galleries"),
+_TYPES = (("", "All"), ("file", "Files"), ("dir", "Folders"), ("bundle", "Bundles"),
+          ("gallery", "Galleries"), ("image", "Images"), ("video", "Videos"), ("audio", "Audio"),
+          ("text", "Text"), ("pdf", "PDF"))
+_LABELS = {"dir": "Folder", "bundle": "Bundle", "gallery": "Gallery", "image": "Image",
+           "video": "Video", "audio": "Audio", "text": "Text", "pdf": "PDF"}
+_ASC_FIRST = ("name", "expires")     # pages without ?order=: A to Z, ending soon first
+
+# 1.92.0: the two public lists (/browse, /d) share one plain look — form fields
+# and text links, no pills. A page where everything is a pill has no hierarchy.
+LIST_CSS = (
+    "form.sbar{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:1rem 0 1.2rem}"
+    "form.sbar input[type=search]{flex:1 1 240px;min-width:0}"
+    "form.sbar input[type=search],form.sbar select{min-height:42px;padding:.45rem .7rem;border:1px solid var(--line);"
+    "border-radius:8px;font:inherit;font-size:.95rem;background:var(--bg);color:var(--ink)}"
+    "form.sbar input:focus-visible,form.sbar select:focus-visible{outline:2px solid var(--accent);outline-offset:-1px}"
+    "form.sbar button{min-height:42px;padding:.45rem 1.1rem;border:0;border-radius:8px;background:var(--accent);"
+    "color:#fff;font:inherit;font-size:.95rem;font-weight:600;cursor:pointer}"
+    "p.active{margin:-.4rem 0 1rem;font-size:.9rem;color:var(--muted)}"
+    "p.active a,p.foot a,p.empty a{color:var(--accent)}"
+    "ul.pub{border-top:1px solid var(--line)}"
+    "ul.pub li{display:flex;justify-content:flex-start;align-items:flex-start;gap:.8rem;background:none;border:0;"
+    "border-bottom:1px solid var(--line);border-radius:0;margin:0;padding:.85rem 0}"
+    "ul.pub li a{display:inline;min-height:0}"
+    "ul.pub .res{flex:1;min-width:0}"
+    "ul.pub a.name{font-weight:600;font-size:1.02rem;overflow-wrap:anywhere}"
+    "ul.pub .snip{font-size:.85rem;margin-top:.15rem;overflow-wrap:anywhere}"
+    "ul.pub li .meta{font-size:.82rem;color:var(--muted);margin-top:.15rem;white-space:normal}"
+    "ul.pub .meta a,ul.pub .flagbtn{color:inherit;font:inherit;text-decoration:underline;text-underline-offset:2px;"
+    "text-decoration-color:var(--line)}"
+    "ul.pub .flagbtn{border:0;background:none;padding:0;cursor:pointer}"
+    "ul.pub .meta a:hover,ul.pub .flagbtn:hover{color:var(--accent)}"
+    "ul.pub .flagbtn:disabled{cursor:default;text-decoration:none;color:inherit}"
+    "ul.pub audio{display:block;width:100%;max-width:420px;margin:.4rem 0}"
+    "mark{background:rgba(250,204,21,.35);color:inherit;padding:0 .12rem;border-radius:3px}"
+    "h1{margin-bottom:.2rem}h1 small{color:var(--muted);font-weight:normal}"
+    "p.sub{margin:0}p.sub,p.foot,p.empty{color:var(--muted);font-size:.9rem}"
+    "@media(max-width:560px){form.sbar input[type=search]{flex-basis:100%}form.sbar select{flex:1;min-width:0}"
+    "form.sbar input[type=search],form.sbar select{font-size:16px}}"
 )
-_MEDIA_CHIPS = (
-    ("image", "images"),
-    ("video", "videos"),
-    ("audio", "audio"),
-    ("text", "text"),
-    ("pdf", "pdf"),
-)
+
+
+def when(iso):
+    """'in 6 days' / '3 hours ago' for an ISO time, exact time on hover."""
+    left = calendar.timegm(time.strptime(iso, "%Y-%m-%dT%H:%M:%SZ")) - time.time()
+    for unit, secs in (("day", 86400), ("hour", 3600), ("minute", 60)):
+        n = round(abs(left) / secs) if abs(left) >= secs else 0
+        if n:
+            break
+    span = f"{n} {unit}{'' if n == 1 else 's'}" if n else "a moment"
+    return f"<time datetime='{iso}' title='{iso}'>{'in ' + span if left > 0 else span + ' ago'}</time>"
+
+
+def _ends(e):
+    return f"expires {when(e['expires_at'])}" if e.get("expires_at") else "kept"
+
+
+def count_of(n, word):
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def options_html(options, selected):
+    return "".join(f"<option value='{v}'{' selected' if v == selected else ''}>{lbl}</option>" for v, lbl in options)
+
+
+def active_tags(esc, tags, url_without):
+    """One line of text: which tags filter the list, each removable."""
+    if not tags:
+        return ""
+    return ("<p class='active'>Tagged " + ", ".join(
+        f"#{esc(t)} (<a href='{url_without([x for x in tags if x != t])}'>remove</a>)" for t in tags) + "</p>")
 
 
 def _family(ctype, kind):
@@ -462,73 +518,23 @@ def _browse_url(prefix, *, q="", want_type="", tags=(), sort="", order="", expli
     return f"{prefix}/browse" + ("?" + "&amp;".join(qs) if qs else "")
 
 
-def _render_page(kit, items, counts, avail_tags, *, q_raw, terms, want_type,
+def _render_page(kit, items, counts, *, q_raw, terms, want_type,
                  want_tags, sort, order, explicit_sort):
     esc = kit.html_escape
     prefix = kit.prefix
     base = kit.public_base
     total = len(items)
 
-    def chip(t, label, count=None):
-        active = (want_type == t)
-        href = _browse_url(prefix, q=q_raw, want_type=t, tags=want_tags,
-                           sort=sort, order=order, explicit_sort=explicit_sort)
-        cnt = f" <span class='cnt'>{count}</span>" if count is not None else ""
-        return f"<a class='chip{' on' if active else ''}' href='{href}'>{label}{cnt}</a>"
+    def type_label(t, label):
+        n = counts.get(t or "all")
+        return (t, f"{label} ({n})" if n else label)
 
-    kind_chips = " ".join(
-        chip(t, lbl, counts.get(t or "all", 0)) for t, lbl in _TYPE_CHIPS
-    )
-    media_chips = " ".join(chip(t, lbl) for t, lbl in _MEDIA_CHIPS)
-
-    active_tag_bar = ""
-    if want_tags:
-        pills = []
-        for t in want_tags:
-            rest = [x for x in want_tags if x != t]
-            href = _browse_url(prefix, q=q_raw, want_type=want_type, tags=rest,
-                               sort=sort, order=order, explicit_sort=explicit_sort)
-            pills.append(f"<a class='tagpill on' href='{href}' title='remove tag filter'>#{esc(t)} ×</a>")
-        active_tag_bar = f"<div class='tagbar'><span class='lbl'>Tags:</span> {' '.join(pills)}</div>"
-
-    suggest_tags = [t for t, _ in avail_tags if t not in want_tags][:12]
-    suggest_bar = ""
-    if suggest_tags:
-        spills = []
-        for t in suggest_tags:
-            href = _browse_url(prefix, q=q_raw, want_type=want_type, tags=list(want_tags) + [t],
-                               sort=sort, order=order, explicit_sort=explicit_sort)
-            spills.append(f"<a class='tagpill' href='{href}'>#{esc(t)}</a>")
-        suggest_bar = f"<div class='tagbar'><span class='lbl'>Filter tag:</span> {' '.join(spills)}</div>"
-
-    hidden_inputs = []
-    if want_type:
-        hidden_inputs.append(f"<input type='hidden' name='type' value='{esc(want_type)}'>")
-    for t in want_tags:
-        hidden_inputs.append(f"<input type='hidden' name='tag' value='{esc(t)}'>")
-
-    sort_opts = [
-        ("", "sort: auto"),
-        ("relevance", "relevance"),
-        ("created", "created"),
-        ("views", "most accessed"),
-        ("name", "name"),
-        ("size", "size"),
-        ("expires", "expires"),
-    ]
-    sel_sort = sort if explicit_sort else ""
-    sort_html = "".join(
-        f"<option value='{val}'{' selected' if sel_sort == val else ''}>{lbl}</option>"
-        for val, lbl in sort_opts
-    )
-    order_html = (
-        f"<option value='desc'{' selected' if order == 'desc' else ''}>desc</option>"
-        f"<option value='asc'{' selected' if order == 'asc' else ''}>asc</option>"
-    )
-
-    clear_link = ""
-    if q_raw or want_type or want_tags or explicit_sort or order != "desc":
-        clear_link = f"<a class='clear' href='{prefix}/browse'>clear</a>"
+    types = [type_label(t, lbl) for t, lbl in _TYPES]
+    if want_type and want_type not in dict(types):
+        types.append((esc(want_type), esc(want_type)))
+    sorts = [("", "Best match" if terms else "Newest")] + ([("created", "Newest")] if terms else []) + [
+        ("views", "Most viewed"), ("name", "Name"), ("size", "Largest"), ("expires", "Ending soon")]
+    hidden_inputs = [f"<input type='hidden' name='tag' value='{esc(t)}'>" for t in want_tags]
 
     rows = []
     for e in items:
@@ -536,34 +542,22 @@ def _render_page(kit, items, counts, avail_tags, *, q_raw, terms, want_type,
         kind = e["kind"]
         ct = e.get("content_type", "")
         title_html = _highlight(e["name"], terms, esc)
-        display_url = esc(e["url"].replace("https://", "").replace("http://", ""))
-
-        badge_lbl = {
-            "dir": "dir",
-            "bundle": "bundle",
-            "gallery": "gallery",
-        }.get(kind, e["_family"])
-        badge = f"<span class='badge b-{esc(kind)}'>{esc(badge_lbl)}</span>"
-
-        if kind == "dir":
-            meta = f"{e['files']} {'file' if e['files'] == 1 else 'files'} · {kit.fmt_size(e['size'])} · updated {e['updated_at']} · exp {e['expires_at'] or '∞ retained'}"
+        if kind in ("dir", "bundle"):
+            what = count_of(e["files"], "file")
         elif kind == "gallery":
-            meta = f"{e['images']} {'image' if e['images'] == 1 else 'images'} · {kit.fmt_size(e['size'])} · exp {e['expires_at'] or '∞'}"
-        elif kind == "bundle":
-            meta = f"{e['files']} {'file' if e['files'] == 1 else 'files'} · {kit.fmt_size(e['size'])} · exp {e['expires_at'] or '∞ retained'}"
+            what = count_of(e["images"], "image")
         else:
-            meta = f"{kit.fmt_size(e['size'])} · {esc(ct)} · exp {e['expires_at'] or '∞ retained'}"
-        if e.get("views"):
-            v = e["views"]
-            meta += f" · {v} {'view' if v == 1 else 'views'}"
+            what = ""
+        facts = [_LABELS.get(e["_family"]) or (esc(ct) if ct and ct != "application/octet-stream" else "File"), what, kit.fmt_size(e["size"]), _ends(e),
+                 count_of(e["views"], "view") if e.get("views") else ""]
 
-        media = ""
+        media = player = ""
         if e.get("_thumb"):
             media = f"<img class=thumb src='{esc(e['_thumb'])}' alt='' loading=lazy decoding=async width=44 height=44>"
         elif ct.startswith("audio/"):
-            media = f"<audio controls preload=none src='{url}' style='width:100%;max-width:420px;margin:.2rem 0'></audio>"
+            player = f"<audio controls preload=none src='{url}' ></audio>"
         elif ct.startswith("video/"):
-            media = f"<a class='btn sm' href='{url}'>▶ play</a>"
+            facts.append(f"<a href='{url}'>Play</a>")
 
         snippets = []
         if e.get("matched_files"):
@@ -573,27 +567,18 @@ def _render_page(kit, items, counts, avail_tags, *, q_raw, terms, want_type,
             snippets.append(f"<div class='snip body'>{_highlight(e['snippet'], terms, esc)}</div>")
         snippet = "".join(snippets)
 
-        tag_links = []
         for t in e["tags"]:
             next_tags = list(want_tags) if t in want_tags else list(want_tags) + [t]
             thref = _browse_url(prefix, q=q_raw, want_type=want_type, tags=next_tags,
                                 sort=sort, order=order, explicit_sort=explicit_sort)
-            tag_links.append(f"<a class='taglink' href='{thref}'>#{esc(t)}</a>")
-        tags_html = f"<span class=tags>{' '.join(tag_links)}</span>" if tag_links else ""
-
-        flag_lbl = f"⚑ {e['flags']}" if e.get("flags") else "⚑ flag"
-        flag_btn = (f"<button type='button' class='flagbtn' data-flag-kind='{esc(kind)}' "
-                    f"data-flag-id='{esc(e['id'])}' title='Flag as spam'>{flag_lbl}</button>")
+            facts.append(f"<a href='{thref}'>#{esc(t)}</a>")
+        n_flags = f" ({e['flags']})" if e.get("flags") else ""
+        facts.append(f"<button type='button' class='flagbtn' data-flag-kind='{esc(kind)}' "
+                     f"data-flag-id='{esc(e['id'])}'>Report{n_flags}</button>")
         rows.append(
-            f"<li data-kind='{esc(kind)}' data-id='{esc(e['id'])}'>{media}"
-            f"<div class='res'>"
-            f"<div class='title'>{badge}<a href='{url}'>{title_html}</a>{flag_btn}</div>"
-            f"<div class='rurl'>{display_url}</div>"
-            f"{snippet}"
-            f"<div class='meta'>{meta}</div>"
-            f"{tags_html}"
-            f"</div></li>"
-        )
+            f"<li data-kind='{esc(kind)}' data-id='{esc(e['id'])}'>{media}<div class='res'>"
+            f"<a class='name' href='{url}'>{title_html}</a>{snippet}{player}"
+            f"<div class='meta'>{' · '.join(x for x in facts if x)}</div></div></li>")
 
     if not items:
         if q_raw or want_type or want_tags:
@@ -601,8 +586,8 @@ def _render_page(kit, items, counts, avail_tags, *, q_raw, terms, want_type,
                      + (f" for <b>{esc(q_raw)}</b>" if q_raw else "")
                      + f". <a href='{prefix}/browse'>Show all public items</a></p>")
         else:
-            empty = ("<p class=empty>No public uploads yet. Upload with <code>?listed=1</code> — or tick "
-                     "<b>public</b> on the homepage — to list a file, bundle, dir or gallery here.</p>")
+            empty = (f"<p class=empty>No public uploads yet. <a href='{prefix}/'>Upload something</a> and choose "
+                     "<b>List publicly</b> under Options.</p>")
     else:
         empty = ""
 
@@ -618,7 +603,7 @@ def _render_page(kit, items, counts, avail_tags, *, q_raw, terms, want_type,
     js = (
         pagecsp.SCRIPT + "(function(){"
         "var f=document.getElementById('searchForm');"
-        "if(f){['sortSel','orderSel'].forEach(function(id){"
+        "if(f){['typeSel','sortSel'].forEach(function(id){"
         "var el=document.getElementById(id);"
         "if(el)el.addEventListener('change',function(){f.submit();});"
         "});}"
@@ -638,8 +623,7 @@ def _render_page(kit, items, counts, avail_tags, *, q_raw, terms, want_type,
         ".then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j};});})"
         ".then(function(res){"
         "if(res.ok&&res.j.flagged){"
-        "b.classList.add('flagged');"
-        "b.textContent=res.j.hidden?'⚑ hidden':'⚑ flagged ('+res.j.flags+')';"
+        "b.textContent=res.j.hidden?'Reported, now hidden':'Reported';"
         "if(res.j.hidden){var li=b.closest('li');if(li)li.style.opacity='.45';}"
         "}else{b.disabled=false;}"
         "}).catch(function(){b.disabled=false;});"
@@ -651,71 +635,20 @@ def _render_page(kit, items, counts, avail_tags, *, q_raw, terms, want_type,
         "<!doctype html><html lang=en><head><meta charset=utf-8>"
         f"{kit.meta_mobile}"
         f"<title>throway — public search</title><style>{kit.base_css}"
-        "form.sbar{display:flex;flex-wrap:wrap;gap:.45rem;align-items:center;margin:.3rem 0 .75rem}"
-        "form.sbar input[type=search]{flex:1 1 260px;padding:.55rem .85rem;border:1px solid var(--line);"
-        "border-radius:999px;font-size:.98rem;background:var(--bg);color:var(--ink)}"
-        "form.sbar input[type=search]:focus{outline:2px solid var(--accent);border-color:var(--accent)}"
-        "form.sbar select{padding:.45rem .55rem;border:1px solid var(--line);border-radius:8px;"
-        "background:var(--bg);color:var(--ink);font-size:.85rem}"
-        "form.sbar button{padding:.5rem 1rem;border:0;border-radius:999px;background:var(--accent);"
-        "color:#fff;font-weight:600;font-size:.9rem;cursor:pointer}"
-        "form.sbar a.clear{font-size:.85rem;color:var(--muted);text-decoration:none;padding:.2rem .4rem}"
-        "form.sbar a.clear:hover{color:var(--ink);text-decoration:underline}"
-        ".filters{display:flex;flex-wrap:wrap;gap:.38rem;margin:.2rem 0 .65rem;align-items:center}"
-        ".filters .sep{color:var(--line);margin:0 .15rem}"
-        ".chip{text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:.15rem .65rem;font-size:.83rem;color:var(--ink)}"
-        ".chip .cnt{color:var(--muted);font-size:.76rem}"
-        ".chip.on{background:var(--accent);border-color:var(--accent);color:#fff}"
-        ".chip.on .cnt{color:rgba(255,255,255,.85)}"
-        ".tagbar{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center;margin:0 0 .75rem;font-size:.8rem}"
-        ".tagbar .lbl{color:var(--muted)}"
-        ".tagpill{text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:.1rem .55rem;color:var(--ink);font-size:.78rem}"
-        ".tagpill.on{background:var(--accent);border-color:var(--accent);color:#fff}"
-        "ul.pub{list-style:none;padding:0;margin:0}"
-        "ul.pub li{display:flex;flex-wrap:wrap;align-items:flex-start;gap:.5rem .75rem;padding:.75rem 0;border-bottom:1px solid var(--line)}"
-        "ul.pub li:last-child{border-bottom:0}"
-        "ul.pub img.thumb{border-radius:8px;object-fit:cover;flex-shrink:0}"
-        "ul.pub .res{flex:1 1 240px;min-width:0}"
-        "ul.pub .title{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem}"
-        "ul.pub .title a{text-decoration:none;font-weight:600;font-size:1.02rem;overflow-wrap:anywhere}"
-        "ul.pub .title a:hover{text-decoration:underline}"
-        "ul.pub .rurl{font-size:.76rem;color:var(--muted);overflow-wrap:anywhere;margin-top:.1rem}"
-        "ul.pub .snip{font-size:.82rem;color:var(--ink);margin-top:.2rem}"
-        "ul.pub .meta{font-size:.77rem;color:var(--muted);margin-top:.2rem}"
-        "ul.pub .tags{display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.25rem;font-size:.76rem}"
-        "ul.pub .taglink{text-decoration:none;color:var(--accent)}"
-        "ul.pub .taglink:hover{text-decoration:underline}"
-        "ul.pub audio{flex-basis:100%}"
-        "mark{background:rgba(250,204,21,.35);color:inherit;padding:0 .12rem;border-radius:3px}"
-        ".badge{font-size:.7rem;text-transform:uppercase;letter-spacing:.03em;padding:.1rem .45rem;border-radius:999px;"
-        "border:1px solid var(--line);color:var(--muted);font-weight:600}"
-        ".badge.b-dir{border-color:#0ea5e9;color:#0284c7}"
-        ".badge.b-bundle{border-color:#8b5cf6;color:#7c3aed}"
-        ".badge.b-gallery{border-color:#ec4899;color:#db2777}"
-        ".flagbtn{margin-left:auto;border:1px solid var(--line);background:transparent;color:var(--muted);"
-        "border-radius:999px;padding:.08rem .5rem;font-size:.72rem;cursor:pointer}"
-        ".flagbtn:hover{border-color:#dc2626;color:#dc2626}"
-        ".flagbtn.flagged{border-color:#d97706;color:#b45309;cursor:default}"
-        "h1 small{color:var(--muted);font-weight:normal}"
-        "a.btn.sm{font-size:.8rem;padding:.2rem .7rem}"
-        "p.empty{color:var(--muted);margin:1rem 0}"
-        "</style></head><body><main>"
-        f"<h1>Public <small>{total}</small></h1>"
-        f"<p class='sub' style='margin-top:-.35rem;margin-bottom:.7rem'>Public files, dirs, bundles &amp; galleries — only objects published with <code>listed=1</code></p>"
+        f"{LIST_CSS}</style></head><body><main>"
+        f"<h1>Public uploads <small>{total}</small></h1>"
+        "<p class='sub'>Only uploads that someone listed publicly. Every other link stays secret.</p>"
         f"<form class='sbar' id='searchForm' method='get' action='{prefix}/browse'>"
         f"{''.join(hidden_inputs)}"
-        f"<input type='search' id='qInput' name='q' value='{esc(q_raw)}' placeholder='Search public files, dirs, bundles &amp; galleries…' autocomplete='off'>"
-        f"<select name='sort' id='sortSel' aria-label='Sort by'>{sort_html}</select>"
-        f"<select name='order' id='orderSel' aria-label='Order'>{order_html}</select>"
-        f"<button type='submit'>Search</button>{clear_link}"
-        "</form>"
-        f"<div class='filters'>{kind_chips}<span class='sep'>|</span>{media_chips}</div>"
-        f"{active_tag_bar}{suggest_bar}"
-        f"<ul class='pub'>{''.join(rows)}</ul>{empty}"
-        f"<p class='sub' style='margin-top:1rem'><a href='{prefix}/d'>public dirs</a> · "
-        f"<a href='{prefix}/pics'>public galleries</a> · "
-        f"<a href='{prefix}/admin'>admin</a> · "
-        f"only uploads made with <code>listed=1</code> appear here — everything else stays a secret link</p>"
+        f"<input type='search' id='qInput' name='q' value='{esc(q_raw)}' placeholder='Search' aria-label='Search public uploads' autocomplete='off'>"
+        f"<select name='type' id='typeSel' aria-label='Type'>{options_html(types, want_type)}</select>"
+        f"<select name='sort' id='sortSel' aria-label='Sort by'>{options_html(sorts, sort if explicit_sort else '')}</select>"
+        "<button type='submit'>Search</button></form>"
+        + active_tags(esc, want_tags, lambda rest: _browse_url(
+            prefix, q=q_raw, want_type=want_type, tags=rest, sort=sort, order=order, explicit_sort=explicit_sort))
+        + (f"<ul class='pub'>{''.join(rows)}</ul>" if rows else "") + empty +
+        f"<p class='foot'><a href='{prefix}/d'>Folders</a> · <a href='{prefix}/pics'>Galleries</a> · "
+        f"<a href='{prefix}/admin'>Admin</a></p>"
         f"{ahint}"
         f"<a class=back href='{prefix}/'>← throway</a></main>{js}</body></html>"
     )
@@ -811,13 +744,14 @@ def get(kit, query, ttl_hours=4):
     order = (unquote_plus((qp.get("order") or [""])[0]) or "desc").strip().lower()
     if order not in ("asc", "desc"):
         order = "desc"
+    if not qp.get("order") and sort in _ASC_FIRST and not kit.wants_agent_repr():
+        order = "asc"
 
     now = time.time()
     all_entries = _collect_all(kit, now, ttl_hours)
 
     # Filter by tags & query first so facet counts reflect the current search
     pre_type = []
-    tag_counter = Counter()
     for e in all_entries:
         if want_tags and not all(t in e["tags"] for t in want_tags):
             continue
@@ -837,9 +771,6 @@ def get(kit, query, ttl_hours=4):
         counts[e["kind"]] = counts.get(e["kind"], 0) + 1
 
     entries = [e for e in pre_type if _type_matches(e, want_type)]
-    for e in entries:
-        for t in e["tags"]:
-            tag_counter[t] += 1
 
     if sort == "relevance":
         if order == "asc":
@@ -882,7 +813,7 @@ def get(kit, query, ttl_hours=4):
         return kit.send(200, json.dumps(payload), "application/json")
 
     html = _render_page(
-        kit, entries, counts, tag_counter.most_common(12),
+        kit, entries, counts,
         q_raw=q_raw, terms=terms, want_type=want_type, want_tags=want_tags,
         sort=sort, order=order, explicit_sort=explicit_sort,
     )
