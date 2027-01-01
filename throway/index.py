@@ -116,12 +116,11 @@ def _public_discovery(stats, prefix):
 
     return (
         f"<section class='discover' aria-label='Public search and highlights'>"
-        "<h2>Public uploads</h2>"
+        "<div class=dhead><h2>Public uploads</h2>"
         f"<form class='gsearch' id='homeSearchForm' method='get' action='{prefix}/browse' role='search'>"
         f"<input type='search' id='homeSearch' name='q' placeholder='Search' "
         f"autocomplete='off' spellcheck='false' enterkeyhint='search' aria-label='Search public uploads'>"
-        f"<button type='submit'>Search</button>"
-        f"</form>"
+        f"</form></div>"
         + (f"<div id='latestUploads'><ul class='publist'>{_rows(latest)}</ul>"
            f"<p class='more'><a href='{prefix}/browse'>All public uploads</a> or "
            f"<a href='{prefix}/browse?sort=views'>the most viewed</a></p></div>" if latest else "")
@@ -155,8 +154,8 @@ def _faq(stats):
 
 def _faq_html(stats):
     return ("<section class='faq'><h2>Questions</h2>"
-            + "".join(f"<h3>{_html.escape(q)}</h3><p>{_html.escape(a)}</p>" for q, a in _faq(stats))
-            + "</section>")
+            + "<div class=qa>" + "".join(f"<div><h3>{_html.escape(q)}</h3><p>{_html.escape(a)}</p></div>" for q, a in _faq(stats))
+            + "</div></section>")
 
 
 def page(stats):
@@ -206,7 +205,7 @@ def page(stats):
             },
         ],
     }).replace("<", "\\u003c")
-    audio_note = f", audio up to {stats['max_audio_mb']} MB" if stats.get("max_audio_mb") else ""
+    audio_note = f", audio {stats['max_audio_mb']} MB" if stats.get("max_audio_mb") else ""
     h = ("<!doctype html><html lang=en><head><meta charset=utf-8>"
          f"{_META_MOBILE}"
          f"<title>{_html.escape(seo_title)}</title>"
@@ -271,10 +270,12 @@ def page(stats):
          "<button type=button role=tab id=tab-link data-mode=link aria-controls=panel-link aria-selected=false tabindex=-1>Link</button>"
          "<button type=button role=tab id=tab-gallery data-mode=gallery aria-controls=panel-gallery aria-selected=false tabindex=-1>Photos</button>"
          "</div>"
+         "<div class='frame'>"
          + _params(ttl_hours) +
          "<div class='panel' id='panel-files' role='tabpanel' aria-labelledby='tab-files'>"
          "<div id='drop' class='dropzone' role=button tabindex=0 aria-label='Choose files to upload'>"
          "<div class='dz-message'>"
+         "<span class=dot>" + theme.icon('up', 26) + "</span>"
          "<div class='big'>Choose files or drop them here</div>"
          "<div class='sub'>Uploaded right away<span class='pastehint'>. Pasting an image works, too.</span></div>"
          "</div></div>"
@@ -287,7 +288,7 @@ def page(stats):
          "<span class='hint'>no-JavaScript fallback: one file = share URL, many = bundle</span>"
          "</form>"
          f"<div class='limits'>Up to {stats['max_mb']} MB per file{audio_note}. Anyone with the link can open, change or delete it."
-         f" <a href='{prefix}/help/account'>Keep it up to {config.span(config.FILE_ACCOUNT_MAX_TTL)}</a></div>"
+         f" <a href='{prefix}/help/account'>Keep it {config.span(config.FILE_ACCOUNT_MAX_TTL)}</a></div>"
          "</div>"
          "<div class='panel' id='panel-text' role='tabpanel' aria-labelledby='tab-text' hidden>"
          "<textarea id='createText' aria-label='Note' placeholder='Write or paste a note…' rows=6></textarea>"
@@ -306,6 +307,7 @@ def page(stats):
          "</div>"
          "<div class='panel' id='panel-gallery' role='tabpanel' aria-labelledby='tab-gallery' hidden>"
          "<div id='galDrop' class='minidrop'>"
+         "<span class=dot>" + theme.icon('up', 26) + "</span>"
          "<div class=big>Choose photos or drop them here</div>"
          f"<div class=sub>JPG, PNG, WebP, GIF or HEIC, up to {stats.get('pics_mb') or 30} MB each</div>"
          "</div>"
@@ -319,7 +321,7 @@ def page(stats):
          "<div id='galResult'></div>"
          f"<div class='limits'>Anyone with the link can add photos. They stay {config.span(stats.get('pics_ttl') or 90 * 86400)}. Your admin link hides, deletes and sorts them.</div>"
          "</div>"
-         "</div>"
+         "</div></div>"
          "<div id='status'></div>"
          "<div id='result'></div>"
          + _public_discovery(stats, prefix) + _faq_html(stats) +

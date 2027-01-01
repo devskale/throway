@@ -14,7 +14,7 @@ input[type=checkbox]{min-height:0;width:18px;height:18px;margin:0;accent-color:v
 .controls{display:flex;margin-top:.8rem}
 
 /* header and account */
-.hauth{display:flex;align-items:center;position:relative;padding-left:1.15rem;border-left:1px solid var(--line)}
+.hauth{display:flex;align-items:center;position:relative;}
 .hrow{display:flex;gap:1.3rem}
 .hauth .hrow button,.chip,.popx,.switch,.menubtn{background:none;color:var(--muted);padding:0;font-weight:400}
 .hauth .hrow button{font-size:.95rem}
@@ -178,3 +178,48 @@ input,select,textarea,#createText,#linkUrls,.urlbox input{font-size:16px}
 #result .optline button{background:none;color:var(--ink);border:1px solid var(--line);min-height:30px}
 #result .optline button:hover{border-color:var(--ink);opacity:1}
 @media(max-width:560px){.optline .mode,.optline .field{min-height:38px}.optline input:not([type=checkbox]){font-size:16px;min-height:34px}.optline input.ttl{width:5.6rem}.optline button,.slot>button{min-height:40px}}
+
+/* 1.99.15: the blue dot is the mark. It closes the logo and is the place to drop things on. */
+nav.site{margin-bottom:-.35rem}
+nav.site a.logo{font-size:2.15rem}
+h1.lede{margin-bottom:2rem}
+.tabs{border-bottom:0;gap:1.7rem;margin-bottom:.35rem}
+.frame{border:1px solid var(--line);border-radius:12px;background:var(--bg);overflow:hidden}
+.frame:focus-within{border-color:var(--muted)}
+#params{margin:0;padding:.55rem 1.1rem;border-bottom:1px solid var(--line);gap:.1rem 1.25rem}
+#params input:not([type=checkbox]){background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:.1rem .15rem;color:var(--ink)}
+#params input:not([type=checkbox]):focus{border-bottom-color:var(--brand);outline:0}
+#params input.ttl{width:3.6rem}
+.panel{padding:0}
+#drop,.minidrop,#createText,#linkUrls{min-height:236px;border:0;border-radius:0;background:var(--card)}
+#createText,#linkUrls{padding:1.1rem;font-size:.95rem;outline-offset:-2px}
+#createText:focus-visible,#linkUrls:focus-visible{outline:0}
+#drop:focus-visible{outline-offset:-3px}
+#drop:hover,.minidrop:hover{background:var(--card2)}
+#drop .big,.minidrop .big{font-size:1.2rem;font-weight:640;letter-spacing:-.022em}
+.dot{display:flex;align-items:center;justify-content:center;width:60px;height:60px;margin:0 auto 1rem;border-radius:50%;background:var(--brand);color:var(--on);transition:transform .2s}
+#drop:hover .dot,.minidrop:hover .dot{transform:translateY(-3px)}
+#drop.dz-drag-hover .dot,.minidrop.hover .dot{transform:scale(1.25)}
+#drop.dz-started .dot{width:36px;height:36px;margin-bottom:.5rem}
+#drop.dz-started .dot svg{width:18px;height:18px}
+.frame .limits{margin:0;padding:.7rem 1.1rem;border-top:1px solid var(--line)}
+.frame .slot,.frame .choice,.frame .linkrow,.frame .galbar{margin:0;padding:.75rem 1.1rem 0}
+.frame .slot,.frame .linkrow,.frame .galbar{padding-bottom:.75rem}
+.frame .choice,.frame .slot,.frame .galbar{border-top:1px solid var(--line)}
+#galRows:not(:empty),.frame #galResult:not(:empty){padding:0 1.1rem 1rem}
+.dhead{display:flex;align-items:center;justify-content:space-between;gap:1.4rem;margin-bottom:.7rem}
+.dhead h2{margin:0;white-space:nowrap}
+.dhead .gsearch{margin:0;flex:0 1 300px}
+.dhead .gsearch input{min-height:40px;width:100%}
+.qa{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.5rem 2.6rem;margin-top:.9rem}
+.qa h3{margin-top:0}
+.qa p{margin-bottom:0;overflow-wrap:anywhere}
+@media(max-width:560px){nav.site a.logo{font-size:1.85rem}h1.lede{margin-bottom:1.3rem}.tabs{gap:0;justify-content:space-between}#drop,.minidrop,#createText,#linkUrls{min-height:210px}
+#params{padding:.45rem .9rem}.frame .limits{padding:.7rem .9rem}.qa{grid-template-columns:minmax(0,1fr)}.dhead .gsearch{flex:1 1 0;min-width:0}#createText,#linkUrls{font-size:16px}}
+.hauth .hrow button{line-height:1.55}
+.frame .limits a{white-space:nowrap}
+#drop .sub,.minidrop .sub{text-wrap:balance}
+#panel-text{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+#panel-text textarea{grid-column:1/-1;border-bottom:1px solid var(--line)}
+#panel-text .slot{order:2;border:0}
+#panel-text .limits{border:0}

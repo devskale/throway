@@ -1,11 +1,20 @@
 # throway — Releases
 
-**Current version:** `1.99.14`
+**Current version:** `1.99.15`
 
 **Disposable File Sharing, Temp URLs & Agent API.** Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.99.15 — 2027-01-01 — Der blaue Punkt ist zurück, neue Startseite
+
+- **Geändert:** der blaue Punkt ist wieder das Erkennungszeichen: groß im Logo auf allen
+  Seiten und als Ziel im Ablagefeld, auch im Symbol und im Vorschaubild.
+- **Geändert:** Optionen, Ablagefeld und Hinweise stehen auf der Startseite in einem
+  gemeinsamen Rahmen, in allen vier Reitern gleich. Das Feld ist größer.
+- **Geändert:** die Suche steht neben „Public uploads“ und startet mit Enter, der Knopf
+  entfällt. Die Fragen stehen am Rechner in zwei Spalten.
 
 ## 1.99.14 — 2027-01-01 — Slogan direkt unter dem Logo
 

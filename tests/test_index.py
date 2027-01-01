@@ -52,6 +52,14 @@ def test_the_tagline_is_the_only_heading_on_top():
     assert h.count("Disposable File Sharing, Temp URLs &amp; Agent API") >= 4       # title, cards, page
 
 
+def test_the_blue_dot_is_the_mark():
+    """1.99.15: in the logo of every page and where files are dropped; one frame for all tabs."""
+    from throway import theme
+    h = index.page(STATS)
+    assert ".logo i{display:inline-block" in theme.CORE and "border-radius:50%;background:var(--brand)" in theme.CORE
+    assert h.count("<span class=dot>") == 2 and h.count("class='frame'") == 1
+
+
 def test_the_drop_area_is_the_only_upload_control():
     """1.90.0: choosing files uploads them; a second button only repeated it."""
     h = index.page(STATS)

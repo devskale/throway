@@ -38,8 +38,8 @@ CORE = (
     "nav.site{display:flex;align-items:center;gap:1.3rem;min-height:44px;margin:0 0 2.1rem;font-size:.95rem}"
     "nav.site a{color:var(--muted);text-decoration:none;display:inline-flex;align-items:center;min-height:44px;transition:color .15s}"
     "nav.site a:hover{color:var(--ink)}"
-    "nav.site a.logo{color:var(--ink);font-size:1.18rem;font-weight:700;letter-spacing:-.025em;margin-right:auto}"
-    ".logo i{color:var(--brand);font-style:normal}"
+    "nav.site a.logo{color:var(--ink);font-size:1.5rem;font-weight:760;letter-spacing:-.045em;margin-right:auto}"
+    ".logo i{display:inline-block;width:.3em;height:.3em;margin-left:.09em;border-radius:50%;background:var(--brand);color:transparent;overflow:hidden;line-height:0}"
     "@media(max-width:560px){main{padding:.8rem 1rem 3rem}nav.site{margin-bottom:1.5rem;gap:1rem}}"
     "@media(prefers-reduced-motion:reduce){*{transition:none !important}}"
 )
@@ -120,6 +120,7 @@ _ICONS = {
     "options": "<path d='M14 17H5'/><path d='M19 7h-9'/><circle cx='17' cy='17' r='3'/><circle cx='7' cy='7' r='3'/>",
     "qr": "<rect width='5' height='5' x='3' y='3' rx='1'/><rect width='5' height='5' x='16' y='3' rx='1'/><rect width='5' height='5' x='3' y='16' rx='1'/><path d='M21 16h-3a2 2 0 0 0-2 2v3'/><path d='M21 21v.01'/><path d='M12 7v3a2 2 0 0 1-2 2H7'/><path d='M3 12h.01'/><path d='M12 3h.01'/><path d='M12 16v.01'/><path d='M16 12h1'/><path d='M21 12v.01'/><path d='M12 21v-1'/>",
     "open": "<path d='M15 3h6v6'/><path d='M10 14 21 3'/><path d='M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6'/>",
+    "up": "<path d='m5 12 7-7 7 7'/><path d='M12 19V5'/>",
     "check": "<path d='M20 6 9 17l-5-5'/>",
     "remove": "<path d='M18 6 6 18'/><path d='m6 6 12 12'/>",
     "report": "<path d='M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528'/>",
