@@ -77,6 +77,14 @@ DIR_ABS_MAX = number("THROWAWAY_DIR_ABS_MAX", 30 * 86400, lo=DIR_MAX_AGE)
 NOTE_ONCE = flag("THROWAWAY_NOTE_ONCE", True)                    # a private note is gone after one view
 TTL_CHOICES = [c for c in (os.environ.get("THROWAWAY_TTL_CHOICES") or "10m,1h,4h,24h,7d,14d").replace(" ", "").split(",") if _parse(c)]
 
+PUBLIC_POOL = number("THROWAWAY_PUBLIC_POOL_BYTES", 2 * 1024 ** 3)   # public uploads kept forever; 0 = off
+FOREVER = 200_000_000_000                                        # ttl=forever in seconds, far beyond every cap
+
+
+def endless(expires):
+    return expires is not None and expires >= FOREVER
+
+
 # --- sessions and mails ---
 SESSION_TTL = number("THROWAWAY_SESSION_TTL", 7 * 86400, lo=60)
 MAIL_LINK_TTL = number("THROWAWAY_MAIL_LINK_TTL", 30 * 60, lo=60)

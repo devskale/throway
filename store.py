@@ -38,7 +38,7 @@ import html as _html
 from urllib.parse import unquote, quote, urlparse, urljoin
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from throway import config, authreg, browse, comments, contract, dirs, guard, htmlscan, index, moderation, og, options, pagecsp, pics, retain, safebrowse, slugid, storage as _storage, media, theme, throttle, warnpage, secretnote
+from throway import config, forever, authreg, browse, comments, contract, dirs, guard, htmlscan, index, moderation, og, options, pagecsp, pics, retain, safebrowse, slugid, storage as _storage, media, theme, throttle, warnpage, secretnote
 from throway import mailer as _mailer
 
 
@@ -242,7 +242,7 @@ _RESET_FORM = (
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.99.9"
+VERSION = "1.99.10"
 _PAGE_IMAGES = ("image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "image/svg+xml")
 TEXT_PAGE_MAX = config.TEXT_PAGE_MAX                       # bigger text opens as the bare file
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
@@ -499,8 +499,8 @@ def _units():
             continue
         if is_file:
             m = _storage.peek_json(e.path + ".meta")
-            if (m or {}).get("retain"):
-                continue    # retained units are never eviction candidates
+            if (m or {}).get("retain") or config.endless((m or {}).get("expires")):
+                continue    # retained and endless units are never candidates here
             if media.kind((m or {}).get("ctype")):
                 continue    # media singles sit in their own rings (1.73.0 / 1.75.0)
             try:
@@ -514,7 +514,8 @@ def _units():
             if f == DIR_NS:
                 yield from dirs.evict_units()
             else:
-                if (_storage.peek_json(os.path.join(e.path, f + ".meta")) or {}).get("retain"):
+                bm = _storage.peek_json(os.path.join(e.path, f + ".meta")) or {}
+                if bm.get("retain") or config.endless(bm.get("expires")):
                     continue
                 try:
                     mt = e.stat().st_mtime
@@ -545,7 +546,7 @@ def _meta_expired(m, now):
 
 def _fmt_exp(expires):
     """ISO expiry timestamp, or None for retained (indefinite) objects."""
-    if expires is None:
+    if expires is None or config.endless(expires):
         return None
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(expires))
 
@@ -585,8 +586,8 @@ def _evict_scan():
             m = _storage.peek_json(e.path + ".meta")
             if m and media.kind(m.get("ctype")):
                 continue    # media singles sit in their own rings (1.73.0 / 1.75.0)
-            if (m or {}).get("retain"):
-                continue    # retained units are never eviction candidates
+            if (m or {}).get("retain") or config.endless((m or {}).get("expires")):
+                continue    # retained and endless units are never candidates here
             unit_sz = (st.st_size
                        + (_storage.size(e.path + ".thumb") or 0)
                        + (_storage.size(e.path + ".history") or 0))
@@ -600,7 +601,8 @@ def _evict_scan():
                 pool_total += d_total
                 cands.extend(d_cands)
             else:
-                if (_storage.peek_json(os.path.join(e.path, f + ".meta")) or {}).get("retain"):
+                bm = _storage.peek_json(os.path.join(e.path, f + ".meta")) or {}
+                if bm.get("retain") or config.endless(bm.get("expires")):
                     continue
                 try:
                     mt = e.stat().st_mtime
@@ -618,6 +620,7 @@ def evict(target):
     throway/media.py 1.73.0/1.75.0). Fast path first: under budget with the
     media included is under budget without them, and costs no manifest reads.
     Over budget: one single scan + sort (O(N log N) instead of O(k * N))."""
+    forever.evict(ROOT)                  # 1.99.10: public uploads without an end
     if total_size() <= target:
         return
     pool_total, cands = _evict_scan()
@@ -1043,7 +1046,7 @@ def _valid_tag(t):
 FILE_MIN_TTL = 60          # 1.99.7: a file can live for minutes; dirs keep their own minimum
 
 
-def _ttl_or_400(handler, qp, kind="file", single=None):
+def _ttl_or_400(handler, qp, kind="file", single=None, listed=False):
     """&ttl= strikt (Retro 1.53.4): unparsebare Werte sind 400
     bad_request statt stiller Default. None = Parameter nicht
     gegeben (Default gilt). False = Fehler bereits gesendet.
@@ -1053,6 +1056,17 @@ Ohne Konto ist über der Grenze 403, mit Konto wird gekappt; die Grenzen
     raw = (qp.get("ttl") or [""])[0]
     if not raw:
         return None
+    if raw.strip().lower() == "forever":
+        # 1.99.10: public uploads may stay, in a ring of their own (throway/forever.py)
+        public = (qp.get("listed") or ["0"])[-1].strip().lower() in ("1", "true", "yes", "on")
+        if config.PUBLIC_POOL <= 0 or not (public or listed):
+            handler._err(400, "only public uploads can stay forever: choose Public (listed=1)" if config.PUBLIC_POOL > 0
+                         else "uploads cannot stay forever here", hint=f"see {PUBLIC_BASE}/help/files")
+            return False
+        if (qp.get("once") or ["0"])[-1].strip().lower() in ("1", "true", "yes", "on"):
+            handler._err(400, "choose one: forever or 1× view")
+            return False
+        return config.FOREVER
     # 1.99.9: default, anonymous cap and account cap are settings (throway/config.py)
     is_file = kind == "file" if single is None else single
     user = handler._session_user()
@@ -1060,15 +1074,15 @@ Ohne Konto ist über der Grenze 403, mit Konto wird gekappt; die Grenzen
     floor = config.FILE_MIN_TTL if is_file else None
     secs = dirs.parse_ttl(raw, floor, most if user else float("inf"))
     if secs is None:
-        handler._err(400, "invalid ttl: " + repr(raw)
-                    + " — use minutes (10m), hours (12, 12h) or days (7d)")
+        handler._err(400, "invalid time (ttl) " + repr(raw)
+                    + ": use minutes (10m), hours (12h) or days (7d)")
         return False
     if secs > most:
         if kind != "file" or most >= config.FILE_ACCOUNT_MAX_TTL:
-            handler._err(403, f"ttl is capped at {config.short(most)}", hint=f"send ttl={config.short(most)} or less")
+            handler._err(403, f"the longest time is {config.short(most)}", hint=f"send ttl={config.short(most)} or less")
         else:
-            handler._err(403, f"anonymous ttl is capped at {config.short(most)} — register free "
-                        f"(POST /api/auth/register, email) for up to {config.short(config.FILE_ACCOUNT_MAX_TTL)}",
+            handler._err(403, f"without an account a file stays {config.short(most)} at most; register free "
+                        f"for up to {config.short(config.FILE_ACCOUNT_MAX_TTL)}",
                         hint=f"drop &ttl= (or stay <= {config.short(most)}), or register free: "
                              f"POST {PUBLIC_BASE}/api/auth/register — see {PUBLIC_BASE}/help/account")
         return False
@@ -1351,6 +1365,8 @@ CREATE / PREPEND / RENAME / HISTORY / RENDER (since 1.64.0):
   {TTL_HOURS}h (dirs {DIR_MAX}) — longer needs a free registered session
   (POST /api/auth/register): files then live {FILE_MIN} to {FILE_MAX},
   and PUT /<id>?ttl= (empty body) extends a file's life any time
+- Public uploads: ttl=forever with listed=1 has no end date (files, bundles,
+  dirs). They share {PUBLIC_POOL_H}; when that is full the oldest upload goes first.
 - Dir lifetime: sliding, {DIR_DEFAULT} by default, {DIR_MAX} at most; ttl= sets it (from {DIR_MIN});
   each add/edit/delete slides expires_at forward, capped at {DIR_TOTAL} total
 - Max file size: {MAX_FILE_MB} MB
@@ -1481,6 +1497,9 @@ def _persistence_block(ptype, expires, max_age=None, extendable_by="none"):
             "max_age": None,
             "retention": "indefinite",
         }
+    if config.endless(expires):  # 1.99.10: stays until the public ring needs the room
+        return {"type": ptype, "expires_at": None, "extendable_by": "none", "max_age": None,
+                "retention": "forever"}
     return {
         "type": ptype,          # "single" | "dir" | "bundle"
         "expires_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(expires)),
@@ -1677,10 +1696,10 @@ class _RequestKit:
     def is_authenticated(self):
         return self._h._is_authenticated()
 
-    def ttl_or_400(self, qp, kind):
+    def ttl_or_400(self, qp, kind, listed=False):
         """?ttl= in seconds within the caller's cap; None = not given,
         False = the error was sent."""
-        return _ttl_or_400(self._h, qp, kind=kind)
+        return _ttl_or_400(self._h, qp, kind=kind, listed=listed)
 
     def file_result(self, fid):
         """The JSON body that describes a stored single file."""
@@ -3201,12 +3220,6 @@ class Handler(BaseHTTPRequestHandler):
         # Batterie 2026-10-03, Vertragsbruch /api vs Code)
         if once and share:
             return self._err(400, "once=1 (burn-after-reading) and share= are mutually exclusive")
-        if listed and share:
-            # 1.76.0: Shares sind Dirs — ihr Index ist /d (create: ?dir=1&name=…&listed=1)
-            return self._err(400, "listed=1 with share= is not supported — a share is a dir; "
-                                  "create it with ?dir=1&name=<name>&listed=1 to list it in /d",
-                             hint=f"see {PUBLIC_BASE}/help/files")
-
         path = self.path.split("?", 1)[0].rstrip("/")
         parts = path.lstrip("/").split("/")
 
@@ -3431,15 +3444,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._err(400, "no file part in multipart body")
             # multiple files -> bundle
             if len(named) > 1:
+                ttl = _ttl_or_400(self, qp)          # 1.99.10: bundles ignored ttl=
+                if ttl is False:
+                    return
                 return self._store_bundle(named, retained=retained, slug=slug, listed=listed,
-                                          comments_enabled=cmt_flag)
+                                          comments_enabled=cmt_flag, ttl_seconds=ttl)
             n, d, c = named[0]
-            ttl = _ttl_or_400(self, qp, kind="dir", single=not share)
+            ttl = _ttl_or_400(self, qp, kind="dir" if share else "file")
             if ttl is False:
                 return
             if share:
                 return dirs.share_store(self._kit(), d, _short_name(n), c, share, ttl,
-                                         retained=retained, comments_enabled=cmt_flag)
+                                         retained=retained, comments_enabled=cmt_flag, listed=listed)
             return self._store(d, _short_name(n), c, tags, ttl_seconds=ttl, once=once,
                                retained=retained, slug=slug, listed=listed, comments_enabled=cmt_flag)
 
@@ -3477,7 +3493,7 @@ class Handler(BaseHTTPRequestHandler):
                                comments_enabled=False, secret=True)
         if share:
             return dirs.share_store(self._kit(), data, name_hint or None, ctype, share, ttl,
-                                      retained=retained, comments_enabled=cmt_flag)
+                                      retained=retained, comments_enabled=cmt_flag, listed=listed)
         return self._store(data, name_hint or None, ctype, tags, ttl_seconds=ttl, once=once,
                            retained=retained, slug=slug, listed=listed, comments_enabled=cmt_flag)
 
@@ -3761,17 +3777,18 @@ class Handler(BaseHTTPRequestHandler):
             "comments_enabled": comments.enabled_for(meta),
             **({"tags": meta["tags"]} if meta.get("tags") else {}),
             "persistence": _persistence_block("single", meta.get("expires")),
-            "expires_in": None if retained else lifetime,
+            "expires_in": None if retained or lifetime >= config.FOREVER else lifetime,
             "expires_at": _fmt_exp(meta.get("expires")),
         })
         _link = {"Link": f'<{PUBLIC_BASE}/help/files>; rel="help"'}
-        if retained:
+        if retained or lifetime >= config.FOREVER:
             self._send(200, body, "application/json", _link)
         else:
             self._send(200, body, "application/json", {"X-Expires": str(lifetime), **_link})
 
-    def _store_bundle(self, files, retained=False, slug=False, listed=False, comments_enabled=None):
+    def _store_bundle(self, files, retained=False, slug=False, listed=False, comments_enabled=None, ttl_seconds=None):
         """Store multiple files as a bundle directory; return JSON response."""
+        lifetime = ttl_seconds or TTL_HOURS * 3600
         clean = []
         total = 0
         for n, d, c in files:
@@ -3820,7 +3837,7 @@ class Handler(BaseHTTPRequestHandler):
         if retained:
             meta["retain"] = True          # token-gated: never expires
         else:
-            meta["expires"] = time.time() + TTL_HOURS * 3600
+            meta["expires"] = time.time() + lifetime
         guard.mark_renderable(meta, self._is_authenticated())   # 1.71.0
         _atomic_json(os.path.join(dirpath, fid + ".meta"), meta)
         evict(THROW_POOL_SIZE)
@@ -3844,11 +3861,11 @@ class Handler(BaseHTTPRequestHandler):
                 for n in names
             ],
             "size": sum(os.path.getsize(os.path.join(dirpath, n)) for n in names),
-            "expires_in": None if retained else TTL_HOURS * 3600,
+            "expires_in": None if retained or lifetime >= config.FOREVER else lifetime,
             "expires_at": expires_at,
         })
         _link = {"Link": f'<{PUBLIC_BASE}/help/bundles>; rel="help"'}
-        if retained:
+        if retained or lifetime >= config.FOREVER:
             self._send(200, body, "application/json", _link)
         else:
             self._send(200, body, "application/json", {"X-Expires": str(TTL_HOURS * 3600), **_link})
@@ -3978,6 +3995,8 @@ class Handler(BaseHTTPRequestHandler):
             ttl = _ttl_or_400(self, _qp, kind="file")
             if ttl is False:
                 return
+            if ttl >= config.FOREVER:              # only the option route also publishes
+                return self._err(400, "use POST /<id>?listed=1&ttl=forever")
             denied = retain.write_denied(self, self._meta_of(fid))
             if denied:
                 return self._err(denied[0], denied[1]["error"])
@@ -3999,7 +4018,7 @@ class Handler(BaseHTTPRequestHandler):
                 _atomic_json(mp, m)
             return self._send(200, json.dumps({
                 "id": fid, "url": f"{PUBLIC_BASE}/{fid}",
-                "expires_in": ttl,
+                "expires_in": None if ttl >= config.FOREVER else ttl,
                 "expires_at": _fmt_exp(m.get("expires")),
                 "persistence": _persistence_block("single", m.get("expires")),
             }), "application/json")
@@ -4415,7 +4434,7 @@ document.getElementById('copy').onclick = function() {{
             "dir_ttl_seconds": {"min": DIR_MIN_AGE, "default": DIR_DEFAULT_AGE, "max": DIR_MAX_AGE},
             "max_file_bytes": MAX_FILE,
             "pool_bytes": THROW_POOL_SIZE,
-            "video_pool_bytes": media.VIDEO_POOL,
+            "public_pool_bytes": config.PUBLIC_POOL, "video_pool_bytes": media.VIDEO_POOL,
             "audio_pool_bytes": media.AUDIO_POOL,
             "audio_max_file_bytes": media.AUDIO_MAX_FILE,
             "rate_limit_per_min": RATE_LIMIT,

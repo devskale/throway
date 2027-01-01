@@ -8,7 +8,7 @@ Contract under test:
   the object in /browse; responses carry `listed`.
 - `POST /<id>?listed=1|0` publishes / withdraws a file or bundle
   (idempotent; retained objects need the token); `listed=<junk>` is a 400
-  that stores nothing; `listed=1&share=` is a 400 (a share is a dir).
+  that stores nothing; `listed=1&share=` makes a public dir (1.99.10).
 - /browse filters: tag (AND), q (name/tag), type (family); sort/order.
 - The browser page escapes names; the dir listing /d is unaffected.
 
@@ -147,8 +147,7 @@ def test_flip_gates_and_validation(srv):
     assert st == 400 and body["code"] == "bad_request"
     assert _ids(srv)[0].keys() == {kept}
     st, body = srv.jpost("/?name=sh.txt&share=pubshare&listed=1", data=b"s")
-    assert st == 400 and "dir" in body["error"]
-    assert srv.get("/d/pubshare")[0] == 404                        # the share was not created
+    assert st == 200 and body["listed"] is True                    # 1.99.10: a link name and Public go together
 
 
 # --- filters ------------------------------------------------------------------

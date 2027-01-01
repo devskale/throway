@@ -86,7 +86,7 @@ a.mode{color:var(--muted) !important;font-size:.9rem}
 .optline .mode,.optline .field{display:inline-flex;align-items:center;gap:.4rem;min-height:32px;font-size:inherit;white-space:nowrap}
 .optline input[type=checkbox]{width:15px;height:15px}
 .optline input:not([type=checkbox]){min-height:30px;padding:.1rem .5rem;font-size:.84rem;width:8.5rem}
-.optline input.ttl{width:4.2rem}
+.optline input.ttl{width:4.9rem}
 .optline button,.slot>button{min-height:36px;padding:.2rem .9rem;font-size:.88rem}
 .optline [hidden],.optline[hidden]{display:none}
 
@@ -177,4 +177,4 @@ input,select,textarea,#createText,#linkUrls,.urlbox input{font-size:16px}
 #result .acts [data-del]:hover{color:var(--danger)}
 #result .optline button{background:none;color:var(--ink);border:1px solid var(--line);min-height:30px}
 #result .optline button:hover{border-color:var(--ink);opacity:1}
-@media(max-width:560px){.optline .mode,.optline .field{min-height:38px}.optline input:not([type=checkbox]){font-size:16px;min-height:34px}.optline input.ttl{width:4.8rem}.optline button,.slot>button{min-height:40px}}
+@media(max-width:560px){.optline .mode,.optline .field{min-height:38px}.optline input:not([type=checkbox]){font-size:16px;min-height:34px}.optline input.ttl{width:5.6rem}.optline button,.slot>button{min-height:40px}}

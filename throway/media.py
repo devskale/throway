@@ -174,7 +174,7 @@ def _units(root, kind_):
         except OSError:
             continue
         m = _meta_of(e.path)
-        if not m or kind(m.get("ctype")) != kind_:
+        if not m or kind(m.get("ctype")) != kind_ or config.endless(m.get("expires")):
             continue
         try:
             size = e.stat().st_size

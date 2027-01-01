@@ -53,7 +53,7 @@ import os
 import re
 import secrets
 
-from throway import config, storage as _storage
+from throway import config, forever, storage as _storage
 import time
 from urllib.parse import quote, quote_plus, unquote, unquote_plus, urlparse
 
@@ -149,6 +149,9 @@ def _touch(meta, now):
     if meta.get("retain"):
         meta["updated"] = now
         return None
+    if config.endless(meta.get("expires")):
+        meta["updated"] = now
+        return meta["expires"]
     ttl = meta.get("max_age", DEFAULT_AGE)
     created = meta.get("created", now)
     # sliding: now + ttl, but never beyond created + ABS_MAX
@@ -223,6 +226,8 @@ def parse_ttl(s, floor=None, cap=None):
     if not s:
         return None
     s = s.strip().lower()
+    if s == "forever":                 # 1.99.10: public uploads only, _ttl_or_400 checks that
+        return config.FOREVER
     m = re.fullmatch(r"(\d+)\s*(m|h|d)?", s)
     if not m:
         return None
@@ -409,7 +414,7 @@ def create(kit, key, qp, initial_files=None, retained=False, generated=False):
     os.makedirs(dirpath, exist_ok=True)
     ttl = parse_ttl((qp.get("ttl") or [""])[0]) or DEFAULT_AGE
     qs = kit.query
-    listed = "listed=1" in qs
+    listed = (qp.get("listed") or ["0"])[-1].strip().lower() in ("1", "true", "yes", "on")
     show = "show=1" in qs
     from throway import comments as _comments
     ok_cmt, cmt_flag = _comments.parse_flag(qp)
@@ -441,7 +446,7 @@ def create(kit, key, qp, initial_files=None, retained=False, generated=False):
         meta["retain"] = True          # token-gated: never expires
     else:
         meta["expires"] = now + ttl
-        meta["max_age"] = ttl
+        meta["max_age"] = DEFAULT_AGE if ttl >= config.FOREVER else ttl
     if generated:
         meta["id"] = key
     else:
@@ -541,7 +546,7 @@ def _add_named(kit, key, dirpath, named, unique=False):
 
 @_locked
 def share_store(kit, data, name_hint, ctype, share, ttl_seconds=None,
-                retained=False, comments_enabled=None):
+                retained=False, comments_enabled=None, listed=False):
     """POST /?share=<name> — store a single file under a chosen, memorable
     name (create-or-get, like a named dir) at /d/<name>. Reuses the dir
     machinery: sliding lifetime (default and maximum 14d)."""
@@ -574,7 +579,7 @@ def share_store(kit, data, name_hint, ctype, share, ttl_seconds=None,
             "type": "dir",
             "created": now,
             "updated": now,
-            "listed": False,
+            "listed": bool(listed),
             "tags": [],
             "files": {},
             "name": key,
@@ -583,7 +588,7 @@ def share_store(kit, data, name_hint, ctype, share, ttl_seconds=None,
             meta["retain"] = True          # token-gated: never expires
         else:
             meta["expires"] = now + ttl
-            meta["max_age"] = ttl
+            meta["max_age"] = DEFAULT_AGE if ttl >= config.FOREVER else ttl
         if comments_enabled is not None:
             meta["comments_enabled"] = bool(comments_enabled)
         kit.atomic_json(_meta_path(key), meta)
@@ -737,7 +742,7 @@ def response(kit, key, dirpath, meta, write_token=None, etag=None, status=200, l
         "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(meta.get("created", 0))),
         "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(meta.get("updated", meta.get("created", 0)))),
         "expires_at": kit.fmt_exp(expires),
-        "max_age": meta.get("max_age"),
+        "max_age": None if config.endless(expires) else meta.get("max_age"),
     }
     if meta.get("name"):
         resp["name"] = meta["name"]
@@ -827,6 +832,8 @@ def listing(kit, key, dirpath, meta):
     exp = meta.get("expires")
     if meta.get("retain"):
         when = "never (retained)"
+    elif config.endless(exp):
+        when = "never"
     elif exp:
         iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(exp))
         when = (f"<time datetime='{iso}'>"
@@ -883,7 +890,7 @@ def listing(kit, key, dirpath, meta):
          + pagecsp.SCRIPT
          + "var W=" + json.dumps({"dir": durl, "home": home}) + ";"
          "function tok(){var w=document.getElementById('wt');return w?w.value.trim():''};"
-         "document.querySelectorAll('time').forEach(function(t){try{t.textContent=new Date(t.dateTime).toLocaleString()}catch(e){}});"
+         "document.querySelectorAll('time').forEach(function(t){try{t.textContent=new Date(t.dateTime).toLocaleString([],{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}catch(e){}});"
          # 1.60.1: Token im Header, nie in der URL (Query-Strings landen in Logs)
          "function hdrs(){var h={'Accept':'application/json'};var t=tok();if(t){h['X-Throway-Write']=t}return h};"
          "var af=document.getElementById('addf');"
@@ -1356,6 +1363,7 @@ def admin_unlist(key):
     if not m or m.get("type") != "dir":
         return False
     m["listed"] = False
+    forever.end(m, DEFAULT_AGE)
     _storage.atomic_json(_meta_path(key), m)
     return True
 
@@ -1605,7 +1613,8 @@ def evict_units():
                 continue
         except OSError:
             continue
-        if (_peek_meta(e.name) or {}).get("retain"):
+        dm = _peek_meta(e.name) or {}
+        if dm.get("retain") or config.endless(dm.get("expires")):
             continue
         try:
             mt = e.stat().st_mtime
@@ -1626,7 +1635,8 @@ def evict_scan():
                 continue
         except OSError:
             continue
-        if (_peek_meta(e.name) or {}).get("retain"):
+        dm = _peek_meta(e.name) or {}
+        if dm.get("retain") or config.endless(dm.get("expires")):
             continue
         try:
             mt = e.stat().st_mtime

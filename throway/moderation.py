@@ -30,7 +30,7 @@ import re
 import time
 from urllib.parse import parse_qs, quote, unquote, unquote_plus
 
-from throway import config, dirs, pics, retain, storage as _storage, throttle, warnpage, theme
+from throway import config, forever, dirs, pics, retain, storage as _storage, throttle, warnpage, theme
 
 
 def _env_int(name, default):
@@ -346,6 +346,7 @@ def _apply_unlist(root, kind, obj_id):
             if not isinstance(m, dict):
                 return False
             m["listed"] = False
+            forever.end(m, config.TTL_HOURS * 3600)
             _storage.atomic_json(mp, m)
         return True
 
@@ -363,6 +364,7 @@ def _apply_unlist(root, kind, obj_id):
             if not isinstance(m, dict) or not m.get("bundle"):
                 return False
             m["listed"] = False
+            forever.end(m, config.TTL_HOURS * 3600)
             _storage.atomic_json(mp, m)
         return True
 

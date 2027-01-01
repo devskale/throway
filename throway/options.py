@@ -15,7 +15,7 @@ import os
 import time
 from urllib.parse import unquote
 
-from throway import comments, dirs, moderation
+from throway import comments, config, dirs, forever, moderation
 from throway import storage as _storage
 
 KEYS = ("listed", "once", "ttl", "move")
@@ -37,7 +37,7 @@ def _parse(kit, qp, kind):
                 return None
             want[k] = v not in _OFF
     if "ttl" in qp:
-        ttl = kit.ttl_or_400(qp, "dir" if kind == "dir" else "file")
+        ttl = kit.ttl_or_400(qp, "dir" if kind == "dir" else "file", listed=True)
         if ttl is False:
             return None
         if ttl is None:
@@ -66,6 +66,12 @@ def _gate(kit, m, want):
     denied = kit.retain_write_denied(m)
     if denied:
         kit.send(denied[0], json.dumps(denied[1]), "application/json")
+        return True
+    if config.endless(want.get("ttl")) and (m.get("secret") or not want.get("listed", m.get("listed"))):
+        kit.err(400, "only public uploads can stay forever: choose Public (listed=1)")
+        return True
+    if config.endless(want.get("ttl", m.get("expires"))) and want.get("once"):
+        kit.err(400, "choose one: forever or 1× view")
         return True
     if m.get("secret") and (want.get("listed") or "move" in want):
         kit.err(400, "a private note cannot be listed or moved")
@@ -115,7 +121,11 @@ def post_file(kit, fid, qp):
             _set(m, want)
             if "ttl" in want:
                 m["expires"] = time.time() + want["ttl"]
+            if not m.get("listed"):
+                forever.end(m, config.TTL_HOURS * 3600)      # no longer public: the normal time again
             kit.atomic_json(mp, m)
+            if config.endless(m.get("expires")):
+                forever.evict(kit.root)
             return kit.send(200, kit.file_result(fid) if not bundle else json.dumps({
                 "id": fid, "url": f"{kit.public_base}/{fid}", "bundle": True,
                 "listed": bool(m.get("listed")),
@@ -206,9 +216,14 @@ def post_dir(kit, key, qp):
         _set(m, want)
         if "ttl" in want:
             now = time.time()
-            m["max_age"] = want["ttl"]
-            m["expires"] = min(now + want["ttl"], m.get("created", now) + dirs.ABS_MAX)
+            ever = config.endless(want["ttl"])
+            m["max_age"] = dirs.DEFAULT_AGE if ever else want["ttl"]
+            m["expires"] = now + want["ttl"] if ever else min(now + want["ttl"], m.get("created", now) + dirs.ABS_MAX)
+        if not m.get("listed"):
+            forever.end(m, m.get("max_age") or dirs.DEFAULT_AGE)
         kit.atomic_json(dirs._meta_path(key), m)
+        if config.endless(m.get("expires")):
+            forever.evict(kit.root)
         return dirs.response(kit, key, dirs._path(key), m)
 
 

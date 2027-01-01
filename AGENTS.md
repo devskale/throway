@@ -163,6 +163,9 @@ Full table: `GET /help/errors`.
   with `?tag=` and multi-term `?q=`). `POST /<id>?listed=1|0` publishes/
   withdraws a file or bundle; responses carry `listed`. Details:
   **`GET /help/files`**.
+- **Public without an end (since 1.99.10):** `ttl=forever` together with `listed=1`
+  (files, bundles, dirs); own space, the oldest goes first. Withdrawn from public →
+  normal lifetime again.
 - **Options can change later (since 1.91.0):** `POST /<id>` or `/d/<key>` with
   `listed=`, `once=` (single files), `ttl=` keeps the link; `move=<name>` gives
   it the link `/d/<name>` and ends the old one. A taken name is `400`, never a

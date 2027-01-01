@@ -329,6 +329,7 @@ All settings with their current values: `python store.py --config`. Times and si
 | `THROWAWAY_FILE_MAX_TTL` | `4h` | Longest lifetime of a file without an account |
 | `THROWAWAY_FILE_ACCOUNT_MAX_TTL` | `14d` | The same with a free account |
 | `THROWAWAY_DIR_DEFAULT_AGE` / `_MAX_AGE` | `14d` | Folders: default and longest time after the last change |
+| `THROWAWAY_PUBLIC_POOL_BYTES` | `2gb` | Space for public uploads kept with `ttl=forever`, oldest goes first; `0` = off |
 | `THROWAWAY_NOTE_ONCE` | `1` | Private notes are gone after one view unless chosen otherwise |
 | `THROWAWAY_LOGIN_FAILS_PER_IP` | `10` | Failed logins per address in 15 minutes, then `429` |
 | `THROWAWAY_LOGIN_FAILS_PER_ACCOUNT` | `50` | Failed logins per account in 15 minutes, across all addresses |

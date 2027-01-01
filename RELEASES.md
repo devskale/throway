@@ -1,11 +1,24 @@
 # throway — Releases
 
-**Current version:** `1.99.9`
+**Current version:** `1.99.10`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.99.10 — 2027-01-01 — Öffentliche Uploads ohne Ablauf
+
+- **Neu:** öffentliche Uploads können ohne Ablauf bleiben: `ttl=forever` mit `listed=1`,
+  auf der Startseite `forever` im Feld `Keep`, sobald `Public` gewählt ist. Sie teilen
+  sich einen eigenen Speicher (`THROWAWAY_PUBLIC_POOL_BYTES`, 2 GB, `0` = aus); ist er
+  voll, geht der älteste zuerst. Nicht mehr öffentlich heißt wieder normale Zeit.
+- **Behoben:** `ttl=` galt nicht beim Hochladen mehrerer Dateien, und `listed=1` ging
+  zusammen mit einem Linknamen verloren.
+- **Behoben:** `Public` zusammen mit `Link name` war auf der Startseite ein Fehler.
+- **Geändert:** Fehlermeldungen sagen in normalen Worten, was geht, statt Parameter zu
+  nennen. Eine Linkliste heißt im Ergebnis „List of 2 links“, `1× view` verschwindet
+  bei Ordnern, Ordner zeigen das Ende ohne Jahr und Sekunden.
 
 ## 1.99.9 — 2027-01-01 — Ordner leben 14 Tage, alles einstellbar
 

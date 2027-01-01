@@ -83,7 +83,7 @@ def _params(ttl_hours):
     return (
         "<div class='optline' id='params'>"
         + field("ttlSel", "files text open link", "Keep", "Deleted after this time: 15m, 4h, 3d",
-                f"class='ttl' list='ttls' maxlength=6 placeholder='{ttl_hours}h'")
+                f"class='ttl' list='ttls' maxlength=7 placeholder='{ttl_hours}h'")
         + tick("onceSel", "files text open link", "1\u00d7 view", "Deleted after the first view")
         + tick("createOpen", "text open", "Anyone can edit", "Not encrypted; everybody with the link can change it")
         + tick("pubSel", "files open link gallery", "Public", "Anyone can find it under Public uploads")
@@ -135,7 +135,8 @@ def _faq(stats):
     audio = f", audio up to {stats['max_audio_mb']} MB" if stats.get("max_audio_mb") else ""
     return [
         ("Do I need an account?",
-         f"No. Files last {stats['ttl_hours']} hours, folders {config.span(config.DIR_DEFAULT_AGE)} after the last change, photo galleries {config.span(stats.get('pics_ttl') or 90 * 86400)}. "
+         f"No. Files last {stats['ttl_hours']} hours, folders {config.span(config.DIR_DEFAULT_AGE)} after the last change, photo galleries {config.span(stats.get('pics_ttl') or 90 * 86400)}. " +
+         ("Public uploads can stay without an end; when their space is full, the oldest goes first. " if config.PUBLIC_POOL > 0 else "") +
          f"You can choose less, or one view. A free account keeps files up to {config.span(config.FILE_ACCOUNT_MAX_TTL)}."),
         ("Who can see my upload?",
          "Anyone with the link, and they can change or delete it, too. Nobody else finds it unless you list it publicly."),
@@ -228,7 +229,7 @@ def page(stats):
          f"<script type='application/ld+json'>{ld_json}</script>"
          f"<style>{theme.TOKENS}{theme.CORE}{theme.SMALL}</style>"
          f"<link rel=stylesheet href='{prefix}/assets/{_INDEX_CSS_URL}?v={version}'>"
-         f"</head><body><main data-ttl={config.short(stats['ttl_hours'] * 3600)} data-dir-ttl={config.short(config.DIR_DEFAULT_AGE)} data-note-once={int(config.NOTE_ONCE)} data-links={config.LINKS_MAX} data-copies={config.COPIES_MAX} data-max-mb={stats['max_mb']} data-max-audio-mb={stats.get('max_audio_mb') or 0}>"
+         f"</head><body><main data-ttl={config.short(stats['ttl_hours'] * 3600)} data-dir-ttl={config.short(config.DIR_DEFAULT_AGE)} data-forever={int(config.PUBLIC_POOL > 0)} data-note-once={int(config.NOTE_ONCE)} data-links={config.LINKS_MAX} data-copies={config.COPIES_MAX} data-max-mb={stats['max_mb']} data-max-audio-mb={stats.get('max_audio_mb') or 0}>"
          + theme.header(prefix,
          "<div class='hauth'>"
          "<div id='hauthAnon' class='hrow'>"

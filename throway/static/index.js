@@ -25,14 +25,16 @@
     if (!onceSet) onceSel.checked = at === 'text' && CFG.noteOnce === '1';
     document.querySelector('#panel-' + (currentTab === 'text' ? 'text' : currentTab) + ' .slot').appendChild(paramLine);
     [].forEach.call(paramLine.querySelectorAll('[data-for]'), function (f) { f.hidden = f.getAttribute('data-for').split(' ').indexOf(at) < 0; });
+    if (at === 'files' && (dirMode.checked || shareSel.value.trim()) || at === 'open' && shareSel.value.trim()) onceSel.closest('[data-for]').hidden = true;   /* files only */
     ttlSel.placeholder = at === 'files' && (dirMode.checked || shareSel.value.trim()) || at === 'open' && shareSel.value.trim() ? CFG.dirTtl : CFG.ttl;
+    if (ever && CFG.forever === '1') { if (pubSel.checked) $('ttls').appendChild(ever); else { ever.remove(); if (/^forever$/i.test(ttlSel.value.trim())) ttlSel.value = ''; } }
     $('noteHint').textContent = createOpen.checked ? 'Anyone with the link can read and edit it. # makes a heading, - a list.'
       : 'Encrypted in your browser. Only the full link opens it.';
   }
   /* the options of the open tab as query flags */
   function params(q) {
     var use = function (el) { return !el.closest('[data-for]').hidden; }, ttl = ttlSel.value.trim();
-    if (use(ttlSel) && ttl) q.ttl = ttl;
+    if (use(ttlSel) && ttl) q.ttl = ttl.toLowerCase();
     if (use(onceSel) && onceSel.checked) q.once = 1;
     if (use(pubSel) && pubSel.checked) q.listed = 1;
     if (use(shareSel) && shareSel.value.trim()) q.share = shareSel.value.trim();
@@ -42,6 +44,9 @@
   createOpen.addEventListener('change', paramsState);
   dirMode.addEventListener('change', paramsState);
   shareSel.addEventListener('input', paramsState);
+  /* only public uploads can stay: offer it when Public is ticked, take it back when not */
+  var ever = document.createElement('option'); ever.textContent = 'forever';
+  pubSel.addEventListener('change', paramsState);
 
   /* --- upload type tabs (segmented control) ---
      SOTA rules applied: unmistakable active state (pill + weight), instant
@@ -158,7 +163,7 @@
     if (!copy) one.link = 1;
     (links.length === 1 ? postJson('/' + qs(params(one))).then(function (d) { if (!copy) d.link = links[0].url; return { d: d }; })
       : copy ? copyAll(links)
-      : postJson('/' + qs(params({ name: (name.replace(/[\\\/?%*:|"<>&]+/g, ' ').replace(/\s+/g, ' ').trim() || 'links') + '.md' })), listText(links, name)).then(function (d) { return { d: d }; }))
+      : postJson('/' + qs(params({ name: (name.replace(/[\\\/?%*:|"<>&]+/g, ' ').replace(/\s+/g, ' ').trim() || 'links') + '.md' })), listText(links, name)).then(function (d) { d.links = links.length; return { d: d }; }))
       .then(function (r) {
         showResult(r.d); setStatus(r.note || '', !!r.note);
         linkUrls.value = ''; linkName.value = ''; linkState();
@@ -220,13 +225,14 @@
      a folder or a new link name moves the object, and the old link ends. */
   var optsOpen = false;
   function optionsHtml(d) {
-    if (!d.expires_at) return '';                 /* retained: needs the token */
+    var ever = d.persistence && d.persistence.retention === 'forever';
+    if (!d.expires_at && !ever) return '';        /* retained: needs the token */
     var off = d.once ? ' disabled' : '';
     var box = function (key, text, title) {
       return '<label class=mode title="' + title + '"><input type=checkbox data-opt=' + key + (d[key] ? ' checked' : '') + '>' + text + '</label>';
     };
     return '<div class="optline opts"' + (optsOpen ? '' : ' hidden') + '>'
-      + '<label class=field title="Counted from now: 15m, 4h, 3d">Keep <input class=ttl data-opt=ttl list=ttls maxlength=6 placeholder="' + esc(leftShort(d.expires_at)) + '" autocomplete=off autocapitalize=off></label>'
+      + '<label class=field title="Counted from now: 15m, 4h, 3d">Keep <input class=ttl data-opt=ttl list=ttls maxlength=7 placeholder="' + (ever ? 'forever' : esc(leftShort(d.expires_at))) + '" autocomplete=off autocapitalize=off></label>'
       + (d.dir || d.bundle ? '' : box('once', '1\u00d7 view', 'Deleted after the next view'))
       + (d.secret ? '' : box('listed', 'Public', 'Anyone can find it under Public uploads')
       + '<label class=field title="The old link stops working">Link name <input data-opt=move maxlength=32 autocapitalize=off placeholder="my-note" value="' + esc(d.dir && d.name || '') + '"' + off + '></label>'
@@ -297,7 +303,7 @@
     if (el('folder')) el('folder').addEventListener('click', function () { send({ move: 1 }, 'move'); });
   }
   function showResult(d) {
-    var ends = d.expires_at ? endsIn(d.expires_at) : 'kept for good';
+    var ends = d.expires_at ? endsIn(d.expires_at) : 'no end date';
     var html = '<h3 class=vh>Your link is ready</h3>' +
       linkBox(d.url), facts, more = '';
     if (d.dir || d.bundle) {
@@ -305,6 +311,7 @@
       more = filesBlock(d.files);
     } else {
       facts = d.link ? 'Goes to ' + esc(d.link.replace(/^https?:\/\/|\/$/g, '')) + ' \u00b7 ' + ends
+        : d.links ? 'List of ' + d.links + ' links \u00b7 ' + ends
         : d.secret ? 'Private note' + (d.once ? ' \u00b7 1\u00d7 view' : '') + ' \u00b7 ' + ends
         : esc(d.name) + ' \u00b7 ' + fmtSize(d.size) + ' \u00b7 ' + ends;
       /* 1.75.0: Hoerbuch/Clip direkt anhoeren — der naechste Klick ist Play */
@@ -365,9 +372,7 @@
     maxFilesize: MAX_AUDIO_MB,   /* 1.75.0: the largest cap; accept() keeps non-audio at MAX_MB */
     accept: function (file, done) {
       if (file.size > MAX_MB * 1024 * 1024 && !isAudioFile(file)) {
-        return done(this.options.dictFileTooBig
-          .replace('{{filesize}}', Math.round(file.size / 1024 / 1024))
-          .replace('{{maxFilesize}}', MAX_MB));
+        return done('Too big: ' + fmtSize(file.size) + '. Up to ' + MAX_MB + ' MB per file.');
       }
       done();
     },

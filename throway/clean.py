@@ -18,6 +18,7 @@ import sys
 if __package__ in (None, ""):
     sys.exit("run it as a module: cd <app folder> && python3 -m throway.clean <store folder>")
 
+from throway import config
 from throway import storage as _storage
 
 SIDECARS = (".meta", ".history", ".thumb")
@@ -40,7 +41,7 @@ def plan(root):
             kind = "dir" if in_d else "bundle" if is_dir else "file"
             mp = os.path.join(e.path, e.name + ".meta") if is_dir else e.path + ".meta"
             m = None if e.is_symlink() or os.path.islink(mp) or (in_d and not is_dir) else _storage.read_json(mp)
-            (unclear if not m else retained if m.get("retain") else disposable).append((kind, e.path))
+            (unclear if not m else retained if m.get("retain") or config.endless(m.get("expires")) else disposable).append((kind, e.path))
     return disposable, retained, unclear
 
 
