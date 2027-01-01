@@ -248,8 +248,18 @@ _RESET_FORM = (
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.99.3"
+VERSION = "1.99.4"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
+
+
+def _release_date():
+    """The day of the running release as its notes have it, None without notes."""
+    try:
+        with open(RELEASES_FILE, encoding="utf-8") as f:
+            m = re.search(rf"^## {re.escape(VERSION)} \D{{1,5}}(\d{{4}}-\d\d-\d\d)", f.read(4000), re.M)
+    except OSError:
+        return None
+    return m and m[1]
 
 # content types browsers render inline (not download)
 INLINE_TYPES = (
@@ -4049,8 +4059,12 @@ WHERE TO GET MORE
         for k in HELP_ORDER:
             entries.append((f"{base}/help/{quote(k)}", "0.7", "monthly"))
         entries.append((base + "/write_for_agents", "0.6", "monthly"))
+        # 1.99.4: only the homepage has a date, it changes with every release.
+        # Help pages do not, and a wrong date makes crawlers ignore all of them.
+        day = _release_date()
+        mod = {base + "/": f"<lastmod>{day}</lastmod>"} if day else {}
         items = "".join(
-            f"  <url><loc>{_html_escape(loc)}</loc><changefreq>{cf}</changefreq><priority>{pr}</priority></url>\n"
+            f"  <url><loc>{_html_escape(loc)}</loc>{mod.get(loc, '')}<changefreq>{cf}</changefreq><priority>{pr}</priority></url>\n"
             for loc, pr, cf in entries
         )
         xml = ('<?xml version="1.0" encoding="UTF-8"?>\n'

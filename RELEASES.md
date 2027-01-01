@@ -1,11 +1,17 @@
 # throway — Releases
 
-**Current version:** `1.99.3`
+**Current version:** `1.99.4`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.99.4 — 2027-01-01 — Fragen und Antworten auf der Startseite
+
+- **Neu:** unter den öffentlichen Uploads stehen fünf kurze Fragen und
+  Antworten. Bisher standen Antworten nur in den Seitendaten für Suchmaschinen.
+- **Neu:** die `sitemap.xml` nennt für die Startseite das Datum des Releases.
 
 ## 1.99.3 — 2027-01-01 — Ruhigere Typografie und feinere Linien auf allen Seiten
 

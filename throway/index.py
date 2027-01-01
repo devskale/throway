@@ -123,6 +123,35 @@ def _public_discovery(stats, prefix):
     )
 
 
+def _faq(stats):
+    """Questions on the page and in its structured data: one source, because
+    search engines only accept answers that visitors can read, too (1.99.4)."""
+    audio = f", audio up to {stats['max_audio_mb']} MB" if stats.get("max_audio_mb") else ""
+    return [
+        ("Do I need an account?",
+         f"No. Upload a file, a folder or photos and share the link. Files disappear after {stats['ttl_hours']} hours, "
+         "folders after 7 days without changes, photo galleries after 90 days. A free account keeps links for up to 14 days."),
+        ("Who can see my upload?",
+         "Anyone who has the link, and nobody else finds it: uploads are not listed and search engines are told to stay out. "
+         "Only what you list publicly shows up under Public uploads. Anyone with the link can also change or delete the upload, "
+         "so do not share secrets here."),
+        ("How large can a file be?",
+         f"Up to {stats['max_mb']} MB per file{audio}. Photos in a gallery can have up to 30 MB each."),
+        ("Can I upload from the command line?",
+         f"Yes. curl --data-binary @notes.md '{(stats.get('public_base') or 'https://skale.dev/throway').rstrip('/')}/?name=notes.md' "
+         "returns the link. No key, no sign-up."),
+        ("Does it work with AI agents?",
+         "Yes. Scripts and agents get a plain-text guide at the same address and a description of all functions at /api. "
+         "An agent can share a Markdown page, people comment on it, and the agent reads the comments as JSON."),
+    ]
+
+
+def _faq_html(stats):
+    return ("<section class='faq'><h2>Questions</h2>"
+            + "".join(f"<h3>{_html.escape(q)}</h3><p>{_html.escape(a)}</p>" for q, a in _faq(stats))
+            + "</section>")
+
+
 def page(stats):
     """Render the homepage as one HTML string (pure — see module docstring)."""
     version = stats["version"]
@@ -164,30 +193,8 @@ def page(stats):
             {
                 "@type": "FAQPage",
                 "mainEntity": [
-                    {
-                        "@type": "Question",
-                        "name": "Do I need an account to upload files to throway?",
-                        "acceptedAnswer": {
-                            "@type": "Answer",
-                            "text": f"No. Anyone can upload files, bundles, folders, or photo galleries without signup. Files expire after {ttl_hours} hours and folders after 7 days; a free email account unlocks lifetimes up to 14 days.",
-                        },
-                    },
-                    {
-                        "@type": "Question",
-                        "name": "Are uploaded files public or indexed by search engines?",
-                        "acceptedAnswer": {
-                            "@type": "Answer",
-                            "text": "Uploads are unlisted by default and excluded from search engines so user files are never crawled or indexed. Only items explicitly marked public appear in the internal /browse search.",
-                        },
-                    },
-                    {
-                        "@type": "Question",
-                        "name": "Can curl scripts and AI agents use throway?",
-                        "acceptedAnswer": {
-                            "@type": "Answer",
-                            "text": "Yes. Non-browser clients receive a plain-text guide at /, a live machine-readable contract at /api, modular /help/<topic> docs, ETag/If-Match optimistic concurrency, and stable error codes.",
-                        },
-                    },
+                    {"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}}
+                    for q, a in _faq(stats)
                 ],
             },
         ],
@@ -313,7 +320,7 @@ def page(stats):
          "</div>"
          "<div id='status'></div>"
          "<div id='result'></div>"
-         + _public_discovery(stats, prefix) +
+         + _public_discovery(stats, prefix) + _faq_html(stats) +
          "<nav class='links' aria-label='Footer navigation'>"
          f"<a href='{prefix}/browse'>Public uploads</a>"
          f"<a href='{prefix}/pics'>Galleries</a>"

@@ -11,6 +11,7 @@ Guarantees:
 - User content remains strictly X-Robots-Tag: noindex, nofollow for all crawlers.
 """
 import json
+import pathlib
 import re
 import xml.etree.ElementTree as ET
 
@@ -129,3 +130,26 @@ def test_sitemap_and_robots_list_only_static_pages_never_user_uploads(srv):
     # User upload STILL strictly noindex for Googlebot
     st_u, hd_u, _ = srv.get(f"/{f['id']}", headers={"User-Agent": "Googlebot/2.1"})
     assert st_u == 200 and _hdr(hd_u, "X-Robots-Tag") == "noindex, nofollow"
+
+
+def test_faq_is_readable_on_the_page_and_sitemap_dates_the_homepage(srv, tmp_path):
+    """1.99.4: structured answers nobody can read on the page do not count."""
+    import html as h
+    page = srv.get("/", headers={"User-Agent": "Googlebot/2.1"})[2].decode()
+    doc = json.loads(re.search(r"<script type='application/ld\+json'>(.*?)</script>", page, re.S)[1])
+    faq = next(n for n in doc["@graph"] if n["@type"] == "FAQPage")["mainEntity"]
+    seen = h.unescape(page[page.index("<section class='faq'>"):])
+    assert len(faq) >= 4
+    for q in faq:
+        assert f"<h3>{q['name']}</h3>" in seen and q["acceptedAnswer"]["text"] in seen
+    ns = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
+    assert b"lastmod" not in srv.get("/sitemap.xml")[2]                 # no notes, no made-up date
+    s = Server(tmp_path / "dated")
+    try:
+        (tmp_path / "dated" / "app" / "RELEASES.md").write_bytes(pathlib.Path(__file__).parent.parent.joinpath("RELEASES.md").read_bytes())
+        urls = list(ET.fromstring(s.get("/sitemap.xml")[2]).iter(ns + "url"))
+    finally:
+        s.stop()
+    dated = {u.find(ns + "loc").text: u.find(ns + "lastmod").text for u in urls if u.find(ns + "lastmod") is not None}
+    assert list(dated) == ["https://skale.dev/throway/"]
+    assert re.fullmatch(r"20\d\d-\d\d-\d\d", dated["https://skale.dev/throway/"])
