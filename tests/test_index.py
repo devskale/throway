@@ -49,6 +49,13 @@ def test_tagline_uses_the_configured_lifetime():
     assert "Dump it. Link it. Forget it." in h and "Dead in 7 hours. No account, no regrets." in h
 
 
+def test_the_drop_area_is_the_only_upload_control():
+    """1.90.0: choosing files uploads them; a second button only repeated it."""
+    h = index.page(STATS)
+    assert "id='up'" not in h and "role=button tabindex=0" in h and "uploads right away" in h
+    assert "<button type='submit'>Upload</button>" in h      # the form without JavaScript stays
+
+
 def test_stats_rendered():
     h = index.page(STATS)
     assert "3 files stored &#183; 2.0 MB of 100.0 MB" in h   # fmt via module formatter
@@ -59,7 +66,7 @@ def test_actions_come_first():
     """1.84.0: the uploader opens the page; search, lists, status follow;
     rarely used choices sit in a collapsed block per tab."""
     h = index.page({**STATS, "latest_public": [{"kind": "file", "id": "x", "name": "n.txt", "url": "/x"}]})
-    order = [h.index(m) for m in ("class='uploader'", "id='up'", "id='onceSel'", "id='result'",
+    order = [h.index(m) for m in ("class='uploader'", "id='drop'", "id='onceSel'", "id='result'",
                                   "id='homeSearchForm'", "id='latestUploads'", "class='links'", "class='status'")]
     assert order == sorted(order)
     assert h.count("<details class='opts'>") == 2 and "<details class='opts' open" not in h

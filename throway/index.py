@@ -70,10 +70,12 @@ def _status_line(stats):
 
 
 def _options(ids, ttl_hours, folder=False, filename=False):
-    """The choices most uploads never need — collapsed under the button."""
+    """The choices most uploads never need — collapsed under the input."""
     row = "<label class='mode'><input type='checkbox' id='{}'>{}</label>"
     return (
-        "<details class='opts'><summary>Options</summary><div class='optgrid'>"
+        "<details class='opts'><summary>Options"
+        + (" <span class='first'>set these before you choose files</span>" if folder else "")
+        + "</summary><div class='optgrid'>"
         + (row.format("dirMode", "Make it a folder I can add to later") if folder else "")
         + row.format(ids["once"], "Delete after the first download")
         + row.format(ids["pub"], "List publicly, so anyone can find it")
@@ -261,10 +263,10 @@ def page(stats):
          "<button type=button role=tab id=tab-gallery data-mode=gallery aria-controls=panel-gallery aria-selected=false tabindex=-1>Photos</button>"
          "</div>"
          "<div class='panel' id='panel-files' role='tabpanel' aria-labelledby='tab-files'>"
-         "<div id='drop' class='dropzone'>"
+         "<div id='drop' class='dropzone' role=button tabindex=0 aria-label='Choose files to upload'>"
          "<div class='dz-message'>"
          "<div class='big'>Choose files — or drop them here</div>"
-         "<div class='sub'>one file or many <span class='pastehint'>&#183; paste an image with &#8984;V / Ctrl+V</span></div>"
+         "<div class='sub'>uploads right away &#183; one file or many <span class='pastehint'>&#183; paste an image with &#8984;V / Ctrl+V</span></div>"
          "</div></div>"
          # 1.60.0: No-JS-Fallback — Dropzone kommt aus einem CDN; ohne JS/CDN
          # blieb der Files-Tab tot. Plain-Formular (Dateien only), per
@@ -274,9 +276,6 @@ def page(stats):
          "<button type='submit'>Upload</button>"
          "<span class='hint'>no-JavaScript fallback: one file = share URL, many = bundle</span>"
          "</form>"
-         "<div class='controls'>"
-         "<button id='up'>Upload</button>"
-         "</div>"
          + _options({"once": "onceSel", "pub": "pubSel", "ttl": "ttlSel", "share": "shareSel"},
                     ttl_hours, folder=True) +
          f"<div class='limits'>Up to {stats['max_mb']} MB per file{audio_note}. Anyone with the link can open it."

@@ -13,7 +13,7 @@
   function isAudioFile(file) { return /^audio\//i.test(file.type || '') || AUDIO_NAME.test(file.name || ''); }
 
   function $(id) { return document.getElementById(id); }
-  var statusEl = $('status'), resultEl = $('result'), upBtn = $('up'), dirMode = $('dirMode'),
+  var statusEl = $('status'), resultEl = $('result'), dirMode = $('dirMode'),
       ttlSel = $('ttlSel'), createBtn = $('create'), createText = $('createText'),
       createName = $('createName'), createTtl = $('createTtl'), createShare = $('createShare'),
       shareSel = $('shareSel'), onceSel = $('onceSel'), createOnce = $('createOnce'),
@@ -204,8 +204,20 @@
     return p.length ? '?' + p.join('&') : '';
   }
 
-  upBtn.addEventListener('click', function () {
-    if (!dz.files.length) { setStatus('Choose at least one file', true); return; }
+  /* 1.90.0: choosing files is the upload, there is no second button. Files of
+     one drop arrive one by one (folders even later), so wait for the last one:
+     one drop = one link. */
+  var flushTimer = null, uploading = false;
+  function rejected() { return dz.files.filter(function (f) { return !f.accepted && f.status === Dropzone.ERROR; }); }
+  function scheduleUpload() { clearTimeout(flushTimer); flushTimer = setTimeout(upload, 250); }
+  function upload() {
+    flushTimer = null;
+    if (uploading || !dz.getQueuedFiles().length) return;
+    var bad = rejected();
+    if (bad.length) {                       /* never leave a file out silently */
+      setStatus('Not uploaded: ' + bad[0].name + ' is too large. Remove it to upload the rest.', true);
+      return;
+    }
     var q = {};
     if (dirMode.checked) q.dir = 1;
     if (shareSel.value.trim()) q.share = shareSel.value.trim();
@@ -215,6 +227,36 @@
     dz.options.url = PREFIX + '/' + qs(q);
     resultEl.style.display = 'none';
     dz.processQueue();
+  }
+  function failed(msg) {
+    setStatus('Error: ' + msg, true);
+    var again = dz.files.filter(function (f) { return f.accepted && f.status === Dropzone.ERROR; });
+    if (!again.length) return;
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'btn retry'; b.textContent = 'Try again';
+    b.addEventListener('click', function () {
+      again.forEach(function (f) {
+        if (dz.files.indexOf(f) < 0) return;
+        f.status = Dropzone.QUEUED;
+        f.previewElement.classList.remove('dz-error', 'dz-complete');
+      });
+      setStatus(''); upload();
+    });
+    statusEl.appendChild(b);
+  }
+  dz.on('addedfile', function (file) {
+    if (!flushTimer && !uploading) {        /* a new drop replaces what failed before */
+      dz.files.filter(function (f) { return f !== file && f.status === Dropzone.ERROR; })
+        .forEach(function (f) { dz.removeFile(f); });
+      setStatus('');
+    }
+    scheduleUpload();
+  });
+  dz.on('removedfile', function () {
+    if (!uploading && dz.getQueuedFiles().length) { setStatus(''); scheduleUpload(); }
+  });
+  $('drop').addEventListener('keydown', function (e) {
+    if (e.target === this && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); dz.hiddenFileInput.click(); }
   });
 
   createBtn.addEventListener('click', function () {
@@ -473,23 +515,25 @@
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
   dz.on('sendingmultiple', function () {
-    upBtn.disabled = true;
+    uploading = true;
     setStatus('Uploading\u2026');
   });
   dz.on('successmultiple', function (files, resp) {
-    upBtn.disabled = false;
+    uploading = false;
     var d = asObj(resp);
-    if (d && d.url) { setStatus(''); showResult(d); dz.removeAllFiles(true); }
+    files.forEach(function (f) { dz.removeFile(f); });
+    if (d && d.url) { setStatus(''); showResult(d); }
     else { setStatus('Error: ' + ((d && d.error) || 'upload failed'), true); }
+    if (dz.getQueuedFiles().length) scheduleUpload();   /* added meanwhile */
   });
   dz.on('errormultiple', function (files, resp) {
-    upBtn.disabled = false;
+    if (!files[0].accepted) return;         /* refused before sending: 'error' says so */
+    uploading = false;
     var d = asObj(resp);
-    setStatus('Error: ' + ((d && d.error) || 'upload failed'), true);
+    failed((d && d.error) || 'upload failed');
   });
   dz.on('error', function (file, msg) {
-    upBtn.disabled = false;
-    setStatus('Error: ' + (file.status === Dropzone.CANCELED ? 'canceled' : msg), true);
+    if (!file.accepted) setStatus('Error: ' + file.name + ': ' + msg, true);
   });
 
   /* --- paste-to-upload (Ctrl+V) --- */
@@ -531,7 +575,6 @@
     if (added) {
       e.preventDefault();
       if (currentTab === 'gallery') pumpGallery();
-      else setStatus('Pasted ' + added + ' image' + (added > 1 ? 's' : '') + ' — click Upload');
       return;
     }
     /* pasted a URL as text while the gallery tab is active: import it */

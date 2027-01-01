@@ -1,11 +1,24 @@
 # throway — Releases
 
-**Current version:** `1.89.0`
+**Current version:** `1.90.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.90.0 — 2027-01-01 — Ablegen ist Hochladen
+
+- **Neu:** Im Tab „Files“ gibt es keinen Upload-Button mehr. Auswählen, Ablegen
+  oder Einfügen lädt sofort hoch; alles aus einem Schwung ergibt einen Link.
+- **Optionen** wirken auf den nächsten Upload, der Hinweis steht jetzt dabei.
+- **Neu:** Nach einem Fehler gibt es „Try again“ mit den aktuellen Optionen;
+  vorher half nur, die Dateien neu auszuwählen.
+- Ist eine Datei zu groß, wird nichts hochgeladen, bis sie entfernt ist.
+- Die Fläche ist per Tastatur bedienbar (Enter, Leertaste).
+- **Beweise:** `tests/test_index.py`; Ablauf in Chrome geprüft; `tests/test_restart.py`
+  hält fest, dass ein Neustart nur Abgelaufenes entfernt; `pytest` 681/681,
+  `ruff` 0, `validate-matrix` 30/30, `validate-gaps` 37/37.
 
 ## 1.89.0 — 2027-01-01 — Seite wird schon während des Countdowns scharf
 
