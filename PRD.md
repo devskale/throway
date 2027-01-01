@@ -1,6 +1,6 @@
 # PRD — Throway
 
-A disposable file store. Upload a thing — or a **bundle** of files (e.g. a
+**Disposable File Sharing, Temp URLs & Agent API.** Upload a thing — or a **bundle** of files (e.g. a
 website) — and get back a short-lived URL. No auth, nothing permanent.
 
 ## Purpose

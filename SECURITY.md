@@ -2,7 +2,7 @@
 
 ## Threat Model
 
-**throway** is a disposable, public-by-URL file store by design:
+**throway** (Disposable File Sharing, Temp URLs & Agent API) is public by URL, by design:
 - **URLs are capabilities, not private accounts.** Anyone holding a URL can read, edit (unless write-protected or retained), or delete that object. Never upload secrets or sensitive personal data.
 - **Unlisted by default.** No route enumerates ordinary uploads; only objects explicitly created or flipped with `listed=1` appear in `/browse`, `/d`, or `/pics`.
 

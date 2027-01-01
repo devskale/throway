@@ -1,6 +1,6 @@
 # Throwaway Store — Agent API
 
-A disposable file store. Upload a file — or a **bundle** of files (e.g. a
+**Disposable File Sharing, Temp URLs & Agent API.** Upload a file — or a **bundle** of files (e.g. a
 website) — and get back a URL valid for **4 hours**. Files auto-expire and
 are deleted. No auth required.
 

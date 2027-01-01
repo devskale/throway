@@ -242,7 +242,7 @@ _RESET_FORM = (
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.99.11"
+VERSION = "1.99.12"
 _PAGE_IMAGES = ("image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "image/svg+xml")
 TEXT_PAGE_MAX = config.TEXT_PAGE_MAX                       # bigger text opens as the bare file
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
@@ -1971,7 +1971,7 @@ class Handler(BaseHTTPRequestHandler):
                    "dropzone.min.js": "application/javascript; charset=utf-8",
                    "qrcode.min.js": "application/javascript; charset=utf-8",
                    "icon.svg": "image/svg+xml", "icon-32.png": "image/png",
-                   "apple-touch-icon.png": "image/png"}
+                   "apple-touch-icon.png": "image/png", "og.png": "image/png"}
 
     def _serve_asset(self, path):
         name = path[len("/assets/"):].split("?", 1)[0]
@@ -4148,9 +4148,9 @@ class Handler(BaseHTTPRequestHandler):
         usage overview plus pointers telling the agent where to get the full
         help and the machine-readable API index. Plain text, no markdown."""
         topics = ", ".join(HELP_ORDER)
-        body = f"""throway — disposable file store
+        body = f"""throway — {theme.SLOGAN}
 
-A no-auth, ephemeral file store for agents and programs. Upload a file, a
+No auth, for agents and programs. Upload a file, a
 bundle of files (a mini website), or a dir; get a short-lived
 URL. Everything auto-expires after {TTL_HOURS} hours (unless uploaded
 with a retain token — /help/retention).
@@ -4231,8 +4231,8 @@ WHERE TO GET MORE
         """Full plain-text description, assembled from the same topics served
         individually at /help/<topic>. Single source of truth: the HELP dict."""
         parts = [
-            "THROWAWAY STORE — FOR AGENTS\n",
-            "You are talking to a disposable file store. It lets you upload a\n"
+            f"THROWAY — {theme.SLOGAN}\n",
+            "You are talking to a file store for agents. It lets you upload a\n"
             "file and share a short-lived URL. Everything is open (no auth) and\n"
             f"everything expires after {TTL_HOURS} hours — unless uploaded\n"
             "with a retain token (see the retention topic below).\n",
@@ -4279,7 +4279,7 @@ WHERE TO GET MORE
         )
         h = ("<!doctype html><html lang=en><head><meta charset=utf-8>"
              f"{_META_MOBILE}"
-             "<title>throway Documentation &amp; Help — Disposable File Store &amp; API</title>"
+             f"<title>throway Help — {_html_escape(theme.SLOGAN)}</title>"
              f"<meta name=description content='{_html_escape(desc)}'>"
              f"<link rel=canonical href='{_html_escape(canon)}'>"
              f"{card}"
@@ -4308,7 +4308,7 @@ WHERE TO GET MORE
         canon = f"{base}/help/{quote(key)}"
         title = t["title"]
         summary = t["summary"]
-        desc = f"{summary} — throway disposable file store documentation."
+        desc = f"{summary} — throway: {theme.SLOGAN}"
         card = og.meta(title=f"{title} — throway Docs", description=desc, url=canon)
         ld = json.dumps({
             "@context": "https://schema.org",

@@ -25,6 +25,8 @@ from datetime import datetime, timezone
 from email.message import EmailMessage
 from email.utils import formatdate
 
+from throway import theme
+
 _SERVICE = os.environ.get("THROWAWAY_MAIL_SERVICE", "throway")
 
 
@@ -167,8 +169,8 @@ def send_mail(to: str, subject: str, text: str, html: str | None = None) -> dict
 # ── templates (one purpose, one CTA; TTL stated; text is the truth) ───
 def _footer() -> str:
     base = os.environ.get("THROWAWAY_PUBLIC_BASE", "https://skale.dev/throway")
-    return (f"You received this because of an action on {_SERVICE} — the "
-            f"disposable file store at {base}.")
+    return (f"You received this because of an action on {_SERVICE} "
+            f"({theme.SLOGAN}) at {base}.")
 
 
 def _base_html(title: str, body: str, cta_label: str, url: str, footer: str) -> str:

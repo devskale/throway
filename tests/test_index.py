@@ -47,7 +47,7 @@ def test_markers_present():
 def test_tagline_uses_the_configured_lifetime():
     h = index.page({**STATS, "ttl_hours": 7})
     assert "Dump it. Link it. Forget it." in h and "Dead in 7 hours. No account, no regrets." in h
-    assert "Disposable file sharing, temp URLs &amp; agent API." in h
+    assert h.count("Disposable File Sharing, Temp URLs &amp; Agent API") >= 4       # title, cards, page
 
 
 def test_the_drop_area_is_the_only_upload_control():

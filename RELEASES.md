@@ -1,11 +1,18 @@
 # throway — Releases
 
-**Current version:** `1.99.11`
+**Current version:** `1.99.12`
 
-A disposable file store. Upload a file — or a bundle of files (e.g. a
+**Disposable File Sharing, Temp URLs & Agent API.** Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.99.12 — 2027-01-01 — Ein Slogan überall
+
+- **Geändert:** throway beschreibt sich überall gleich: „Disposable File Sharing, Temp URLs & Agent API“. Das gilt für Startseite,
+  Hilfe, Text für Agents, Mails, README und API-Doku. Der Satz steht einmal in `theme.SLOGAN`.
+- **Neu:** eigenes Vorschaubild für geteilte Links (`/assets/og.png`) mit dem Slogan im
+  Aussehen der Seite, statt des alten Bildes auf skale.dev.
 
 ## 1.99.11 — 2027-01-01 — Optionen vor dem Hochladen
 

@@ -167,7 +167,7 @@ def page(stats):
     public_base = (stats.get("public_base") or "https://skale.dev/throway").rstrip("/")
     canonical = public_base + "/"
     og_image = _og.OG_IMAGE
-    seo_title = "throway — Disposable File Sharing, Temp URLs & Agent API"
+    seo_title = "throway — " + theme.SLOGAN
     seo_desc = (
         f"Free disposable file sharing without signup. Upload files, folders, Markdown docs, "
         f"or event photo galleries for a {ttl_hours}h temp URL — with a plain curl & AI agent API."
@@ -221,7 +221,7 @@ def page(stats):
          f"<meta property=og:description content='{_html.escape(seo_desc, quote=True)}'>"
          f"<meta property=og:url content='{_html.escape(canonical, quote=True)}'>"
          f"<meta property=og:image content='{_html.escape(og_image, quote=True)}'>"
-         "<meta property=og:image:alt content='throway disposable file sharing and agent workspace'>"
+         f"<meta property=og:image:alt content='throway — {_html.escape(theme.SLOGAN)}'>"
          "<meta name=twitter:card content=summary_large_image>"
          f"<meta name=twitter:title content='{_html.escape(seo_title, quote=True)}'>"
          f"<meta name=twitter:description content='{_html.escape(seo_desc, quote=True)}'>"
@@ -264,7 +264,7 @@ def page(stats):
          "</div>"
          "</div>")
          + "<h1>Dump it. Link it. Forget it.</h1>"
-         f"<p class='lede'>Disposable file sharing, temp URLs &amp; agent API.<br>Dead in {ttl_hours} hours. No account, no regrets.</p>"
+         f"<p class='lede'>{_html.escape(theme.SLOGAN)}<br>Dead in {ttl_hours} hours. No account, no regrets.</p>"
          "<div class='uploader'>"
          "<div class='tabs' role='tablist' aria-label='Upload type'>"
          "<button type=button role=tab id=tab-files data-mode=files aria-controls=panel-files aria-selected=true tabindex=0>Files</button>"

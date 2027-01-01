@@ -12,6 +12,7 @@ import json as _json
 from throway import pagecsp
 
 BRAND = "#2563eb"
+SLOGAN = "Disposable File Sharing, Temp URLs & Agent API"      # 1.99.12: how throway describes itself, everywhere; also on static/og.png
 
 TOKENS = (
     ":root{--bg:#fff;--card:#f7f7f5;--card2:#eeeeeb;--ink:#141414;--muted:#62625d;--line:#dcdcd7;"

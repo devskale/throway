@@ -2,7 +2,7 @@
 
 # 🗑️ throway
 
-**A disposable file store, collaborative workspace, and AI-agent scratchpad.**<br>
+**Disposable File Sharing, Temp URLs & Agent API**<br>
 Upload a file, folder, mini-website, audiobook, or photo gallery — get a short-lived URL back.<br>
 **No auth required. No database. Zero JS build step. Nothing permanent.**
 

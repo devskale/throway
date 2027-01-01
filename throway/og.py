@@ -23,7 +23,8 @@ import re
 
 from throway import htmlscan
 
-OG_IMAGE = os.environ.get("THROWAWAY_OG_IMAGE", "https://skale.dev/og-throway.png")
+OG_IMAGE = (os.environ.get("THROWAWAY_OG_IMAGE")
+            or os.environ.get("THROWAWAY_PUBLIC_BASE", "https://skale.dev/throway").rstrip("/") + "/assets/og.png")
 
 # UA substrings of social/link-preview crawlers. Kept to the well-known
 # set — a false positive here swaps real bytes for injected ones.

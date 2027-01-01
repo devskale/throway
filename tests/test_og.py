@@ -29,7 +29,7 @@ def test_meta_escapes_user_content():
     assert 'content="d&amp;f&lt;geb&gt;"' in s
     assert 'content="https://x/y?z=1"' in s
     assert '<meta name="twitter:card" content="summary_large_image">' in s
-    assert 'og:image' in s and "og-throway.png" in s
+    assert 'og:image' in s and "/assets/og.png" in s
 
 
 def test_meta_omits_empty_description_and_url():
@@ -142,7 +142,7 @@ def test_html_crawler_gets_card_from_own_title(srv):
     assert b"What is Codemode \xe2\x80\x94 visualized" in body      # original kept
     assert b'property="og:title" content="What is Codemode' in body
     assert b'property="og:description" content="HTML page hosted on throway' in body
-    assert b'property="og:image" content="https://skale.dev/og-throway.png"' in body
+    assert b'property="og:image" content="' + og.OG_IMAGE.encode() + b'"' in body
     assert b'name="twitter:card" content="summary_large_image"' in body
     assert b'property="og:url" content="https://skale.dev/throway/' in body
     assert h.get("Vary", "").lower() == "user-agent"

@@ -26,7 +26,7 @@ def test_assets_served_with_type_and_cache(srv):
 
 def test_every_page_of_ours_has_the_icon(srv):
     nav = {"User-Agent": "Mozilla/5.0 Chrome/143", "Accept": "text/html"}
-    for name, magic in (("icon.svg", b"<svg"), ("icon-32.png", b"\x89PNG"), ("apple-touch-icon.png", b"\x89PNG")):
+    for name, magic in (("icon.svg", b"<svg"), ("icon-32.png", b"\x89PNG"), ("apple-touch-icon.png", b"\x89PNG"), ("og.png", b"\x89PNG")):
         st, h, b = srv.get(f"/assets/{name}", AGENT)
         assert st == 200 and b.startswith(magic) and h.get("Content-Type", "").startswith("image/"), name
     md = srv.upload_raw(b"# hi", name="a.md")[1]["id"]
