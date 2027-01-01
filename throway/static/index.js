@@ -112,6 +112,77 @@
       });
     });
   }
+  /* 1.91.0: the options stay changeable after the upload. Most keep the link;
+     a folder or a new link name moves the object, and the old link ends. */
+  var optsOpen = true;
+  function optionsHtml(d) {
+    if (!d.expires_at) return '';                 /* retained: needs the token */
+    var user = !$('hauthUser').hidden, off = d.once ? ' disabled' : '';
+    var box = function (key, text) {
+      return '<label class=mode><input type=checkbox data-opt=' + key + (d[key] ? ' checked' : '') + '>' + text + '</label>';
+    };
+    var times = [['4h', '4 hours'], ['24h', '24 hours'], ['7d', '7 days'], ['14d', '14 days']].map(function (t) {
+      var ok = user || t[0] === '4h' || (d.dir && t[0] !== '14d');
+      return '<option value=' + t[0] + (ok ? '' : ' disabled') + '>' + t[1] + ' from now' + (ok ? '' : ' (account)') + '</option>';
+    }).join('');
+    return '<details class=opts' + (optsOpen ? ' open' : '') + '><summary>Options</summary><div class=optgrid>'
+      + (d.dir || d.bundle ? '' : box('once', 'Delete after the next download'))
+      + box('listed', 'List publicly, so anyone can find it')
+      + '<label class=field>Keep until <select data-opt=ttl><option value="">' + esc(fmtWhen(d.expires_at)) + '</option>' + times + '</select></label>'
+      + '<div class=field><label for=optMove>Link name</label><input id=optMove data-opt=move maxlength=32 placeholder="e.g. my-note" value="' + esc(d.dir && d.name || '') + '"' + off + '>'
+      + '<button type=button class=btn data-opt=go' + off + '>Change link</button></div>'
+      + (d.dir ? '' : '<div class=field><button type=button class=btn data-opt=folder' + off + '>Make it a folder I can add to</button></div>')
+      + '<div class=hint>' + (d.once ? 'The link works once. Opening it yourself uses it up.' : 'A new link name' + (d.dir ? '' : ' or a folder') + ' changes the link; the old one stops working.') + '</div>'
+      + '</div></details>';
+  }
+  function bindOptions(d) {
+    var box = resultEl.querySelector('.opts');
+    if (!box) return;
+    var el = function (k) { return box.querySelector('[data-opt=' + k + ']'); };
+    box.addEventListener('toggle', function () { optsOpen = box.open; });
+    function send(q, key) {
+      var moved = 'move' in q;
+      [].forEach.call(box.querySelectorAll('input,select,button'), function (c) { c.disabled = true; });
+      setStatus('Saving\u2026');
+      fetch(PREFIX + (d.dir ? '/d/' : '/') + encodeURIComponent(d.id) + '?' + key + '=' + encodeURIComponent(q[key]),
+            { method: 'POST', headers: { 'Accept': 'application/json' } })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+        .then(function (x) {
+          if (!x.ok) throw x.j.error || 'could not save';
+          if (!moved) {                           /* absent flags mean "off" */
+            d.once = d.listed = false;
+            for (var k in x.j) d[k] = x.j[k];
+          }
+          return moved ? x.j : d;
+        })
+        .then(function (next) {
+          showResult(next);
+          setStatus(moved ? 'Saved. This is the new link, the old one no longer works.' : 'Saved.');
+        })
+        .catch(function (e) { 
+          showResult(d);
+          if (moved && q.move !== 1) resultEl.querySelector('[data-opt=move]').value = q.move;   /* keep what was typed */
+          setStatus('Error: ' + (e.message || e), true);
+        })
+        .then(function () {
+          var f = resultEl.querySelector('[data-opt=' + key + ']');
+          if (f && !f.disabled) f.focus({ preventScroll: true });
+        });
+    }
+    ['once', 'listed'].forEach(function (k) {
+      if (el(k)) el(k).addEventListener('change', function () { var q = {}; q[k] = this.checked ? 1 : 0; send(q, k); });
+    });
+    el('ttl').addEventListener('change', function () { if (this.value) send({ ttl: this.value }, 'ttl'); });
+    var rename = function () {
+      var v = el('move').value.trim();
+      if (!v || v === d.name && d.dir) { setStatus('Enter a new link name', true); return; }
+      if (v === '1') { setStatus('Error: name must be 5-32 chars', true); return; }
+      send({ move: v }, 'move');
+    };
+    el('go').addEventListener('click', rename);
+    el('move').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); rename(); } });
+    if (el('folder')) el('folder').addEventListener('click', function () { send({ move: 1 }, 'move'); });
+  }
   function showResult(d) {
     var html = '<h3>Done \u2713</h3>' + row('URL',
       '<div class=urlbox><input readonly value="' + esc(d.url) + '"><button class=btn data-copy>copy</button></div>');
@@ -135,7 +206,7 @@
     if (d.dir) acts += '<a class=btn href="' + esc(d.url) + '" target=_blank>open dir — add files, edit, history</a>';
     if (!d.dir && !d.bundle && d.editable) acts += '<a class=btn href="' + esc(d.url) + '?edit=1" target=_blank>edit</a>';
     acts += '<button class=btn data-del>delete</button>';
-    html += '<div class=acts>' + acts + '</div>';
+    html += '<div class=acts>' + acts + '</div>' + optionsHtml(d);
     /* 1.63.0: QR der URL — Desktop-Nutzer scannen sich den Link aufs Handy.
        Kommt aus dem qrcodejs-CDN (progressive enhancement: fehlt das Skript,
        gibt es einfach keinen QR). */
@@ -151,6 +222,7 @@
       catch (e) { qrel.remove(); }
     }
     copyBtns(resultEl);
+    bindOptions(d);
     var del = resultEl.querySelector('[data-del]');
     if (del) del.addEventListener('click', function () {
       if (!confirm('Delete this ' + (d.dir ? 'dir and all its files' : d.bundle ? 'bundle' : 'file') + '?')) return;

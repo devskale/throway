@@ -73,9 +73,7 @@ def _options(ids, ttl_hours, folder=False, filename=False):
     """The choices most uploads never need — collapsed under the input."""
     row = "<label class='mode'><input type='checkbox' id='{}'>{}</label>"
     return (
-        "<details class='opts'><summary>Options"
-        + (" <span class='first'>set these before you choose files</span>" if folder else "")
-        + "</summary><div class='optgrid'>"
+        "<details class='opts'><summary>Options</summary><div class='optgrid'>"
         + (row.format("dirMode", "Make it a folder I can add to later") if folder else "")
         + row.format(ids["once"], "Delete after the first download")
         + row.format(ids["pub"], "List publicly, so anyone can find it")

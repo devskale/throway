@@ -87,6 +87,10 @@ eine geheime URL — der Besitz der URL ist kein Recht, nur ein Geheimnis.
 Default unlisted; `?listed=1` bei der Erzeugung oder `POST /<id>?listed=1`
 später.
 
+**Optionen nachträglich** (`throway/options.py`, 1.91.0): `listed`, `once`,
+`ttl` ändern das Manifest, der Link bleibt. `move` gibt eine neue Adresse unter
+`/d/`, der alte Link endet. Nie „dirs“ sperren, während „files“ gehalten wird.
+
 ## Architektur-Begriffe
 
 **Namespace** — Ein Route-/Storage-Präfix mit eigener Domäne: `d` (dirs),

@@ -60,6 +60,13 @@ curl -X POST --data-binary @report.pdf "$BASE/?name=report.pdf&listed=1"
 curl -X POST "$BASE/<id>?listed=1"        # -> {..., "listed": true}
 curl -X POST "$BASE/<id>?listed=0"        # -> {..., "listed": false}
 
+# 1.91.0: change the other upload options of an existing object, too
+curl -X POST "$BASE/<id>?once=1"          # delete after the next download
+curl -X POST "$BASE/<id>?ttl=4h"          # new end, counted from now
+curl -X POST "$BASE/d/<key>?listed=1&ttl=7d"   # dirs: listed=, ttl=
+curl -X POST "$BASE/<id>?move=my-note"    # new link /d/my-note, the old one ENDS
+                                          # (move=1: dir with a generated key)
+
 # unified Google-style search across ALL public files, bundles, dirs & galleries
 curl "$BASE/browse?q=release+docs&type=all"
 ```
@@ -747,6 +754,8 @@ serves) — do not edit by hand. Bodies, notes and response shapes: `GET /api`.
 | `browse_files` | GET | `/browse[?q=<terms>][&type=file\|dir\|bundle\|gallery\|image\|video\|audio\|text\|pdf\|other][&tag=<t>][&sort=relevance\|created\|views\|name\|size\|expires][&order=asc\|desc]` | [`files`](https://skale.dev/throway/help/files) |
 | `tag_file` | POST | `/<id>?tag=<t>[&tag=<t2>][&untag=<t3>]` | [`files`](https://skale.dev/throway/help/files) |
 | `list_file` | POST | `/<id>?listed=1` | [`files`](https://skale.dev/throway/help/files) |
+| `set_options` | POST | `/<id>?once=1[&ttl=<h\|d>][&listed=1]` | [`files`](https://skale.dev/throway/help/files) |
+| `move` | POST | `/<id>?move=<name>` | [`files`](https://skale.dev/throway/help/files) |
 | `download_bundle_file` | GET | `/<id>/<filename>` | [`view`](https://skale.dev/throway/help/view) |
 | `create_dir` | POST | `/?dir=1[&name=<name>][&listed=1][&comments=0\|1][&tag=<tag>][&ttl=<h\|d>][&write=1\|<token>][&slug=1]` | [`dirs`](https://skale.dev/throway/help/dirs) |
 | `add_to_dir` | POST | `/d/<key>` | [`dirs`](https://skale.dev/throway/help/dirs) |

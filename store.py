@@ -38,7 +38,7 @@ import html as _html
 from urllib.parse import unquote, quote, urlparse, urljoin
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from throway import authreg, browse, comments, contract, dirs, guard, htmlscan, index, moderation, og, pagecsp, pics, retain, safebrowse, slugid, storage as _storage, media, throttle, warnpage
+from throway import authreg, browse, comments, contract, dirs, guard, htmlscan, index, moderation, og, options, pagecsp, pics, retain, safebrowse, slugid, storage as _storage, media, throttle, warnpage
 from throway import mailer as _mailer
 
 
@@ -218,7 +218,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.90.0"
+VERSION = "1.91.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -1121,6 +1121,15 @@ DOWNLOAD ONCE (optional, single files only):
       (HEAD and image previews do not count).
       A second GET returns 404. Not combinable with &share= (dirs).
 
+CHANGE OPTIONS LATER (since 1.91.0; empty body):
+   POST {PUBLIC_BASE}/<id>?listed=1|0   publish / withdraw (dirs: /d/<key>?listed=)
+   POST {PUBLIC_BASE}/<id>?once=1|0     delete after the next download
+   POST {PUBLIC_BASE}/<id>?ttl=<h|d>    new end, counted from now (dirs: /d/<key>?ttl=)
+   -> the link stays. These can be combined.
+   POST {PUBLIC_BASE}/<id>?move=my-note  new link /d/my-note, the old one ends;
+      a file or bundle becomes a dir (move=1: generated key), a dir
+      (/d/<key>?move=) is renamed. A taken name is 400, never a merge.
+
 TAGS on uploads/imports (filter+sort later):
    POST {PUBLIC_BASE}/?name=x.pdf&tag=papers&tag=2026
    -> up to 5 tags per file ([a-z0-9-], 1-24 chars); returned in the JSON.
@@ -1621,6 +1630,19 @@ class _RequestKit:
 
     def is_authenticated(self):
         return self._h._is_authenticated()
+
+    def ttl_or_400(self, qp, kind):
+        """?ttl= in seconds within the caller's cap; None = not given,
+        False = the error was sent."""
+        return _ttl_or_400(self._h, qp, kind=kind)
+
+    def file_result(self, fid):
+        """The JSON body that describes a stored single file."""
+        return self._h._text_result(fid)
+
+    def remove_object(self, path, is_dir):
+        """Delete a file (with its sidecars) or a bundle."""
+        return _remove_unit(path, is_dir)
 
     def serve_file(self, fp, ctype, orig, force_dl, fid, cache=None, renderable=True,
                    meta=None, scope=None, key=None):
@@ -3097,11 +3119,15 @@ class Handler(BaseHTTPRequestHandler):
             if len(parts) == 1 and parts[0] and parts[0] not in (DIR_NS, pics.NS):
                 return comments.flip(self._kit(), parts[0], qp, scope="file", ttl_hours=TTL_HOURS)
 
-        # 1.76.0: POST /<id>?listed=1|0 — publish / withdraw a single file or
-        # bundle in the public index (unlisted by default; see /help/files)
-        if len(parts) == 1 and parts[0] and parts[0] not in (DIR_NS, pics.NS) \
-                and "listed" in qp and not want_dir and "url" not in qp and not share:
-            return self._list_flip(parts[0], qp)
+        # 1.76.0/1.91.0: POST /<id> or /d/<key> with listed=, once=, ttl= or move=
+        # changes the options of a stored object (throway/options.py). Files in
+        # the body are an upload: then the flags are create flags, as before.
+        if options.wanted(qp) and not want_dir and "url" not in qp and not share:
+            if len(parts) == 1 and parts[0] and parts[0] not in (DIR_NS, pics.NS):
+                return options.post_file(self._kit(), parts[0], qp)
+            if (len(parts) == 2 and parts[0] == DIR_NS and parts[1] and "create" not in qp
+                    and not self.headers.get("Content-Type", "").startswith("multipart/")):
+                return options.post_dir(self._kit(), parts[1], qp)
 
         # POST /<id>?tag=a&tag=b&untag=c -> update tags on an existing file
         # (single-file ids only; dirs have their own tag handling at create)
@@ -3397,44 +3423,6 @@ class Handler(BaseHTTPRequestHandler):
             {"Link": f'<{PUBLIC_BASE}/help/rendering>; rel="help"'})
 
     @_storage.locked("files")
-    def _list_flip(self, fid, qp):
-        """1.76.0: POST /<id>?listed=1|0 — publish or withdraw a single file
-        or bundle in the public index /browse. Idempotent; the usual write
-        gates apply (retained objects need the retain token)."""
-        ok, want = self._want_listed(qp)
-        if not ok:
-            return self._err(400, want)
-        bdir = os.path.join(ROOT, os.path.basename(fid))
-        if os.path.isdir(bdir) and fid not in (DIR_NS, pics.NS):
-            m = _bundle_meta(bdir, fid) or {}
-            if not m:
-                return self._err(404, "not found")
-            denied = retain.write_denied(self, m)
-            if denied:
-                return self._send(denied[0], json.dumps(denied[1]), "application/json")
-            if want:
-                m["listed"] = True
-            else:
-                m.pop("listed", None)
-            _atomic_json(os.path.join(bdir, fid + ".meta"), m)
-            return self._send(200, json.dumps({
-                "id": fid, "url": f"{PUBLIC_BASE}/{fid}", "bundle": True,
-                "listed": bool(m.get("listed"))}), "application/json")
-        fp = _id_path(fid)
-        if not os.path.isfile(fp) or not os.path.isfile(fp + ".meta"):
-            return self._err(404, "not found")
-        m = _load_meta(fp + ".meta") or {}
-        denied = retain.write_denied(self, m)
-        if denied:
-            return self._send(denied[0], json.dumps(denied[1]), "application/json")
-        if want:
-            m["listed"] = True
-        else:
-            m.pop("listed", None)
-        _atomic_json(fp + ".meta", m)
-        return self._send(200, self._text_result(fid), "application/json")
-
-    @_storage.locked("files")
     def _file_tags(self, fid, qp):
         """POST /<id>?tag=<t>&untag=<t> — update meta tags on a stored file."""
         fp = _id_path(fid)
@@ -3615,6 +3603,7 @@ class Handler(BaseHTTPRequestHandler):
             "writable": not meta.get("retain"),
             **guard.response_fields(meta, guard.is_document_html(meta["ctype"])),
             "listed": bool(meta.get("listed")),
+            **({"once": True} if meta.get("once") else {}),
             "comments_enabled": comments.enabled_for(meta),
             **({"tags": meta["tags"]} if meta.get("tags") else {}),
             "persistence": _persistence_block("single", meta.get("expires")),
@@ -3779,6 +3768,7 @@ class Handler(BaseHTTPRequestHandler):
             "writable": not meta.get("retain"),
             **guard.response_fields(meta, guard.is_document_html(meta.get("ctype"))),
             "listed": bool(meta.get("listed")),
+            **({"once": True} if meta.get("once") else {}),
             "comments_enabled": comments.enabled_for(meta),
             "persistence": _persistence_block("single", meta.get("expires")),
             "expires_at": _fmt_exp(meta.get("expires")),
@@ -4320,6 +4310,8 @@ document.getElementById('copy').onclick = function() {{
                 "browse_files": {"method": "GET", "url": PUBLIC_BASE + "/browse[?q=<terms>][&type=file|dir|bundle|gallery|image|video|audio|text|pdf|other][&tag=<t>][&sort=relevance|created|views|name|size|expires][&order=asc|desc]", "note": "PUBLIC index & unified search (agents JSON, browsers a search page): searches ALL live listed=1 objects at once — single files, bundles, dirs and pics galleries. Ordinary uploads are unlisted and never enumerated. Multi-term AND &q= matches name, id, tags, content_type, kind, inner filenames (matched_files) and bounded text content (snippet); repeatable &tag= (AND); &type= filters kind or file family; &sort= defaults to relevance when q is set, else created (desc). JSON returns items (unified), files (files+bundles, backwards-compat), dirs, galleries, counts, query, total."},
                 "tag_file": {"method": "POST", "url": PUBLIC_BASE + "/<id>?tag=<t>[&tag=<t2>][&untag=<t3>]", "note": "update tags on an existing single file without touching its content or expiry. Tags: lowercase [a-z0-9-], 1-24 chars, max 5 per file."},
                 "list_file": {"method": "POST", "url": PUBLIC_BASE + "/<id>?listed=1", "note": "publish (listed=1) or withdraw (listed=0) an EXISTING single file or bundle in the public index GET /browse. Idempotent; ordinary uploads are unlisted by default; retained objects need the retain token. Responses carry listed: true|false. See /help/files.", "response": {"id": "str", "url": "str", "listed": "bool", "bundle?": True}},
+                "set_options": {"method": "POST", "url": PUBLIC_BASE + "/<id>?once=1[&ttl=<h|d>][&listed=1]", "note": "change the options of an EXISTING file, bundle (/<id>) or dir (/d/<key>, empty body). listed=, once= (single files) and ttl= (from now; same caps as on upload) keep the link and can be combined. See /help/files.", "response": {"id": "str", "url": "str", "listed": "bool", "once?": True, "expires_at": "str"}},
+                "move": {"method": "POST", "url": PUBLIC_BASE + "/<id>?move=<name>", "note": "give an EXISTING object the link /d/<name> and END the old one: a file or bundle becomes a dir (move=1: generated key), a dir (/d/<key>?move=<name>) is renamed. Sent on its own; a taken name -> 400, never a merge; files and bundles with comments stay put. See /help/files.", "response": {"id": "str", "url": "str", "dir": True, "expires_at": "str"}},
                 "download_bundle_file": {"method": "GET", "url": PUBLIC_BASE + "/<id>/<filename>", "note": "serve a single file from a bundle (Range/206 supported); append &thumb=1 for a small cached WebP preview (raster images only; falls back to the original bytes)"},
                 "create_dir": {"method": "POST", "url": PUBLIC_BASE + "/?dir=1[&name=<name>][&listed=1][&comments=0|1][&tag=<tag>][&ttl=<h|d>][&write=1|<token>][&slug=1]", "note": "create a dir — unnamed (&slug=1) or named (create-or-get, 5-32 chars [a-z0-9-]); flags (listed, comments, tag, ttl, write, show) apply on first creation only. Comments default ON on private dirs (&comments=0 disables; listed=1 defaults OFF, &comments=1 allows). ttl {DIR_DEFAULT_D}d (capped at 7d, account: {TTL_MAX_D}d, /help/account); &write=1; &show=1. Add: POST /d/<key>[?create=1&comments=0|1]. Details: /help/dirs, /help/comments", "response": {"id": "str", "url": "str", "dir": True, "editable": False, "writable": "bool (permission: true = open dir, writes without token; false = write/retain token needed — NEVER read-only)", "comments_enabled": "bool (default true on private dirs, false on listed=1; override with &comments=0|1)", "persistence": {"type": "dir", "expires_at": "str", "extendable_by": "activity", "max_age": "int"}, "files": [{"name": "str", "url": "str", "size": "int", "content_type": "str", "editable": "bool"}], "expires_at": "str", "max_age": "int", "name": "str?", "listed": "bool?", "open?": "bool (show-dir)", "tags": ["str"]}},
                 "add_to_dir": {"method": "POST", "url": PUBLIC_BASE + "/d/<key>", "body": "multipart/form-data file parts, or a raw body (filename from ?name=, default: the dir name)", "note": "add files to a dir; slides expires_at forward by ttl; 401 without the X-Throway-Write token when the dir is write-protected; 404 + hint when the dir does not exist — ?create=1 creates a missing named dir and adds the parts in one call (pass &comments=0 to disable default-on private comments on creation); raw-body content type comes from the request or is guessed from the filename (1.58.1)"},
@@ -4370,7 +4362,7 @@ document.getElementById('copy').onclick = function() {{
                     "get_dir": "dirs", "get_dir_file": "dirs", "dir_zip": "dirs",
                     "get_dir_history": "dirs", "edit_dir_file": "dirs", "append_dir_file": "dirs",
                     "delete_dir_file": "dirs", "delete_dir": "dirs", "list_dirs": "dirs",
-                    "delete": "delete", "show_dir": "retention", "retain": "retention", "list_file": "files",
+                    "delete": "delete", "show_dir": "retention", "retain": "retention", "list_file": "files", "set_options": "files", "move": "files",
                     "edit_text": "edit", "append_text": "edit", "rename_file": "edit",
                     "rename_dir_file": "dirs", "render": "markdown", "contract": "contract",
                     "write_for_agents": "contract", "copy_for_agents": "contract",

@@ -1,11 +1,26 @@
 # throway — Releases
 
-**Current version:** `1.90.0`
+**Current version:** `1.91.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.91.0 — 2027-01-01 — Optionen nach dem Upload ändern
+
+- **Neu:** Unter dem fertigen Link stehen jetzt die Optionen. „Öffentlich“,
+  „nach dem nächsten Download löschen“ und die Laufzeit ändern sich sofort, der
+  Link bleibt gleich.
+- **Neu:** Linkname und Ordner gehen ebenfalls nachträglich. Dabei entsteht ein
+  neuer Link, der alte funktioniert nicht mehr. Ein vergebener Name wird
+  abgelehnt, damit nichts in einem fremden Ordner landet.
+- **API:** `POST /<id>` und `POST /d/<key>` mit `listed=`, `once=`, `ttl=`,
+  `move=`. Schreibschutz, Retention und Laufzeitgrenzen gelten wie bisher.
+- Objekte mit Kommentaren behalten ihren Link, nur Ordner lassen sich dann
+  umbenennen.
+- **Beweise:** `tests/test_options.py`; Ablauf in Chrome geprüft; `pytest`
+  689/689, `ruff` 0, `validate-matrix` 30/30, `validate-gaps` 37/37.
 
 ## 1.90.0 — 2027-01-01 — Ablegen ist Hochladen
 

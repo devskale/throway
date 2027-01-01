@@ -52,6 +52,7 @@ def test_tagline_uses_the_configured_lifetime():
 def test_the_drop_area_is_the_only_upload_control():
     """1.90.0: choosing files uploads them; a second button only repeated it."""
     h = index.page(STATS)
+    assert "before you choose files" not in h                # 1.91.0: changeable afterwards
     assert "id='up'" not in h and "role=button tabindex=0" in h and "uploads right away" in h
     assert "<button type='submit'>Upload</button>" in h      # the form without JavaScript stays
 

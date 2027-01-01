@@ -163,6 +163,10 @@ Full table: `GET /help/errors`.
   with `?tag=` and multi-term `?q=`). `POST /<id>?listed=1|0` publishes/
   withdraws a file or bundle; responses carry `listed`. Details:
   **`GET /help/files`**.
+- **Options can change later (since 1.91.0):** `POST /<id>` or `/d/<key>` with
+  `listed=`, `once=` (single files), `ttl=` keeps the link; `move=<name>` gives
+  it the link `/d/<name>` and ends the old one. A taken name is `400`, never a
+  merge. Details: **`GET /help/files`**.
 - **Listing `GET /d`:** filters `?q=`, `?tag=`, `?created_after/before=`,
   `?updated_after/before=`, sort `?sort=created|updated|name&order=`.
 - **Spam flagging & admin moderation (since 1.78.0):** anyone can report
