@@ -132,9 +132,9 @@ Full table: `GET /help/errors`.
   `/help/account`) unlocks up to 14d. Beyond the cap → 403 with `hint`, never
   a silent clamp.
   Dirs: sliding 14d default (every add/edit/delete slides `expires_at`
-  forward, capped 14d per slide / max age overall). `once=1` =
-  burn-after-reading (single files only — not with `&share=`, not with
-  retention).
+  forward, capped 14d per slide / max age overall). `views=N`
+  (1–100, since 1.99.16) = deleted after N downloads, `once=1` = `views=1`
+  (single files only — not with `&share=`, several files or retention).
 - **Dirs are create-or-get** (named: 5–32 chars `[a-z0-9-]`, ≥1 letter,
   not reserved). Create flags (`listed=`, `tag=`, `ttl=`, `write=`,
   `show=`) are honored **only on first creation**; re-calling create on
@@ -167,7 +167,7 @@ Full table: `GET /help/errors`.
   (files, bundles, dirs); own space, the oldest goes first. Withdrawn from public →
   normal lifetime again.
 - **Options can change later (since 1.91.0):** `POST /<id>` or `/d/<key>` with
-  `listed=`, `once=` (single files), `ttl=` keeps the link; `move=<name>` gives
+  `listed=`, `views=` (single files), `ttl=` keeps the link; `move=<name>` gives
   it the link `/d/<name>` and ends the old one. A taken name is `400`, never a
   merge. Details: **`GET /help/files`**.
 - **Listing `GET /d`:** filters `?q=`, `?tag=`, `?created_after/before=`,

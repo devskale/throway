@@ -15,16 +15,19 @@
 
   function $(id) { return document.getElementById(id); }
   /* 1.99.8: one line of options for all tabs, see index._params */
-  var statusEl = $('status'), resultEl = $('result'), dirMode = $('dirMode'), ttlSel = $('ttlSel'), onceSel = $('onceSel'),
-      pubSel = $('pubSel'), shareSel = $('shareSel'), createName = $('createName'), createOpen = $('createOpen'),
+  var statusEl = $('status'), resultEl = $('result'), dirMode = $('dirMode'), ttlSel = $('ttlSel'), viewsSel = $('viewsSel'),
+      pubSel = $('pubSel'), shareSel = $('shareSel'), cmtSel = $('cmtSel'), createName = $('createName'), createOpen = $('createOpen'),
       createBtn = $('create'), createText = $('createText'), paramLine = $('params');
-  var onceSet = false;                 /* a private note is gone after one view unless you say otherwise */
-  onceSel.addEventListener('change', function () { onceSet = true; });
+  var viewsSet = false;                /* a private note is gone after one view unless you say otherwise */
+  viewsSel.addEventListener('input', function () { viewsSet = true; });
+  var cmtSet = false;                  /* on for private links, off for public ones unless you say otherwise */
+  cmtSel.addEventListener('change', function () { cmtSet = true; });
   function paramsState() {
+    if (!cmtSet) cmtSel.checked = !pubSel.checked;
     var at = currentTab === 'text' && createOpen.checked ? 'open' : currentTab;
-    if (!onceSet) onceSel.checked = at === 'text' && CFG.noteOnce === '1';
+    if (!viewsSet) viewsSel.value = at === 'text' && CFG.noteOnce === '1' ? '1' : '';
     [].forEach.call(paramLine.querySelectorAll('[data-for]'), function (f) { f.hidden = f.getAttribute('data-for').split(' ').indexOf(at) < 0; });
-    if (at === 'files' && (dirMode.checked || shareSel.value.trim()) || at === 'open' && shareSel.value.trim()) onceSel.closest('[data-for]').hidden = true;   /* files only */
+    if (at === 'files' && (dirMode.checked || shareSel.value.trim()) || at === 'open' && shareSel.value.trim()) viewsSel.closest('[data-for]').hidden = true;   /* files only */
     ttlSel.placeholder = at === 'files' && (dirMode.checked || shareSel.value.trim()) || at === 'open' && shareSel.value.trim() ? CFG.dirTtl : CFG.ttl;
     if (ever && CFG.forever === '1') { if (pubSel.checked) $('ttls').appendChild(ever); else { ever.remove(); if (/^forever$/i.test(ttlSel.value.trim())) ttlSel.value = ''; } }
     $('noteHint').textContent = createOpen.checked ? 'Anyone with the link can read and edit it. # makes a heading, - a list.'
@@ -34,10 +37,11 @@
   function params(q) {
     var use = function (el) { return !el.closest('[data-for]').hidden; }, ttl = ttlSel.value.trim();
     if (use(ttlSel) && ttl) q.ttl = ttl.toLowerCase();
-    if (use(onceSel) && onceSel.checked) q.once = 1;
+    if (use(viewsSel) && viewsSel.value.trim()) q.views = viewsSel.value.trim();
     if (use(pubSel) && pubSel.checked) q.listed = 1;
     if (use(shareSel) && shareSel.value.trim()) q.share = shareSel.value.trim();
     if (use(dirMode) && dirMode.checked) q.dir = 1;
+    if (use(cmtSel) && cmtSet) q.comments = cmtSel.checked ? '1' : '0';   /* text: qs() drops a plain 0 */
     return q;
   }
   createOpen.addEventListener('change', paramsState);
@@ -135,7 +139,7 @@
   function copyAll(links) {
     var dir, last, failed = [];
     var q = params({ dir: 1 });
-    delete q.once;                                   /* a folder cannot open once */
+    delete q.views;                                  /* a folder has no view limit */
     return postJson('/' + qs(q)).then(function (d) {
       dir = d.id;
       return links.reduce(function (p, l, i) {          /* one after the other, easy on both sides */
@@ -226,15 +230,16 @@
   function optionsHtml(d) {
     var ever = d.persistence && d.persistence.retention === 'forever';
     if (!d.expires_at && !ever) return '';        /* retained: needs the token */
-    var off = d.once ? ' disabled' : '';
-    var box = function (key, text, title) {
-      return '<label class=mode title="' + title + '"><input type=checkbox data-opt=' + key + (d[key] ? ' checked' : '') + '>' + text + '</label>';
+    var off = d.views_left ? ' disabled' : '';
+    var box = function (key, text, title, on) {
+      return '<label class=mode title="' + title + '"><input type=checkbox data-opt=' + key + ((on === undefined ? d[key] : on) ? ' checked' : '') + '>' + text + '</label>';
     };
     return '<div class="optline opts"' + (optsOpen ? '' : ' hidden') + '>'
       + '<label class=field title="Counted from now: 15m, 4h, 3d">Keep <input class=ttl data-opt=ttl list=ttls maxlength=7 placeholder="' + (ever ? 'forever' : esc(leftShort(d.expires_at))) + '" autocomplete=off autocapitalize=off></label>'
-      + (d.dir || d.bundle ? '' : box('once', '1\u00d7 view', 'Deleted after the next view'))
+      + (d.dir || d.bundle ? '' : '<label class=field title="Deleted after this many more views. Empty: no limit">Views <input class="ttl num" data-opt=views inputmode=numeric maxlength=' + $('viewsSel').maxLength + ' placeholder="\u221e" value="' + (d.views_left || '') + '" autocomplete=off></label>')
       + (d.secret ? '' : box('listed', 'Public', 'Anyone can find it under Public uploads')
-      + '<label class=field title="The old link stops working">Link name <input data-opt=move maxlength=32 autocapitalize=off placeholder="my-note" value="' + esc(d.dir && d.name || '') + '"' + off + '></label>'
+      + (d.link || d.comments_enabled === undefined ? '' : box('comments', 'Comments', 'Anyone with the link can comment', d.comments_enabled))
+      + '<label class=field title="The old link stops working">Custom link <input data-opt=move maxlength=32 autocapitalize=off placeholder="my-files" value="' + esc(d.dir && d.name || '') + '"' + off + '></label>'
       + '<button type=button data-opt=go' + off + '>Change link</button>'
       + (d.dir ? '' : '<button type=button data-opt=folder title="You can add files later. The link changes."' + off + '>Make folder</button>'))
       + '</div>';
@@ -264,7 +269,7 @@
         .then(function (x) {
           if (!x.ok) throw x.j.error || 'could not save';
           if (!moved) {                           /* absent flags mean "off" */
-            d.once = d.listed = false;
+            if (key !== 'comments') { d.once = d.listed = false; d.views_left = 0; }
             var hash = d.secret ? d.url.slice(d.url.indexOf('#')) : '';     /* the key stays in the link */
             for (var k in x.j) d[k] = x.j[k];
             d.url += hash;
@@ -286,14 +291,14 @@
           if (f && !f.disabled) f.focus({ preventScroll: true });
         });
     }
-    ['once', 'listed'].forEach(function (k) {
-      if (el(k)) el(k).addEventListener('change', function () { var q = {}; q[k] = this.checked ? 1 : 0; send(q, k); });
-    });
+    if (el('comments')) el('comments').addEventListener('change', function () { send({ comments: this.checked ? 1 : 0 }, 'comments'); });
+    if (el('listed')) el('listed').addEventListener('change', function () { send({ listed: this.checked ? 1 : 0 }, 'listed'); });
+    if (el('views')) el('views').addEventListener('change', function () { send({ views: this.value.trim() || 0 }, 'views'); });
     el('ttl').addEventListener('change', function () { if (this.value.trim()) send({ ttl: this.value.trim() }, 'ttl'); });
     if (!el('move')) return;
     var rename = function () {
       var v = el('move').value.trim();
-      if (!v || v === d.name && d.dir) { setStatus('Enter a new link name', true); return; }
+      if (!v || v === d.name && d.dir) { setStatus('Enter the new end of the link, for example my-files', true); return; }
       if (v === '1') { setStatus('Error: name must be 5-32 chars', true); return; }
       send({ move: v }, 'move');
     };
@@ -302,7 +307,7 @@
     if (el('folder')) el('folder').addEventListener('click', function () { send({ move: 1 }, 'move'); });
   }
   function showResult(d) {
-    var ends = d.expires_at ? endsIn(d.expires_at) : 'no end date';
+    var ends = (d.views_left ? d.views_left + (d.views_left === 1 ? ' view' : ' views') + ' \u00b7 ' : '') + (d.expires_at ? endsIn(d.expires_at) : 'no end date');
     var html = '<h3 class=vh>Your link is ready</h3>' +
       linkBox(d.url), facts, more = '';
     if (d.dir || d.bundle) {
@@ -311,7 +316,7 @@
     } else {
       facts = d.link ? 'Goes to ' + esc(d.link.replace(/^https?:\/\/|\/$/g, '')) + ' \u00b7 ' + ends
         : d.links ? 'List of ' + d.links + ' links \u00b7 ' + ends
-        : d.secret ? 'Private note' + (d.once ? ' \u00b7 1\u00d7 view' : '') + ' \u00b7 ' + ends
+        : d.secret ? 'Private note \u00b7 ' + ends
         : esc(d.name) + ' \u00b7 ' + fmtSize(d.size) + ' \u00b7 ' + ends;
       /* 1.75.0: Hoerbuch/Clip direkt anhoeren — der naechste Klick ist Play */
       if (/^audio\//.test(d.content_type)) {
@@ -446,14 +451,15 @@
   });
 
   /* 1.99.7: a note is encrypted here; the key goes behind the # of the link and nowhere else */
-  /* 1.99.8: the form can be set from the address: ?tab=note&ttl=15m&once=1&edit=1&public=1&name=x */
+  /* 1.99.8: the form can be set from the address: ?tab=note&ttl=15m&views=1&edit=1&public=1&name=x */
   (function () {
     var p = new URLSearchParams(location.search), tab = { files: 'tab-files', note: 'tab-text', link: 'tab-link', photos: 'tab-gallery' }[p.get('tab')];
     var on = function (k) { return p.get(k) === '1'; };
     if (p.get('ttl')) ttlSel.value = p.get('ttl').slice(0, 6);
-    if (p.has('once')) { onceSel.checked = on('once'); onceSet = true; }
+    if (p.has('views') || p.has('once')) { viewsSel.value = p.has('views') ? p.get('views').slice(0, viewsSel.maxLength) : on('once') ? '1' : ''; viewsSet = true; }
     pubSel.checked = on('public'); dirMode.checked = on('folder');
     createOpen.checked = on('edit');
+    if (p.has('comments')) { cmtSel.checked = on('comments'); cmtSet = true; }
     if (p.get('name')) shareSel.value = p.get('name').slice(0, 32);
     paramsState();
     if (tab) $(tab).click();

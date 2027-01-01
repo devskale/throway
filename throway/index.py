@@ -84,12 +84,14 @@ def _params(ttl_hours):
         "<div class='optline' id='params'>"
         + field("ttlSel", "files text open link", "Keep", "Deleted after this time: 15m, 4h, 3d",
                 f"class='ttl' list='ttls' maxlength=7 placeholder='{ttl_hours}h'")
-        + tick("onceSel", "files text open link", "1\u00d7 view", "Deleted after the first view")
+        + field("viewsSel", "files text open link", "Views", f"Deleted after this many views, 1 to {config.VIEWS_MAX}. Empty: no limit",
+                f"class='ttl num' inputmode=numeric maxlength={len(str(config.VIEWS_MAX))} placeholder='\u221e'")
         + tick("createOpen", "text open", "Anyone can edit", "Not encrypted; everybody with the link can change it")
         + tick("pubSel", "files open link gallery", "Public", "Anyone can find it under Public uploads")
+        + tick("cmtSel", "files open", "Comments", "Anyone with the link can comment")
         + tick("dirMode", "files", "Folder", "You can add files later")
         + field("createName", "open", "File", "The ending decides how it is shown", "placeholder='note.md'")
-        + field("shareSel", "files open", "Link name", "The end of the link", "placeholder='random' maxlength=32")
+        + field("shareSel", "files open", "Custom link", "Choose the end of the link: /d/my-files", "placeholder='my-files' maxlength=32")
         + "</div><datalist id='ttls'>" + "".join(f"<option>{_html.escape(c)}</option>" for c in config.TTL_CHOICES) + "</datalist>")
 
 
@@ -136,7 +138,7 @@ def _faq(stats):
         ("Do I need an account?",
          f"No. Files last {stats['ttl_hours']} hours, folders {config.span(config.DIR_DEFAULT_AGE)} after the last change, photo galleries {config.span(stats.get('pics_ttl') or 90 * 86400)}. " +
          ("Public uploads can stay without an end; when their space is full, the oldest goes first. " if config.PUBLIC_POOL > 0 else "") +
-         f"You can choose less, or one view. A free account keeps files up to {config.span(config.FILE_ACCOUNT_MAX_TTL)}."),
+         f"You can choose less, or a number of views. A free account keeps files up to {config.span(config.FILE_ACCOUNT_MAX_TTL)}."),
         ("Who can see my upload?",
          "Anyone with the link, and they can change or delete it, too. Nobody else finds it unless you list it publicly."),
         ("Can I share a password?",

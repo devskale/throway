@@ -74,6 +74,7 @@ DIR_MIN_AGE = number("THROWAWAY_DIR_MIN_AGE", 60, lo=1)
 DIR_MAX_AGE = number("THROWAWAY_DIR_MAX_AGE", 14 * 86400, lo=DIR_MIN_AGE)
 DIR_DEFAULT_AGE = min(number("THROWAWAY_DIR_DEFAULT_AGE", 14 * 86400, lo=DIR_MIN_AGE), DIR_MAX_AGE)
 DIR_ABS_MAX = number("THROWAWAY_DIR_ABS_MAX", 30 * 86400, lo=DIR_MAX_AGE)
+VIEWS_MAX = number("THROWAWAY_VIEWS_MAX", 100, lo=1)             # a link can end after this many views
 NOTE_ONCE = flag("THROWAWAY_NOTE_ONCE", True)                    # a private note is gone after one view
 TTL_CHOICES = [c for c in (os.environ.get("THROWAWAY_TTL_CHOICES") or "10m,1h,4h,24h,7d,14d").replace(" ", "").split(",") if _parse(c)]
 

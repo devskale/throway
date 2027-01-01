@@ -38,7 +38,7 @@ import html as _html
 from urllib.parse import unquote, quote, urlparse, urljoin
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from throway import config, forever, authreg, browse, comments, contract, dirs, guard, htmlscan, index, moderation, og, options, pagecsp, pics, retain, safebrowse, slugid, storage as _storage, media, theme, throttle, warnpage, secretnote
+from throway import config, forever, authreg, browse, comments, contract, dirs, guard, htmlscan, index, moderation, og, options, pagecsp, pics, retain, safebrowse, slugid, storage as _storage, media, theme, throttle, views, warnpage, secretnote
 from throway import mailer as _mailer
 
 
@@ -242,7 +242,7 @@ _RESET_FORM = (
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.99.15"
+VERSION = "1.99.16"
 _PAGE_IMAGES = ("image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "image/svg+xml")
 TEXT_PAGE_MAX = config.TEXT_PAGE_MAX                       # bigger text opens as the bare file
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
@@ -1063,8 +1063,8 @@ Ohne Konto ist über der Grenze 403, mit Konto wird gekappt; die Grenzen
             handler._err(400, "only public uploads can stay forever: choose Public (listed=1)" if config.PUBLIC_POOL > 0
                          else "uploads cannot stay forever here", hint=f"see {PUBLIC_BASE}/help/files")
             return False
-        if (qp.get("once") or ["0"])[-1].strip().lower() in ("1", "true", "yes", "on"):
-            handler._err(400, "choose one: forever or 1× view")
+        if views.parse(qp)[0]:
+            handler._err(400, "choose one: forever or a number of views")
             return False
         return config.FOREVER
     # 1.99.9: default, anonymous cap and account cap are settings (throway/config.py)
@@ -1114,12 +1114,12 @@ HELP = {
         "title": "Private notes",
         "summary": "encrypted notes the server cannot read, gone in minutes",
         "body": """PRIVATE NOTES (since 1.99.7) — the store keeps bytes it cannot read
-   POST {PUBLIC_BASE}/?secret=1[&once=1][&ttl=10m]   raw body = encrypted bytes
+   POST {PUBLIC_BASE}/?secret=1[&views=1][&ttl=10m]   raw body = encrypted bytes
    -> AES-128-GCM: 12 random bytes nonce + ciphertext with tag. Put the key
       (16 bytes, base64url, 22 characters) behind the # of the link:
       {PUBLIC_BASE}/<id>#<key>. Never send the key to the server.
    GET  /<id>         browsers: page that decrypts; scripts: JSON with "raw"
-   GET  /<id>?raw=1   the encrypted bytes; with once=1 this deletes the note
+   GET  /<id>?raw=1   the encrypted bytes; with views= or once=1 this counts as a view
    Read-only, no comments, never public: listed=, share=, tag=, comments=1
    and move= are 400. Lost link = lost note.
    ttl= takes minutes (10m), hours (1h) or days; at least {FILE_MIN}.""",
@@ -1184,15 +1184,16 @@ SHARE NAME (optional):
       For markdown docs (rendering, edits,
       history) see /help/markdown.
 
-DOWNLOAD ONCE (optional, single files only):
-   POST {PUBLIC_BASE}/?once=1
-   -> burn-after-reading: the file auto-deletes after the first download
-      (HEAD and image previews do not count).
-      A second GET returns 404. Not combinable with &share= (dirs).
+NUMBER OF VIEWS (optional, single files only):
+   POST {PUBLIC_BASE}/?views=3        1 to {VIEWS_MAX}, then the file is deleted (since 1.99.16)
+   POST {PUBLIC_BASE}/?once=1         short for views=1, burn after reading
+   -> every GET of the content counts; HEAD, link previews and image previews do not.
+      Responses carry views_left, downloads X-Views-Left. After the last one: 404.
+      Not combinable with &share= (dirs), several files in one upload or retention.
 
 CHANGE OPTIONS LATER (since 1.91.0; empty body):
    POST {PUBLIC_BASE}/<id>?listed=1|0   publish / withdraw (dirs: /d/<key>?listed=)
-   POST {PUBLIC_BASE}/<id>?once=1|0     delete after the next download
+   POST {PUBLIC_BASE}/<id>?views=<n>    delete after n more views (0 = no limit; once=1|0 works, too)
    POST {PUBLIC_BASE}/<id>?ttl=<m|h|d>    new end, counted from now (dirs: /d/<key>?ttl=)
    -> the link stays. These can be combined.
    POST {PUBLIC_BASE}/<id>?move=my-note  new link /d/my-note, the old one ends;
@@ -2490,14 +2491,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def _serve_secret(self, fid, meta):
         """1.99.7: the page that decrypts. Nothing but ?raw=1 gets the bytes."""
-        url, once = f"{PUBLIC_BASE}/{fid}", bool(meta.get("once"))
+        url, limit = f"{PUBLIC_BASE}/{fid}", views.left(meta)
         hdrs = {"Cache-Control": "no-store", "Vary": "User-Agent, Accept", "Referrer-Policy": "no-referrer"}
         if og.is_crawler(self.headers.get("User-Agent")):
             return self._send(200, secretnote.card(url), "text/html; charset=utf-8", hdrs)
         if self._is_agent() or "text/html" not in (self.headers.get("Accept") or ""):
-            return self._send(200, secretnote.describe(url, once, _fmt_exp(meta.get("expires"))), "application/json", hdrs)
+            return self._send(200, secretnote.describe(url, limit, _fmt_exp(meta.get("expires"))), "application/json", hdrs)
         nonce = secrets.token_urlsafe(16)
-        return self._send(200, secretnote.page(PREFIX, once, meta.get("expires"), nonce), "text/html; charset=utf-8",
+        return self._send(200, secretnote.page(PREFIX, limit, meta.get("expires"), nonce), "text/html; charset=utf-8",
                           {**hdrs, "Content-Security-Policy": self._page_csp(nonce)})
 
     @staticmethod
@@ -3080,35 +3081,26 @@ class Handler(BaseHTTPRequestHandler):
         # before the body is written; a concurrent second GET gets 404.
         # 1.87.4: open + remove under the lock, or parallel GETs all read it.
         # HEAD reads nothing, so it burns nothing (link checkers).
-        once = False
-        if os.path.isfile(mp):
-            try:
-                with open(mp, "r", encoding="utf-8") as f:
-                    once = bool(json.load(f).get("once"))
-            except Exception:
-                once = False
-        if once:
+        # 1.99.16: the same for views=N, the count lives in throway/views.py
+        limit = views.left(f_meta)
+        if limit:
             if "thumb=1" in query:
                 return self._serve_thumb(fp, ctype, fallback=False)
             # 1.99.0: posting the link in a chat must not use it up — the
             # preview fetch gets a card that gives nothing away
             if og.is_crawler(self.headers.get("User-Agent")):
-                return self._send(200, og.page("One-time link", "Opens once, then it is gone.", f"{PUBLIC_BASE}/{fid}"),
+                return self._send(200, og.page("One-time link" if limit == 1 else "Limited link", views.words(limit), f"{PUBLIC_BASE}/{fid}"),
                                   "text/html; charset=utf-8", {"Vary": "User-Agent", "Cache-Control": "no-store"})
             # 1.82.0: erst warnen, dann verbrennen
             if (guard.is_document_html(ctype) and not force_dl
-                    and warnpage.gate(self._kit(), "file", fid, f_meta, orig, once=True)):
+                    and warnpage.gate(self._kit(), "file", fid, f_meta, orig, once=limit)):
                 return
             try:
-                with _storage.lock_for("files"):
-                    f = open(fp, "rb")
-                    if self.command != "HEAD":
-                        _remove(fp)         # the open handle keeps the bytes
-                with f:
-                    data = f.read()
+                data, rest = views.take(fp, _remove, read_only=self.command == "HEAD")
             except OSError:
                 return self._err(404, "not found")
-            hdrs = {"X-Once": "1", "X-Expires": "0", **guard.security_headers(ctype)}
+            hdrs = {"X-Views-Left": str(rest), "Cache-Control": "no-store",
+                    **({"X-Once": "1", "X-Expires": "0"} if limit == 1 else {}), **guard.security_headers(ctype)}
             if force_dl or (guard.is_document_html(ctype) and not guard.renderable(f_meta)):
                 hdrs["Content-Disposition"] = _disposition("attachment", _safe_name(orig) or fid)
             self._send(200, data, ctype, hdrs)
@@ -3189,7 +3181,9 @@ class Handler(BaseHTTPRequestHandler):
         name_hint = None
         want_dir = ("dir=1" in query)
         share = (qp.get("share") or [""])[0].strip()
-        once = ("once=1" in query)
+        once, bad = views.parse(qp)                  # 1.99.16: reads until it is deleted, None/0 = no limit
+        if bad:
+            return self._err(400, bad)
         secret = (qp.get("secret") or ["0"])[0] == "1"
         if secret and (want_dir or "create=1" in query or self.path.split("?", 1)[0].strip("/")
                        or (self.headers.get("Content-Type") or "").startswith("multipart/")):
@@ -3214,12 +3208,12 @@ class Handler(BaseHTTPRequestHandler):
         if denied:
             return self._send(denied[0], json.dumps(denied[1]), "application/json")
         if retained and once:
-            return self._err(400, "once=1 (burn-after-reading) and retention are mutually exclusive")
+            return self._err(400, "a number of views (views=, once=1) and retention are mutually exclusive")
         # once=1 gilt nur fuer Einzeldateien (Doku: "not with &share=") —
         # vorher wurde share= still angenommen und once ignoriert (Luecken-
         # Batterie 2026-10-03, Vertragsbruch /api vs Code)
         if once and share:
-            return self._err(400, "once=1 (burn-after-reading) and share= are mutually exclusive")
+            return self._err(400, "a number of views and a custom link are mutually exclusive: views=, once=1 need a single file, share= makes a folder")
         path = self.path.split("?", 1)[0].rstrip("/")
         parts = path.lstrip("/").split("/")
 
@@ -3399,6 +3393,8 @@ class Handler(BaseHTTPRequestHandler):
 
         # POST /?dir=1[&name=<name>][&listed=1][&tag=..][&ttl=..] -> create a dir
         if want_dir:
+            if once:
+                return self._err(400, "Views works for single files, not for folders.")
             if "create=1" in query:
                 return self._err(400, "create=1 (create-or-get dir upload) belongs on "
                                      "POST /d/<name>?create=1 — not on the create call")
@@ -3444,6 +3440,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._err(400, "no file part in multipart body")
             # multiple files -> bundle
             if len(named) > 1:
+                if once:                             # was ignored: the bundle stayed readable
+                    return self._err(400, "Views works for single files. Upload them one by one.")
                 ttl = _ttl_or_400(self, qp)          # 1.99.10: bundles ignored ttl=
                 if ttl is False:
                     return
@@ -3745,7 +3743,7 @@ class Handler(BaseHTTPRequestHandler):
         else:
             meta["expires"] = time.time() + lifetime
         if once:
-            meta["once"] = True
+            views.put(meta, once)
         if secret:
             meta["secret"] = True
         if listed:
@@ -3772,7 +3770,7 @@ class Handler(BaseHTTPRequestHandler):
             "writable": not meta.get("retain"),
             **guard.response_fields(meta, guard.is_document_html(meta["ctype"])),
             "listed": bool(meta.get("listed")),
-            **({"once": True} if meta.get("once") else {}),
+            **views.fields(meta),
             **({"secret": True} if meta.get("secret") else {}),
             "comments_enabled": comments.enabled_for(meta),
             **({"tags": meta["tags"]} if meta.get("tags") else {}),
@@ -3939,7 +3937,7 @@ class Handler(BaseHTTPRequestHandler):
             "writable": not meta.get("retain"),
             **guard.response_fields(meta, guard.is_document_html(meta.get("ctype"))),
             "listed": bool(meta.get("listed")),
-            **({"once": True} if meta.get("once") else {}),
+            **views.fields(meta),
             **({"secret": True} if meta.get("secret") else {}),
             "comments_enabled": comments.enabled_for(meta),
             "persistence": _persistence_block("single", meta.get("expires")),
@@ -4160,7 +4158,7 @@ USAGE
   POST {PUBLIC_BASE}/?name=x&ttl=24h  longer lifetime: anonymous <= {config.short(config.FILE_MAX_TTL)} (dirs {config.short(dirs.MAX_AGE)});
                                       free account unlocks {config.short(config.FILE_ACCOUNT_MAX_TTL)} (/help/account)
   POST {PUBLIC_BASE}/?share=my-note   upload under a chosen name -> /d/my-note
-  POST {PUBLIC_BASE}/?once=1          burn-after-reading (auto-delete after 1 download)
+  POST {PUBLIC_BASE}/?views=<n>       deleted after n downloads (once=1: burn after reading)
   POST {PUBLIC_BASE}/?name=doc.md     upload markdown -> renders as an HTML
                                       page for browsers (guide: /help/markdown)
   POST {PUBLIC_BASE}/                 upload a bundle (multipart, 2+ files)
@@ -4434,7 +4432,7 @@ document.getElementById('copy').onclick = function() {{
             "dir_ttl_seconds": {"min": DIR_MIN_AGE, "default": DIR_DEFAULT_AGE, "max": DIR_MAX_AGE},
             "max_file_bytes": MAX_FILE,
             "pool_bytes": THROW_POOL_SIZE,
-            "public_pool_bytes": config.PUBLIC_POOL, "video_pool_bytes": media.VIDEO_POOL,
+            "views_max": config.VIEWS_MAX, "public_pool_bytes": config.PUBLIC_POOL, "video_pool_bytes": media.VIDEO_POOL,
             "audio_pool_bytes": media.AUDIO_POOL,
             "audio_max_file_bytes": media.AUDIO_MAX_FILE,
             "rate_limit_per_min": RATE_LIMIT,
@@ -4450,7 +4448,7 @@ document.getElementById('copy').onclick = function() {{
             "endpoints": {
                 "upload": {
                     "method": "POST",
-                    "url": PUBLIC_BASE + "/?name=<filename>[&ttl=<m|h|d>][&share=<name>][&once=1][&secret=1][&listed=1][&comments=0|1][&slug=1]",
+                    "url": PUBLIC_BASE + "/?name=<filename>[&ttl=<m|h|d>][&share=<name>][&views=<n>|once=1][&secret=1][&listed=1][&comments=0|1][&slug=1]",
                     "body": "raw file bytes (or multipart/form-data with a file part)",
                     "note": "POST a file (raw/multipart), get a URL (&slug=1). Comments default ON on private uploads (&comments=0 disables; listed=1 defaults OFF). &ttl= capped at {FILE_ANON} (account: {FILE_MAX}, /help/account). &share=, &once=1, &secret=1 (encrypted note, /help/secret), retain token. Edits: ETag/If-Match. Details: /help/files, /help/comments",
                     "response": {"id": "str", "url": "str", "size": "int", "name": "str", "content_type": "str", "editable": "bool (content: text payload, PUT/PATCH work)", "writable": "bool (permission: writes accepted without token)", "listed": "bool (listed in the public index /browse)", "comments_enabled": "bool (default true on private uploads, false on listed=1; override with &comments=0|1)", "tags?": ["str"], "persistence": {"type": "single|dir|bundle", "expires_at": "str|null", "extendable_by": "none|activity", "max_age": "int|null", "retention?": "indefinite"}, "expires_in": "int|null", "expires_at": "str|null"},
@@ -4463,11 +4461,11 @@ document.getElementById('copy').onclick = function() {{
                     "response": {"id": "str", "url": "str", "bundle": True, "editable": False, "writable": False, "persistence": {"type": "bundle", "expires_at": "str", "extendable_by": "none", "max_age": None}, "files": [{"name": "str", "url": "str", "size": "int", "content_type": "str"}], "expires_at": "str"},
                 },
                 "download": {"method": "GET", "url": PUBLIC_BASE + "/<id>", "note": "images and text-like types render inline; videos play inline in the browser's native player (Range/206 honoured, seeking works — since 1.74.0); bundle root serves index.html inline (browser) or zip (agent); append ?download=1 to force download; append ?thumb=1 for a small cached WebP preview (raster images only)"},
-                "import_url": {"method": "POST", "url": PUBLIC_BASE + "/?url=<url>[&name=<name>][&link=1][&ttl=<m|h|d>][&once=1][&tag=<t>]", "note": "MAX {MAX_FILE_MB}MB. Two modes: (1) default — fetch the remote http(s) document SERVER-SIDE and store it as a normal file (name from Content-Disposition/URL path, overridable via &name=); (2) &link=1 — store the URL itself as a tiny redirect HTML document (browsers get redirected, agents can PUT/PATCH it). Private/loopback hosts are blocked. Optional &tag=<t> (repeatable, up to 5) attaches tags.", "response": "same JSON as upload"},
+                "import_url": {"method": "POST", "url": PUBLIC_BASE + "/?url=<url>[&name=<name>][&link=1][&ttl=<m|h|d>][&views=<n>|once=1][&tag=<t>]", "note": "MAX {MAX_FILE_MB}MB. Two modes: (1) default — fetch the remote http(s) document SERVER-SIDE and store it as a normal file (name from Content-Disposition/URL path, overridable via &name=); (2) &link=1 — store the URL itself as a tiny redirect HTML document (browsers get redirected, agents can PUT/PATCH it). Private/loopback hosts are blocked. Optional &tag=<t> (repeatable, up to 5) attaches tags.", "response": "same JSON as upload"},
                 "browse_files": {"method": "GET", "url": PUBLIC_BASE + "/browse[?q=<terms>][&type=file|dir|bundle|gallery|image|video|audio|text|pdf|other][&tag=<t>][&sort=relevance|created|views|name|size|expires][&order=asc|desc]", "note": "PUBLIC index & unified search (agents JSON, browsers a search page): searches ALL live listed=1 objects at once — single files, bundles, dirs and pics galleries. Ordinary uploads are unlisted and never enumerated. Multi-term AND &q= matches name, id, tags, content_type, kind, inner filenames (matched_files) and bounded text content (snippet); repeatable &tag= (AND); &type= filters kind or file family; &sort= defaults to relevance when q is set, else created (desc). JSON returns items (unified), files (files+bundles, backwards-compat), dirs, galleries, counts, query, total."},
                 "tag_file": {"method": "POST", "url": PUBLIC_BASE + "/<id>?tag=<t>[&tag=<t2>][&untag=<t3>]", "note": "update tags on an existing single file without touching its content or expiry. Tags: lowercase [a-z0-9-], 1-24 chars, max 5 per file."},
                 "list_file": {"method": "POST", "url": PUBLIC_BASE + "/<id>?listed=1", "note": "publish (listed=1) or withdraw (listed=0) an EXISTING single file or bundle in the public index GET /browse. Idempotent; ordinary uploads are unlisted by default; retained objects need the retain token. Responses carry listed: true|false. See /help/files.", "response": {"id": "str", "url": "str", "listed": "bool", "bundle?": True}},
-                "set_options": {"method": "POST", "url": PUBLIC_BASE + "/<id>?once=1[&ttl=<m|h|d>][&listed=1]", "note": "change the options of an EXISTING file, bundle (/<id>) or dir (/d/<key>, empty body). listed=, once= (single files) and ttl= (from now; same caps as on upload) keep the link and can be combined. See /help/files.", "response": {"id": "str", "url": "str", "listed": "bool", "once?": True, "expires_at": "str"}},
+                "set_options": {"method": "POST", "url": PUBLIC_BASE + "/<id>?views=<n>[&ttl=<m|h|d>][&listed=1]", "note": "change the options of an EXISTING file, bundle (/<id>) or dir (/d/<key>, empty body). listed=, once= (single files) and ttl= (from now; same caps as on upload) keep the link and can be combined. See /help/files.", "response": {"id": "str", "url": "str", "listed": "bool", "once?": True, "expires_at": "str"}},
                 "move": {"method": "POST", "url": PUBLIC_BASE + "/<id>?move=<name>", "note": "give an EXISTING object the link /d/<name> and END the old one: a file or bundle becomes a dir (move=1: generated key), a dir (/d/<key>?move=<name>) is renamed. Sent on its own; a taken name -> 400, never a merge; files and bundles with comments stay put. See /help/files.", "response": {"id": "str", "url": "str", "dir": True, "expires_at": "str"}},
                 "download_bundle_file": {"method": "GET", "url": PUBLIC_BASE + "/<id>/<filename>", "note": "serve a single file from a bundle (Range/206 supported); append &thumb=1 for a small cached WebP preview (raster images only; falls back to the original bytes)"},
                 "create_dir": {"method": "POST", "url": PUBLIC_BASE + "/?dir=1[&name=<name>][&listed=1][&comments=0|1][&tag=<tag>][&ttl=<m|h|d>][&write=1|<token>][&slug=1]", "note": "create a dir — unnamed (&slug=1) or named (create-or-get, 5-32 chars [a-z0-9-]); flags (listed, comments, tag, ttl, write, show) apply on first creation only. Comments default ON on private dirs (&comments=0 disables; listed=1 defaults OFF, &comments=1 allows). ttl {DIR_DEFAULT_D}d (at most {DIR_MAX}); &write=1; &show=1. Add: POST /d/<key>[?create=1&comments=0|1]. Details: /help/dirs, /help/comments", "response": {"id": "str", "url": "str", "dir": True, "editable": False, "writable": "bool (permission: true = open dir, writes without token; false = write/retain token needed — NEVER read-only)", "comments_enabled": "bool (default true on private dirs, false on listed=1; override with &comments=0|1)", "persistence": {"type": "dir", "expires_at": "str", "extendable_by": "activity", "max_age": "int"}, "files": [{"name": "str", "url": "str", "size": "int", "content_type": "str", "editable": "bool"}], "expires_at": "str", "max_age": "int", "name": "str?", "listed": "bool?", "open?": "bool (show-dir)", "tags": ["str"]}},

@@ -6,6 +6,7 @@ pin the presentation contract (markers, substitution, escaping, JS/CSS
 sanity — the things a string-typo would otherwise only break in the
 browser).
 """
+import pathlib
 import re
 import shutil
 from pathlib import Path
@@ -52,6 +53,15 @@ def test_the_tagline_is_the_only_heading_on_top():
     assert h.count("Disposable File Sharing, Temp URLs &amp; Agent API") >= 4       # title, cards, page
 
 
+def test_comments_and_views_are_options():
+    """1.99.16: what was a silent default can be seen and changed."""
+    h = index.page(STATS)
+    assert "id='cmtSel'" in h and "Anyone with the link can comment" in h
+    js = (pathlib.Path(index.__file__).parent / "static" / "index.js").read_text(encoding="utf-8")
+    assert "cmtSel.checked ? '1' : '0'" in js                # a plain 0 never left the browser
+    assert "id='viewsSel'" in h and "maxlength=3" in h and "Custom link" in h
+
+
 def test_the_blue_dot_is_the_mark():
     """1.99.15: in the logo of every page and where files are dropped; one frame for all tabs."""
     from throway import theme
@@ -78,7 +88,7 @@ def test_actions_come_first():
     """1.84.0: the uploader opens the page; search, lists, status follow;
     rarely used choices sit in a collapsed block per tab."""
     h = index.page({**STATS, "latest_public": [{"kind": "file", "id": "x", "name": "n.txt", "url": "/x"}]})
-    order = [h.index(m) for m in ("class='uploader'", "id='onceSel'", "id='drop'", "id='result'",
+    order = [h.index(m) for m in ("class='uploader'", "id='viewsSel'", "id='drop'", "id='result'",
                                   "id='homeSearchForm'", "id='latestUploads'", "class='links'", "class='status'")]
     assert order == sorted(order)
     assert h.count("class='ttl'") == 1 and h.count("id='params'") == 1 and "<details class='opts' open" not in h

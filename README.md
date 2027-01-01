@@ -36,7 +36,7 @@ Most file-sharing tools force accounts, databases, or opaque web UIs that break 
 
 | Primitive | Route | Default Lifetime | What it's great for |
 |---|---|---|---|
-| **Single File** | `/<id>` | **4 h** *(14 d w/ free account)* | One-shot drops, burn-after-reading (`?once=1`), inline Markdown, video clips & 64 MB audiobooks (`Range/206`) |
+| **Single File** | `/<id>` | **4 h** *(14 d w/ free account)* | One-shot drops, burn-after-reading (`?once=1`, or `?views=5`), inline Markdown, video clips & 64 MB audiobooks (`Range/206`) |
 | **Bundle** | `/<id>/` | **4 h** | Multi-file static mini-websites (`index.html` renders inline; agents get a `.zip`) |
 | **Workspace Dir** | `/d/<key>` | **7 d sliding** *(max 30 d)* | Collaborative folders with memorable names, in-browser split editor, `ETag` concurrency & 50-edit history |
 | **Pinned Comments** | `/<id>/comments` · `/d/<key>/comments` | *Tied to object* | Figma-style review pins ON by default on private links (`&comments=0` opt-out); agents read JSON & mark `done` |

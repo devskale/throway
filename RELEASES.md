@@ -1,11 +1,23 @@
 # throway — Releases
 
-**Current version:** `1.99.15`
+**Current version:** `1.99.16`
 
 **Disposable File Sharing, Temp URLs & Agent API.** Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.99.16 — 2027-01-01 — Anzahl der Aufrufe wählbar
+
+- **Neu:** ein Link kann nach 1 bis 100 Aufrufen enden: Feld `Views` auf der Startseite
+  statt des Häkchens `1× view`, auch nachträglich in den Optionen; leer heißt ohne Grenze.
+  Private Notizen stehen wie bisher auf 1. API: `views=N`, `once=1` bleibt als Kurzform.
+  Antworten nennen `views_left`. Höchstwert: `THROWAWAY_VIEWS_MAX`.
+- **Neu:** Häkchen `Comments` bei Dateien und offenen Notizen, auch nachträglich. Die Vorgabe
+  bleibt: an bei privaten Links, aus bei öffentlichen.
+- **Geändert:** das Feld `Link name` heißt `Custom link`, mit Beispiel.
+- **Behoben:** `once=1` mit mehreren Dateien in einem Upload oder mit `dir=1` wurde still
+  ignoriert, jetzt kommt eine Meldung.
 
 ## 1.99.15 — 2027-01-01 — Der blaue Punkt ist zurück, neue Startseite
 

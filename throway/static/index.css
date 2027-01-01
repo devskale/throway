@@ -223,3 +223,5 @@ h1.lede{margin-bottom:2rem}
 #panel-text textarea{grid-column:1/-1;border-bottom:1px solid var(--line)}
 #panel-text .slot{order:2;border:0}
 #panel-text .limits{border:0}
+#params input.num,.optline input.num{width:2.9rem}
+#params #shareSel{width:6.2rem}

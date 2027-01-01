@@ -52,7 +52,7 @@ Querschnitts-Konzept in `throway/guard.py` (1.71.0).
 
 **Warnseite** — Ist das Gate aus, sehen Browser vor HTML ohne Identität zuerst
 eine eigene Seite (`throway/warnpage.py`, 1.82.0); sie öffnet nach 3 Sekunden
-Countdown oder per Klick (1.88.0, `once=1` nur per Klick). Gemerkt je Objekt
+Countdown oder per Klick (1.88.0, `views=`/`once=1` nur per Klick). Gemerkt je Objekt
 per Cookie, nie per Query-Flag. Dort lebt auch `/report`.
 
 **Write token** — Optionale Dir-Schreibprotektion (`&write=1` bei

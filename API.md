@@ -61,7 +61,7 @@ curl -X POST "$BASE/<id>?listed=1"        # -> {..., "listed": true}
 curl -X POST "$BASE/<id>?listed=0"        # -> {..., "listed": false}
 
 # 1.91.0: change the other upload options of an existing object, too
-curl -X POST "$BASE/<id>?once=1"          # delete after the next download
+curl -X POST "$BASE/<id>?views=3"         # delete after 3 more downloads (once=1: after the next)
 curl -X POST "$BASE/<id>?ttl=4h"          # new end, counted from now
 curl -X POST "$BASE/d/<key>?listed=1&ttl=7d"   # dirs: listed=, ttl=
 curl -X POST "$BASE/<id>?move=my-note"    # new link /d/my-note, the old one ENDS
@@ -747,14 +747,14 @@ serves) — do not edit by hand. Bodies, notes and response shapes: `GET /api`.
 <!-- gen:endpoints -->
 | Key | Method | Path | Help |
 |---|---|---|---|
-| `upload` | POST | `/?name=<filename>[&ttl=<m\|h\|d>][&share=<name>][&once=1][&secret=1][&listed=1][&comments=0\|1][&slug=1]` | [`files`](https://skale.dev/throway/help/files) |
+| `upload` | POST | `/?name=<filename>[&ttl=<m\|h\|d>][&share=<name>][&views=<n>\|once=1][&secret=1][&listed=1][&comments=0\|1][&slug=1]` | [`files`](https://skale.dev/throway/help/files) |
 | `upload_bundle` | POST | `/` | [`bundles`](https://skale.dev/throway/help/bundles) |
 | `download` | GET | `/<id>` | [`view`](https://skale.dev/throway/help/view) |
-| `import_url` | POST | `/?url=<url>[&name=<name>][&link=1][&ttl=<m\|h\|d>][&once=1][&tag=<t>]` | [`files`](https://skale.dev/throway/help/files) |
+| `import_url` | POST | `/?url=<url>[&name=<name>][&link=1][&ttl=<m\|h\|d>][&views=<n>\|once=1][&tag=<t>]` | [`files`](https://skale.dev/throway/help/files) |
 | `browse_files` | GET | `/browse[?q=<terms>][&type=file\|dir\|bundle\|gallery\|image\|video\|audio\|text\|pdf\|other][&tag=<t>][&sort=relevance\|created\|views\|name\|size\|expires][&order=asc\|desc]` | [`files`](https://skale.dev/throway/help/files) |
 | `tag_file` | POST | `/<id>?tag=<t>[&tag=<t2>][&untag=<t3>]` | [`files`](https://skale.dev/throway/help/files) |
 | `list_file` | POST | `/<id>?listed=1` | [`files`](https://skale.dev/throway/help/files) |
-| `set_options` | POST | `/<id>?once=1[&ttl=<m\|h\|d>][&listed=1]` | [`files`](https://skale.dev/throway/help/files) |
+| `set_options` | POST | `/<id>?views=<n>[&ttl=<m\|h\|d>][&listed=1]` | [`files`](https://skale.dev/throway/help/files) |
 | `move` | POST | `/<id>?move=<name>` | [`files`](https://skale.dev/throway/help/files) |
 | `download_bundle_file` | GET | `/<id>/<filename>` | [`view`](https://skale.dev/throway/help/view) |
 | `create_dir` | POST | `/?dir=1[&name=<name>][&listed=1][&comments=0\|1][&tag=<tag>][&ttl=<m\|h\|d>][&write=1\|<token>][&slug=1]` | [`dirs`](https://skale.dev/throway/help/dirs) |

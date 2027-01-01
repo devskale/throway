@@ -43,7 +43,7 @@ def limits():
         "FILE_MIN": config.short(config.FILE_MIN_TTL), "FILE_ANON": config.short(config.FILE_MAX_TTL),
         "FILE_MAX": config.short(config.FILE_ACCOUNT_MAX_TTL), "DIR_MIN": config.short(dirs.MIN_AGE),
         "DIR_DEFAULT": config.short(dirs.DEFAULT_AGE), "DIR_MAX": config.short(dirs.MAX_AGE), "DIR_TOTAL": config.span(dirs.ABS_MAX),
-        "PUBLIC_POOL_H": media.human(config.PUBLIC_POOL), "LINKS_MAX": config.LINKS_MAX, "MAIL_LINK": config.span(config.MAIL_LINK_TTL),
+        "PUBLIC_POOL_H": media.human(config.PUBLIC_POOL), "LINKS_MAX": config.LINKS_MAX, "VIEWS_MAX": config.VIEWS_MAX, "MAIL_LINK": config.span(config.MAIL_LINK_TTL),
         "MAX_FILE_MB": store.MAX_FILE // (1024 * 1024),
         "POOL_MB": store.THROW_POOL_SIZE // (1024 * 1024),
         "RATE_LIMIT": store.RATE_LIMIT,

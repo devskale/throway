@@ -1,9 +1,9 @@
 """throway/options.py — change the upload options of a stored object (1.91.0).
 
-POST /<id>     ?listed=1|0  ?once=1|0  ?ttl=<h|d>  ?move=<name>|1
+POST /<id>     ?listed=1|0  ?views=<n>|once=1|0  ?ttl=<h|d>  ?move=<name>|1
 POST /d/<key>  ?listed=1|0             ?ttl=<h|d>  ?move=<name>
 
-listed, once and ttl change the manifest, the link stays. move gives the object
+listed, views (throway/views.py) and ttl change the manifest, the link stays. move gives the object
 a new address: a file or bundle becomes a dir (1 = generated key), a dir gets a
 new name; the old link ends. A taken name is refused: unlike ?share=, a move
 must never merge into somebody else's dir.
@@ -15,10 +15,10 @@ import os
 import time
 from urllib.parse import unquote
 
-from throway import comments, config, dirs, forever, moderation
+from throway import comments, config, dirs, forever, moderation, views
 from throway import storage as _storage
 
-KEYS = ("listed", "once", "ttl", "move")
+KEYS = ("listed", "views", "once", "ttl", "move")
 _ON, _OFF = ("1", "true", "yes", "on"), ("0", "false", "no", "off")
 
 
@@ -29,13 +29,18 @@ def wanted(qp):
 def _parse(kit, qp, kind):
     """The requested changes, or None when an error was sent."""
     want = {}
-    for k in ("listed", "once"):
-        if k in qp:
-            v = qp[k][-1].strip().lower()
-            if v not in _ON + _OFF + (("",) if k == "listed" else ()):
-                kit.err(400, f"invalid {k} flag: {v!r} (use {k}=1 or {k}=0)")
-                return None
-            want[k] = v not in _OFF
+    if "listed" in qp:
+        v = qp["listed"][-1].strip().lower()
+        if v not in _ON + _OFF + ("",):
+            kit.err(400, f"invalid listed flag: {v!r} (use listed=1 or listed=0)")
+            return None
+        want["listed"] = v not in _OFF
+    n, bad = views.parse(qp)
+    if bad:
+        kit.err(400, bad)
+        return None
+    if n is not None:
+        want["views"] = n
     if "ttl" in qp:
         ttl = kit.ttl_or_400(qp, "dir" if kind == "dir" else "file", listed=True)
         if ttl is False:
@@ -52,11 +57,11 @@ def _parse(kit, qp, kind):
         if name != "1" or kind == "dir":
             ok, reason = dirs.valid_name(name)
             if not ok:
-                kit.err(400, f"invalid link name: {reason}")
+                kit.err(400, f"this custom link does not work: {reason}")
                 return None
         want["move"] = name
-    if want.get("once") is not None and kind != "file":
-        kit.err(400, "once=1 (burn-after-reading) works for single files only")
+    if "views" in want and kind != "file":
+        kit.err(400, "a number of views (views=, once=1) works for single files only")
         return None
     return want
 
@@ -70,21 +75,21 @@ def _gate(kit, m, want):
     if config.endless(want.get("ttl")) and (m.get("secret") or not want.get("listed", m.get("listed"))):
         kit.err(400, "only public uploads can stay forever: choose Public (listed=1)")
         return True
-    if config.endless(want.get("ttl", m.get("expires"))) and want.get("once"):
-        kit.err(400, "choose one: forever or 1× view")
+    if config.endless(want.get("ttl", m.get("expires"))) and want.get("views", views.left(m)):
+        kit.err(400, "choose one: forever or a number of views")
         return True
     if m.get("secret") and (want.get("listed") or "move" in want):
         kit.err(400, "a private note cannot be listed or moved")
         return True
-    if m.get("retain") and ("ttl" in want or want.get("once")):
-        kit.err(400, "retained objects never expire — ttl= and once=1 do not apply")
+    if m.get("retain") and ("ttl" in want or want.get("views")):
+        kit.err(400, "retained objects never expire — ttl= and views= do not apply")
         return True
     return False
 
 
 def _movable(kit, kind, key, m):
-    if m.get("once"):
-        kit.err(400, "once=1 works for single files only — send once=0 first, then move")
+    if views.left(m):
+        kit.err(400, "a number of views works for single files only — send views=0 first, then move")
     elif moderation.is_hidden(kit.root, kind, key):
         kit.err(403, "reported objects cannot be moved")
     else:
@@ -93,12 +98,12 @@ def _movable(kit, kind, key, m):
 
 
 def _set(m, want):
-    for k in ("listed", "once"):
-        if k in want:
-            if want[k]:
-                m[k] = True
-            else:
-                m.pop(k, None)
+    if want.get("listed"):
+        m["listed"] = True
+    elif "listed" in want:
+        m.pop("listed", None)
+    if "views" in want:
+        views.put(m, want["views"])
 
 
 def _taken(kit, name):

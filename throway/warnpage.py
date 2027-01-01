@@ -141,7 +141,8 @@ def gate(kit, kind, obj_id, meta, name, once=False):
         "<h1>Uploaded by an anonymous user</h1>"
         f"<p>The page <span class=file>{label}</span> was not made or checked by {host}. "
         "Do not enter passwords, payment details or other personal data.</p>"
-        + ("<p>This link works only once: it is deleted when you continue.</p>" if once else "")
+        + ("<p>This link works only once: it is deleted when you continue.</p>" if once == 1
+           else f"<p>This link opens {once} more times. Continuing uses one.</p>" if once else "")
         + "<div class=row><button type=button id=go>Continue to the page</button>"
         f"<a id=rep href='{kit.prefix}/report?url={quote(path, safe='')}'>Report abuse</a></div>"
         + (f"<div id=auto hidden><div class=bar id=bar><i id=fill></i></div>"
