@@ -159,7 +159,7 @@ SHARE_JS = pagecsp.SCRIPT + (
     "if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(u).then(done,plain);else plain();};"
     # the icon turns into a check mark, and back
     "window.throwayDone=function(b,say){if(!b._old)b._old=[b.innerHTML,b.title];var z=b.querySelector('svg').getAttribute('width');"
-    "b.innerHTML=" + _json.dumps(icon("check")).replace("</", "<\\/") + ";b.firstChild.setAttribute('width',z);b.firstChild.setAttribute('height',z);"
+    "var w=b.querySelector('span');b.innerHTML=" + _json.dumps(icon("check")).replace("</", "<\\/") + "+(w?'<span>Copied<\\/span>':'');b.firstChild.setAttribute('width',z);b.firstChild.setAttribute('height',z);"
     "function name(t){b.title=t;b.setAttribute('aria-label',t);}name(say);clearTimeout(b._t);"
     "b._t=setTimeout(function(){b.innerHTML=b._old[0];name(b._old[1]);b._old=null;},1800);};"
     "document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-share]');if(!b)return;"

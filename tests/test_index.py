@@ -47,6 +47,7 @@ def test_markers_present():
 def test_tagline_uses_the_configured_lifetime():
     h = index.page({**STATS, "ttl_hours": 7})
     assert "Dump it. Link it. Forget it." in h and "Dead in 7 hours. No account, no regrets." in h
+    assert "Disposable file sharing, temp URLs &amp; agent API." in h
 
 
 def test_the_drop_area_is_the_only_upload_control():
@@ -67,10 +68,10 @@ def test_actions_come_first():
     """1.84.0: the uploader opens the page; search, lists, status follow;
     rarely used choices sit in a collapsed block per tab."""
     h = index.page({**STATS, "latest_public": [{"kind": "file", "id": "x", "name": "n.txt", "url": "/x"}]})
-    order = [h.index(m) for m in ("class='uploader'", "id='drop'", "id='onceSel'", "id='result'",
+    order = [h.index(m) for m in ("class='uploader'", "id='onceSel'", "id='drop'", "id='result'",
                                   "id='homeSearchForm'", "id='latestUploads'", "class='links'", "class='status'")]
     assert order == sorted(order)
-    assert h.count("class='ttl'") == 1 and h.count("class='slot'") == 4 and "<details class='opts' open" not in h
+    assert h.count("class='ttl'") == 1 and h.count("id='params'") == 1 and "<details class='opts' open" not in h
     assert "latestUploads" not in index.page(STATS)          # nothing public: no empty box
 
 

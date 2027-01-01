@@ -23,7 +23,6 @@
   function paramsState() {
     var at = currentTab === 'text' && createOpen.checked ? 'open' : currentTab;
     if (!onceSet) onceSel.checked = at === 'text' && CFG.noteOnce === '1';
-    document.querySelector('#panel-' + (currentTab === 'text' ? 'text' : currentTab) + ' .slot').appendChild(paramLine);
     [].forEach.call(paramLine.querySelectorAll('[data-for]'), function (f) { f.hidden = f.getAttribute('data-for').split(' ').indexOf(at) < 0; });
     if (at === 'files' && (dirMode.checked || shareSel.value.trim()) || at === 'open' && shareSel.value.trim()) onceSel.closest('[data-for]').hidden = true;   /* files only */
     ttlSel.placeholder = at === 'files' && (dirMode.checked || shareSel.value.trim()) || at === 'open' && shareSel.value.trim() ? CFG.dirTtl : CFG.ttl;
@@ -219,7 +218,7 @@
   /* the finished link: Copy link copies it (theme.SHARE_JS), Open shows it */
   function linkBox(url) {
     return '<div class=ready><div class=urlbox><input readonly aria-label="Link" value="' + esc(url) + '"></div>'
-      + '<button type=button class="btn share" data-share="' + esc(url) + '"' + ic('link', 'Copy link') + '</button><a class="btn small" href="' + esc(url) + '" target=_blank' + ic('open', 'Open') + '</a></div>';
+      + '<button type=button class="btn share" data-share="' + esc(url) + '"' + ic('link', 'Copy link') + '<span>Copy</span></button><a class="btn small" href="' + esc(url) + '" target=_blank' + ic('open', 'Open') + '</a></div>';
   }
   /* 1.91.0: the options stay changeable after the upload. Most keep the link;
      a folder or a new link name moves the object, and the old link ends. */

@@ -82,7 +82,7 @@ a.mode{color:var(--muted) !important;font-size:.9rem}
 /* options: one small line */
 .optline{display:flex;flex-wrap:wrap;align-items:center;gap:.15rem 1.1rem;margin-top:.55rem;font-size:.84rem;color:var(--muted)}
 .slot{display:flex;flex-wrap:wrap;align-items:center;gap:0 1.1rem;margin-top:.55rem}
-.slot .optline{margin:0}
+#params{margin:.6rem 0 0}
 .optline .mode,.optline .field{display:inline-flex;align-items:center;gap:.4rem;min-height:32px;font-size:inherit;white-space:nowrap}
 .optline input[type=checkbox]{width:15px;height:15px}
 .optline input:not([type=checkbox]){min-height:30px;padding:.1rem .5rem;font-size:.84rem;width:8.5rem}
@@ -153,7 +153,7 @@ details.agents pre{white-space:pre-wrap;font:12px/1.6 var(--mono);background:var
 
 /* without JavaScript: the plain form */
 html.js .plain{display:none}
-html:not(.js) #drop,html:not(.js) .controls,html:not(.js) .slot{display:none}
+html:not(.js) #drop,html:not(.js) .controls,html:not(.js) .slot,html:not(.js) #params{display:none}
 .plain{display:flex;gap:.7rem;flex-wrap:wrap;align-items:center}
 .plain input{flex:1;min-width:180px}
 
@@ -171,6 +171,7 @@ input,select,textarea,#createText,#linkUrls,.urlbox input{font-size:16px}
 @media(prefers-reduced-motion:reduce){*{transition:none !important}}
 /* 1.99.7: icon controls */
 .ready .btn{min-width:48px;padding:0;display:inline-flex;align-items:center;justify-content:center}
+.ready .share{gap:.4rem;min-width:104px;padding:0 .9rem}
 #result .acts{gap:0;margin:0 -12px}
 #result .acts a,#result .acts button{min-width:44px;justify-content:center;color:var(--muted);text-decoration:none}
 #result .acts a:hover,#result .acts button:hover,#result .acts [aria-expanded=true]{color:var(--ink)}

@@ -1,11 +1,21 @@
 # throway — Releases
 
-**Current version:** `1.99.10`
+**Current version:** `1.99.11`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.99.11 — 2027-01-01 — Optionen vor dem Hochladen
+
+- **Geändert:** die Optionen stehen auf der Startseite über dem Ablagefeld, in allen
+  Reitern an derselben Stelle. Dateien werden sofort hochgeladen, darunter kamen sie zu spät.
+- **Geändert:** der Knopf für den fertigen Link trägt das Wort `Copy`.
+- **Geändert:** unter dem Ablagefeld steht, dass jeder mit dem Link eine Datei auch
+  ändern und löschen kann. Der Beispieltext für Links ist kürzer.
+- **Geändert:** der Slogan aus dem Seitentitel steht auch unter der Überschrift:
+  „Disposable file sharing, temp URLs & agent API“.
 
 ## 1.99.10 — 2027-01-01 — Öffentliche Uploads ohne Ablauf
 

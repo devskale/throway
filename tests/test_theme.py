@@ -84,7 +84,8 @@ def test_result_has_share_and_open_buttons_and_equal_areas(srv):
     assert js.count("linkBox(d.url)") == 3                                          # result, two gallery results
     assert "#drop,.minidrop,#createText,#linkUrls{min-height:150px}" in css
     page = srv.get("/", headers={"User-Agent": "Mozilla/5.0", "Accept": "text/html"})[2].decode()
-    assert page.index("id='galDrop'") < page.index("id='galName'") and "Anyone with the link can open it" in page
+    assert page.index("id='galDrop'") < page.index("id='galName'") and "Anyone with the link can open, change or delete it" in page
+    assert "+ '<span>Copy</span></button>" in js                                     # 1.99.11: the main button says it
 
 
 def test_reset_link_opens_a_form_and_logs_in(srv):

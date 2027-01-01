@@ -71,8 +71,8 @@ def _status_line(stats):
 
 def _params(ttl_hours):
     """1.99.8: the one small line of options for every tab. data-for names the
-    tabs that show a field ("open" = a note anyone can edit); index.js moves the
-    line into the open tab, so a choice survives the switch."""
+    tabs that show a field ("open" = a note anyone can edit). 1.99.11: it stands
+    above the areas, because files are uploaded as soon as they are chosen."""
     def tick(el, tabs, text, title):
         return (f"<label class='mode' data-for='{tabs}' title='{title}'{'' if 'files' in tabs else ' hidden'}>"
                 f"<input type='checkbox' id='{el}'>{text}</label>")
@@ -264,7 +264,7 @@ def page(stats):
          "</div>"
          "</div>")
          + "<h1>Dump it. Link it. Forget it.</h1>"
-         f"<p class='lede'>Dead in {ttl_hours} hours. No account, no regrets.</p>"
+         f"<p class='lede'>Disposable file sharing, temp URLs &amp; agent API.<br>Dead in {ttl_hours} hours. No account, no regrets.</p>"
          "<div class='uploader'>"
          "<div class='tabs' role='tablist' aria-label='Upload type'>"
          "<button type=button role=tab id=tab-files data-mode=files aria-controls=panel-files aria-selected=true tabindex=0>Files</button>"
@@ -272,6 +272,7 @@ def page(stats):
          "<button type=button role=tab id=tab-link data-mode=link aria-controls=panel-link aria-selected=false tabindex=-1>Link</button>"
          "<button type=button role=tab id=tab-gallery data-mode=gallery aria-controls=panel-gallery aria-selected=false tabindex=-1>Photos</button>"
          "</div>"
+         + _params(ttl_hours) +
          "<div class='panel' id='panel-files' role='tabpanel' aria-labelledby='tab-files'>"
          "<div id='drop' class='dropzone' role=button tabindex=0 aria-label='Choose files to upload'>"
          "<div class='dz-message'>"
@@ -286,8 +287,7 @@ def page(stats):
          "<button type='submit'>Upload</button>"
          "<span class='hint'>no-JavaScript fallback: one file = share URL, many = bundle</span>"
          "</form>"
-         "<div class='slot'>" + _params(ttl_hours) + "</div>"
-         f"<div class='limits'>Up to {stats['max_mb']} MB per file{audio_note}. Anyone with the link can open it."
+         f"<div class='limits'>Up to {stats['max_mb']} MB per file{audio_note}. Anyone with the link can open, change or delete it."
          f" <a href='{prefix}/help/account'>Keep it up to {config.span(config.FILE_ACCOUNT_MAX_TTL)}</a></div>"
          "</div>"
          "<div class='panel' id='panel-text' role='tabpanel' aria-labelledby='tab-text' hidden>"
@@ -297,13 +297,13 @@ def page(stats):
          "</div>"
          "<div class='panel' id='panel-link' role='tabpanel' aria-labelledby='tab-link' hidden>"
          "<textarea id='linkUrls' rows=6 spellcheck=false autocapitalize=off aria-label='Web addresses, one per line' "
-         "placeholder='https://example.com&#10;One address per line. Several become a list.&#10;My title | https://example.com/page'></textarea>"
+         "title='With a title: My title | https://example.com' placeholder='https://example.com'></textarea>"
          "<fieldset class='choice'><legend class='vh'>What to share</legend>"
          "<label class='mode'><input type='radio' name='linkMode' value='keep' checked>Keep the link</label>"
          "<label class='mode'><input type='radio' name='linkMode' value='copy'>Save a copy</label></fieldset>"
          "<div class='linkrow'><input id='linkName' placeholder='Title, optional' aria-label='Title, optional' maxlength=80>"
          "<button id='linkGo'>Create link</button></div>"
-         "<div class='slot'></div><div class='limits' id='linkHint' aria-live=polite></div>"
+         "<div class='limits' id='linkHint' aria-live=polite></div>"
          "</div>"
          "<div class='panel' id='panel-gallery' role='tabpanel' aria-labelledby='tab-gallery' hidden>"
          "<div id='galDrop' class='minidrop'>"
@@ -318,7 +318,7 @@ def page(stats):
          "<input id='galFile' type='file' accept='image/*' multiple class=srinput>"
          "<div id='galRows'></div>"
          "<div id='galResult'></div>"
-         f"<div class='slot'></div><div class='limits'>Anyone with the link can add photos. They stay {config.span(stats.get('pics_ttl') or 90 * 86400)}. Your admin link hides, deletes and sorts them.</div>"
+         f"<div class='limits'>Anyone with the link can add photos. They stay {config.span(stats.get('pics_ttl') or 90 * 86400)}. Your admin link hides, deletes and sorts them.</div>"
          "</div>"
          "</div>"
          "<div id='status'></div>"
