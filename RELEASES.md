@@ -1,11 +1,27 @@
 # throway — Releases
 
-**Current version:** `1.99.2`
+**Current version:** `1.99.3`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.99.3 — 2027-01-01 — Ruhigere Typografie und feinere Linien auf allen Seiten
+
+- **Geändert:** die Überschrift `Dump it. Link it. Forget it.` auf der Startseite
+  ist deutlich ruhiger und proportional (`clamp(1.65rem, 3.8vw, 2.2rem)` statt
+  `4.3rem`), mit saubererem Kerning und kompakteren Abständen.
+- **Geändert:** einheitlich verfeinerte Typografie auf allen Seiten
+  (`throway/theme.py`, Markdown, `/browse`, `/pics`, `/help`): Antialiasing,
+  ruhigere Überschriften-Gewichte (`650` statt `750`), feine Rahmen (`--line`)
+  für Dropzones, sekundäre Buttons (`Copy link`, `Search`, `Open`) und
+  Code-Blöcke, dezente Trennlinie vor Login/Register sowie geerdete
+  Markdown-Aktionsleiste.
+- **Beweise:** `tests/test_theme.py::test_refined_typography_and_calm_borders`,
+  `pytest` 711/711, `ruff` 0, `validate-matrix` 30/30, `validate-gaps` 37/37,
+  `validate-live` 54/54, lokale Screenshots (Hell/Dunkel, Startseite,
+  `/browse`, `/help/files`, `/pics`, Markdown).
 
 ## 1.99.2 — 2027-01-01 — Link-Tab, Copy link, Vorschaubilder, weniger Mails
 

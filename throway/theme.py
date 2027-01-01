@@ -26,48 +26,52 @@ TOKENS = (
 CORE = (
     "*{box-sizing:border-box}"
     "body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background:var(--bg);"
-    "color:var(--ink);line-height:1.55;min-height:100vh;-webkit-text-size-adjust:100%}"
+    "color:var(--ink);line-height:1.55;min-height:100vh;-webkit-text-size-adjust:100%;"
+    "-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}"
     "main{max-width:760px;margin:0 auto;padding:1.4rem 1.5rem 4rem}"
-    "a{color:inherit;text-decoration-color:var(--muted);text-underline-offset:3px}"
+    "a{color:inherit;text-decoration-color:var(--muted);text-underline-offset:3px;transition:color .15s,text-decoration-color .15s}"
     "a:hover{text-decoration-color:currentColor}"
     ":focus-visible{outline:2px solid var(--brand);outline-offset:2px}"
     "::selection{background:var(--brand);color:var(--on)}"
-    "nav.site{display:flex;align-items:center;gap:1.3rem;min-height:44px;margin:0 0 2.6rem;font-size:.95rem}"
-    "nav.site a{color:var(--muted);text-decoration:none;display:inline-flex;align-items:center;min-height:44px}"
+    "nav.site{display:flex;align-items:center;gap:1.3rem;min-height:44px;margin:0 0 2.1rem;font-size:.95rem}"
+    "nav.site a{color:var(--muted);text-decoration:none;display:inline-flex;align-items:center;min-height:44px;transition:color .15s}"
     "nav.site a:hover{color:var(--ink)}"
-    "nav.site a.logo{color:var(--ink);font-size:1.2rem;font-weight:750;letter-spacing:-.03em;margin-right:auto}"
+    "nav.site a.logo{color:var(--ink);font-size:1.18rem;font-weight:700;letter-spacing:-.025em;margin-right:auto}"
     ".logo i{color:var(--brand);font-style:normal}"
-    "@media(max-width:560px){main{padding:.8rem 1rem 3rem}nav.site{margin-bottom:1.6rem;gap:1rem}}"
+    "@media(max-width:560px){main{padding:.8rem 1rem 3rem}nav.site{margin-bottom:1.5rem;gap:1rem}}"
+    "@media(prefers-reduced-motion:reduce){*{transition:none !important}}"
 )
 
 # the small button next to a filled one: Copy link, Open
 SMALL = (
     "button.btn.small,a.btn.small{display:inline-flex;align-items:center;justify-content:center;min-height:40px;"
-    "padding:.35rem 1rem;font-size:.92rem;background:none;color:var(--ink);border:1px solid var(--muted)}"
+    "padding:.35rem 1rem;font-size:.92rem;background:none;color:var(--ink);border:1px solid var(--line)}"
+    "button.btn.small:hover,a.btn.small:hover{border-color:var(--ink);background:var(--card);opacity:1}"
 )
 
 # ordinary pages: headings, lists as lines, buttons
 BASE = TOKENS + CORE + (
-    "h1{font-size:clamp(1.7rem,5vw,2.3rem);font-weight:750;letter-spacing:-.035em;line-height:1.12;margin:0 0 .5rem;overflow-wrap:anywhere}"
-    "h2{font-size:1.15rem;letter-spacing:-.015em;margin:2.2rem 0 .6rem}"
+    "h1{font-size:clamp(1.5rem,3.6vw,1.95rem);font-weight:650;letter-spacing:-.025em;line-height:1.18;margin:0 0 .45rem;overflow-wrap:anywhere}"
+    "h2{font-size:1.08rem;font-weight:620;letter-spacing:-.015em;margin:2rem 0 .55rem}"
     "ul{list-style:none;padding:0;margin:0;border-top:1px solid var(--line)}ul:empty{display:none}"
-    "li{border-bottom:1px solid var(--line);padding:.55rem 0;display:flex;justify-content:space-between;align-items:center;gap:.8rem}"
-    "li a{text-decoration:none;font-weight:600;min-height:44px;display:flex;align-items:center;flex:1;overflow:hidden;overflow-wrap:anywhere}"
+    "li{border-bottom:1px solid var(--line);padding:.62rem 0;display:flex;justify-content:space-between;align-items:center;gap:.8rem}"
+    "li a{text-decoration:none;font-weight:560;min-height:44px;display:flex;align-items:center;flex:1;overflow:hidden;overflow-wrap:anywhere}"
     "li a:hover{text-decoration:underline}"
     "li .sz,li .meta{color:var(--muted);font-size:.85rem;white-space:nowrap}"
-    ".thumb{width:44px;height:44px;object-fit:cover;border-radius:4px;flex:none;background:var(--card2)}"
-    "span.thumb{display:flex;align-items:center;justify-content:center;color:var(--muted)}"
+    ".thumb{width:44px;height:44px;object-fit:cover;border-radius:var(--r);flex:none;background:var(--card2)}"
+    "span.thumb{display:flex;align-items:center;justify-content:center;color:var(--muted);border:1px solid var(--line)}"
     "span.thumb svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}"
     "a.btn,button.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;background:var(--accent);color:var(--on);"
-    "border:0;border-radius:var(--r);padding:.5rem 1.15rem;font:600 .95rem system-ui,-apple-system,sans-serif;text-decoration:none;cursor:pointer}"
+    "border:0;border-radius:var(--r);padding:.5rem 1.15rem;font:560 .95rem system-ui,-apple-system,sans-serif;text-decoration:none;cursor:pointer;"
+    "transition:opacity .15s,border-color .15s,background .15s,color .15s}"
     "a.btn:hover,button.btn:hover{opacity:.85}"
     + SMALL +
     "a.back{display:inline-flex;align-items:center;min-height:44px;margin-top:1rem;color:var(--muted);text-decoration:none;font-size:.9rem}"
     "a.back:hover{color:var(--ink)}"
-    "p.lead,p.sub{color:var(--muted);margin:0 0 1.4rem}"
+    "p.lead,p.sub{color:var(--muted);font-size:.98rem;line-height:1.55;margin:0 0 1.4rem}"
     ".agenthint{margin-top:2.2rem}"
     ".agenthint summary{cursor:pointer;color:var(--muted);font-size:.85rem;user-select:none}"
-    ".agenthint pre{background:var(--card);border-radius:var(--r);padding:.8rem 1rem;font:75%/1.6 var(--mono);overflow-x:auto}"
+    ".agenthint pre{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.8rem 1rem;font:75%/1.6 var(--mono);overflow-x:auto}"
 )
 
 

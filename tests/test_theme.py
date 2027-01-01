@@ -241,3 +241,16 @@ def test_public_uploads_have_a_small_preview(srv):
         assert "/d/prev-dir/my%20pic.jpg?thumb=1'" in page and page.count("<span class=thumb") == 1, path
     assert ".thumb{width:44px" in srv.get("/assets/index.css")[2].decode()
     assert srv.get("/d/prev-dir/my%20pic.jpg?thumb=1", headers=NAV)[1]["Content-Type"] == "image/webp"
+
+
+def test_refined_typography_and_calm_borders():
+    """1.99.3: proportional homepage headline, antialiased type, calm --line borders."""
+    from pathlib import Path
+    from throway import mdrender, pics
+    css = (Path(__file__).parent.parent / "throway" / "static" / "index.css").read_text()
+    assert "-webkit-font-smoothing:antialiased" in theme.CORE
+    assert "border:1px solid var(--line)" in theme.SMALL
+    assert "font-size:clamp(1.65rem,3.8vw,2.2rem)" in css and "4.3rem" not in css
+    assert "border:1.5px dashed var(--line)" in css and "border:1.5px dashed var(--line)" in pics._GALLERY_CSS
+    assert "border-bottom:1px solid var(--line)" in mdrender._CSS
+

@@ -248,7 +248,7 @@ _RESET_FORM = (
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.99.2"
+VERSION = "1.99.3"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -4204,10 +4204,10 @@ WHERE TO GET MORE
              f"<script type='application/ld+json'>{ld}</script>"
              f"<style>{_BASE_CSS}"
              ".crumb{font-size:.92rem;color:var(--muted);margin-bottom:.5rem;display:flex;gap:.4rem}"
-             "pre{white-space:pre-wrap;overflow-x:auto;font:13px/1.65 var(--mono);background:var(--card);border-radius:var(--r);padding:1.2rem}"
+             "pre{white-space:pre-wrap;overflow-x:auto;font:13px/1.65 var(--mono);background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:1.2rem}"
              "nav.topics{display:flex;flex-wrap:wrap;gap:0 1.2rem;margin-top:1.8rem;padding-top:.8rem;border-top:1px solid var(--line)}"
              "nav.topics a{font-size:.92rem;color:var(--muted);text-decoration:none;min-height:40px;display:inline-flex;align-items:center}"
-             "nav.topics a:hover,nav.topics .cur{color:var(--ink)}nav.topics .cur{font-weight:650}"
+             "nav.topics a:hover,nav.topics .cur{color:var(--ink)}nav.topics .cur{font-weight:600}"
              f"</style></head><body><main>{theme.header(PREFIX)}"
              f"<nav class=crumb aria-label='Breadcrumb'><a href='{PREFIX}/'>throway</a><span>/</span>"
              f"<a href='{PREFIX}/help'>help</a><span>/</span><span>{_html_escape(key)}</span></nav>"
@@ -4242,7 +4242,7 @@ WHERE TO GET MORE
         h = f"""<!doctype html><html lang=en><head><meta charset=utf-8>
 {_META_MOBILE}
 <title>throway — releases v{VERSION}</title>
-<style>{_BASE_CSS}pre{{white-space:pre-wrap;font:13px/1.65 var(--mono);background:var(--card);border-radius:var(--r);padding:1.2rem}}</style></head>
+<style>{_BASE_CSS}pre{{white-space:pre-wrap;font:13px/1.65 var(--mono);background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:1.2rem}}</style></head>
 <body><main>{theme.header(PREFIX)}
 <h1>Releases</h1>
 <pre>{esc}</pre>
