@@ -1,11 +1,24 @@
 # throway — Releases
 
-**Current version:** `1.88.0`
+**Current version:** `1.89.0`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.89.0 — 2027-01-01 — Seite wird schon während des Countdowns scharf
+
+- **Neu:** Hinter der Warnseite liegt die Seite von Anfang an unscharf und wird
+  mit ablaufender Zeit scharf; der Hinweis steht als Karte davor.
+- **Sicher:** Die Vorschau läuft in einem Rahmen ohne Skripte und nimmt keine
+  Klicks an. `?preview=1` antwortet nur einem Rahmen der eigenen Warnseite; als
+  Link erscheint weiter die Warnung. Aufrufe der Vorschau zählen nicht mit.
+- **Entfällt:** Der eingefügte `<style>` aus 1.88.0. Ausgeliefert wird wieder
+  immer die gespeicherte Seite.
+- **Ohne Vorschau:** `once=1`-Links und sehr alte Browser.
+- **Beweise:** `tests/test_warnpage.py`; Ablauf in Chrome geprüft; `pytest` 679/679,
+  `ruff` 0, `validate-matrix` 30/30, `validate-gaps` 37/37.
 
 ## 1.88.0 — 2027-01-01 — Warnseite schließt sich selbst, Seite blendet ein
 

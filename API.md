@@ -416,8 +416,9 @@ curl -X POST -H "Authorization: Bearer <token>" "https://skale.dev/throway/d/<ke
 - **Warning page (since 1.82.0), gate off:** anonymous HTML opens as a page,
   but a browser sees a warning first. It opens the page after a 3 second
   countdown or on "Continue" (since 1.88.0; `once=1` links wait for the
-  click), remembered per link for 7 days. For 10 seconds after that the page
-  blurs in through one added `<style>`. Agents, `fetch()`, `?download=1` and HTML with identity never see
+  click), remembered per link for 7 days. During the countdown the page
+  lies blurred behind the warning and gets sharper (since 1.89.0): a preview
+  in a frame that runs no scripts and takes no clicks. Agents, `fetch()`, `?download=1` and HTML with identity never see
   it. Upload responses carry `"warning_page": true`, `/api` shows
   `html_warning_page`.
 - **All uploaded HTML** runs in its own sandboxed origin — in dirs and with

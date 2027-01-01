@@ -622,7 +622,7 @@ def get(kit, key, parts, query):
         if (guard.is_document_html(ctype) and not force_dl
                 and warnpage.gate(kit, "dir", key, m, fname)):
             return
-        if m.get("listed"):
+        if m.get("listed") and not kit.previewing():
             kit.record_view("dir", key)
         file_url = f"{kit.prefix}/{NS}/{key}/{quote(fname)}"
         if kit.serve_markdown(fpath, ctype, fname, fname, meta=m,
@@ -632,7 +632,7 @@ def get(kit, key, parts, query):
             return
         return kit.serve_file(fpath, ctype, fname, force_dl, f"{NS}/{key}/{fname}",
                               renderable=guard.renderable(m), meta=m, scope="dir", key=key)
-    if m.get("listed"):
+    if m.get("listed") and not kit.previewing():
         kit.record_view("dir", key)
     # root: zip on ?zip=1 / ?download=1
     if "zip=1" in query or force_dl:
@@ -671,6 +671,8 @@ def _serve_index(kit, index_path, dirpath, key, meta=None):
         html = html.replace(b"</body>", footer.encode() + b"</body>", 1)
     else:
         html += footer.encode()
+    if kit.previewing():
+        return kit.send(200, html, "text/html; charset=utf-8", dict(warnpage.PREVIEW_HEADERS))
     extra_hdrs = {"Content-Disposition": "inline",
                   **guard.security_headers("text/html", scope="dir")}
     from throway import comments as _comments
@@ -679,9 +681,6 @@ def _serve_index(kit, index_path, dirpath, key, meta=None):
         html = _comments.inject_client(html, kit.prefix,
                                        api_path=f"{kit.prefix}/{NS}/{key}/comments")
         extra_hdrs["Vary"] = "User-Agent"
-    if kit.revealing():
-        html = warnpage.blur_in(html)
-        extra_hdrs["Cache-Control"] = "no-store"
     kit.send(200, html, "text/html; charset=utf-8", extra_hdrs)
 
 

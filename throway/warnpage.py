@@ -3,7 +3,7 @@
 Narrow interface:
   - gate(kit, kind, obj_id, meta, name, once=False) -> True when the warning
     page was sent instead of the content
-  - blur_in(html) -> the page with the fade-in for its first view (1.88.0)
+  - PREVIEW_HEADERS for the blurred preview behind the warning (1.89.0)
   - report_page(kit) -> GET /report, a form for any throway link
   - resolve(root, prefix, url) -> (kind, id) or None
 
@@ -14,21 +14,22 @@ and seven days in a cookie. The warning is a page of its own, so the uploaded
 page cannot hide it — and the link alone cannot skip it: there is no query
 flag for "seen", only the cookie, which this origin sets. once=1 links wait
 for the click: opening them deletes them.
+Behind the warning the upload itself lies in a frame and gets sharper as the
+time runs down. That frame runs no scripts and takes no clicks; its address
+(?preview=1) answers only to a frame of this origin, see kit.previewing().
 Agents, fetch(), downloads and social-card crawlers never see it.
 """
 import hashlib
 import html as _html
 import json
 import os
-import re
 import secrets
 from urllib.parse import quote, unquote, urlparse
 
-from throway import guard, htmlscan, og
+from throway import guard, og
 
 COOKIE_DAYS = 7
 AUTO_SECONDS = 3
-REVEAL_COOKIE = "throway_in"     # = digest of the object just opened, 10 s
 
 
 def cookie_name(kind, obj_id):
@@ -36,26 +37,21 @@ def cookie_name(kind, obj_id):
     return f"throway_seen_{digest}"
 
 
-def _has_cookie(kit, name, value="1"):
+def _seen(kit, name):
     for part in (kit.header("Cookie") or "").split(";"):
         k, _, v = part.strip().partition("=")
-        if k == name and v == value:
+        if k == name and v == "1":
             return True
     return False
 
 
-# On <html>: a filter there does not trap position:fixed children.
-_BLUR_IN = (b"<style>@keyframes throway-in{from{filter:blur(22px);opacity:.25}}"
-            b"@media(prefers-reduced-motion:no-preference){html{animation:throway-in 1s ease-out}}</style>")
-
-
-def blur_in(html):
-    """Add the fade-in as early as possible without leaving standards mode."""
-    at = htmlscan.first_tag_end("head", html) or htmlscan.first_tag_end("html", html)
-    if not at:
-        m = re.match(rb"\s*<!doctype[^>]*>", html[:1024], re.I)
-        at = m.end() if m else 0
-    return html[:at] + _BLUR_IN + html[at:]
+# Answer to the blurred preview behind the warning: no scripts at all, and only
+# our own page may frame it.
+PREVIEW_HEADERS = {
+    "Cache-Control": "no-store",
+    "Referrer-Policy": "no-referrer",
+    "Content-Security-Policy": "sandbox; form-action 'none'; frame-ancestors 'self'",
+}
 
 
 def _headers(nonce):
@@ -66,6 +62,7 @@ def _headers(nonce):
         "Content-Security-Policy": (
             "default-src 'none'; style-src 'unsafe-inline'; "
             f"script-src 'nonce-{nonce}'; connect-src 'self'; img-src 'self'; form-action 'self'; "
+            "frame-src 'self'; "
             "frame-ancestors 'none'; base-uri 'none'"),
     }
 
@@ -79,7 +76,12 @@ _CSS = (".box{max-width:34rem;margin:2.5rem auto}"
         ".box input,.box textarea{width:100%;box-sizing:border-box;padding:.55rem .7rem;"
         "border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}"
         ".note{color:var(--muted);font-size:.88rem}"
-        ".box{transition:filter .3s,opacity .3s}.box.out{filter:blur(14px);opacity:0}"
+        "#pv{position:fixed;inset:0;width:100%;height:100%;border:0;background:#fff;"
+        "filter:blur(24px);pointer-events:none}"
+        "#pv~main .box{position:relative;padding:1.4rem 1.6rem;border:1px solid var(--line);"
+        "border-radius:14px;background:var(--bg);box-shadow:0 12px 40px rgba(0,0,0,.18)}"
+        ".box h1{margin-top:0}"
+        ".box{transition:opacity .3s}.box.out{opacity:0}"
         ".bar{height:4px;border-radius:2px;background:var(--line);overflow:hidden}"
         ".bar i{display:block;height:100%;background:var(--accent);transform-origin:left}"
         ".box #stop{padding:0;border:0;background:none;color:inherit;font-weight:400;text-decoration:underline}"
@@ -89,38 +91,37 @@ _CSS = (".box{max-width:34rem;margin:2.5rem auto}"
 # The clock runs only while the tab is visible: nobody misses the warning.
 _GATE_JS = """(function(){
 var AUTO=%(auto)d,left=AUTO*1000,last=0,on=AUTO>0,done=false;
-var $=function(i){return document.getElementById(i)},go=$('go'),msg=$('msg');
+var $=function(i){return document.getElementById(i)},go=$('go'),msg=$('msg'),pv=$('pv');
+if(matchMedia('(prefers-reduced-motion:reduce)').matches)pv=null;
 function stop(){on=false;if($('auto'))$('auto').hidden=true;}
-function open(){if(done)return;stop();document.cookie=%(seen)s;
+function open(){if(done)return;on=false;document.cookie=%(seen)s;
 if(document.cookie.indexOf(%(name)s)<0){msg.textContent='Your browser blocks cookies, so the choice cannot be saved. Add ?download=1 to the address to download the file.';return;}
-done=true;%(reveal)sdocument.querySelector('.box').classList.add('out');setTimeout(function(){location.reload();},280);}
+done=true;if(pv){pv.style.transition='filter .28s';pv.style.filter='none';}
+document.querySelector('.box').classList.add('out');setTimeout(function(){location.reload();},280);}
 function tick(t){if(!on)return;if(last&&!document.hidden)left-=Math.min(t-last,100);last=t;
 if(left<=0){open();return;}
+if(pv)pv.style.filter='blur('+(24*left/(AUTO*1000)).toFixed(1)+'px)';
 $('fill').style.transform='scaleX('+left/(AUTO*1000)+')';$('sec').textContent=Math.ceil(left/1000);requestAnimationFrame(tick);}
 go.addEventListener('click',open);$('rep').addEventListener('click',stop);
 if(on){$('auto').hidden=false;$('stop').addEventListener('click',stop);requestAnimationFrame(tick);}
 })();"""
 
 
-def _doc(kit, title, body):
+def _doc(kit, title, body, behind=""):
     return ("<!doctype html><html lang=en><head><meta charset=utf-8>"
             f"{kit.meta_mobile}<meta name=robots content=noindex>"
             f"<title>{_html.escape(title)}</title><style>{kit.base_css}{_CSS}</style></head>"
-            f"<body><main><div class=box>{body}</div></main></body></html>")
+            f"<body>{behind}<main><div class=box>{body}</div></main></body></html>")
 
 
 def gate(kit, kind, obj_id, meta, name, once=False):
     """Send the warning page when a browser opens anonymous HTML for the
-    first time. Returns True when the request was handled here. Right after
-    the warning it marks the request, so that the page blurs in."""
+    first time. Returns True when the request was handled here."""
     if (not guard.needs_warning(meta) or not kit.browser_nav()
             or og.is_crawler(kit.header("User-Agent") or "")):
         return False
     cookie = cookie_name(kind, obj_id)
-    digest = cookie.rpartition("_")[2]
-    if _has_cookie(kit, cookie):
-        if _has_cookie(kit, REVEAL_COOKIE, digest):
-            kit.mark_reveal()
+    if _seen(kit, cookie) or (kit.previewing() and not once):
         return False
     nonce = secrets.token_urlsafe(16)
     path = kit.prefix + (f"/d/{quote(obj_id)}" if kind == "dir" else f"/{quote(obj_id)}")
@@ -129,9 +130,12 @@ def gate(kit, kind, obj_id, meta, name, once=False):
     auto = 0 if once else AUTO_SECONDS
     script = _GATE_JS % {
         "auto": auto, "name": json.dumps(cookie),
-        "seen": json.dumps(f"{cookie}=1; max-age={COOKIE_DAYS * 86400}{where}"),
-        "reveal": "" if once else
-                  f"document.cookie={json.dumps(f'{REVEAL_COOKIE}={digest}; max-age=10{where}')};"}
+        "seen": json.dumps(f"{cookie}=1; max-age={COOKIE_DAYS * 86400}{where}")}
+    # Browsers without Sec-Fetch headers would get the warning in the frame, too
+    preview = ""
+    if not once and kit.header("Sec-Fetch-Dest"):
+        src = _html.escape("?" + (kit.query + "&" if kit.query else "") + "preview=1", quote=True)
+        preview = f"<iframe id=pv src='{src}' sandbox='' tabindex=-1 aria-hidden=true title=''></iframe>"
     host = _html.escape(urlparse(kit.public_base).netloc or "this site")
     body = (
         "<h1>Uploaded by an anonymous user</h1>"
@@ -147,7 +151,7 @@ def gate(kit, kind, obj_id, meta, name, once=False):
         "<noscript><p class=note>Continuing needs JavaScript. You can also add "
         "<code>?download=1</code> to the address to download the file.</p></noscript>"
         f"<script nonce='{nonce}'>{script}</script>")
-    kit.send(200, _doc(kit, "Anonymous upload — throway", body), "text/html; charset=utf-8",
+    kit.send(200, _doc(kit, "Anonymous upload — throway", body, preview), "text/html; charset=utf-8",
              _headers(nonce))
     return True
 

@@ -207,28 +207,51 @@ def fresh(tmp_path):
     s.stop()
 
 
-def test_page_blurs_in_once_and_then_serves_its_own_bytes(fresh):
+NAV = {**BROWSER, "Sec-Fetch-Dest": "document", "Sec-Fetch-Site": "none"}
+FRAME = {**BROWSER, "Sec-Fetch-Dest": "iframe", "Sec-Fetch-Site": "same-origin"}
+
+
+def test_preview_behind_the_warning_runs_no_scripts(fresh):
     srv = fresh
-    fid = srv.upload_raw(b"<!doctype html>" + PAGE, name="a.html")[1]["id"]
+    fid = srv.upload_raw(PAGE, name="a.html")[1]["id"]
     bid = _bundle(srv)
     _dir(srv, "blur-dir")
     for path in (f"/{fid}", f"/{bid}", f"/{bid}/p.html", "/d/blur-dir", "/d/blur-dir/p.html"):
-        warn = srv.get(path, headers=BROWSER)[2]
-        seen = _cookie(warn)["Cookie"]
-        reveal = re.search(rb"throway_in=[0-9a-f]{16}", warn).group().decode()
-        st, hd, first = srv.get(path, headers={**BROWSER, "Cookie": f"{seen}; {reveal}"})
+        st, hd, warn = srv.get(path, headers=NAV)
+        assert WARN in warn and b"src='?preview=1'" in warn and b"sandbox=''" in warn, path
+        assert "frame-src 'self'" in _low(hd)["content-security-policy"]
+        st, hd, page = srv.get(path + "?preview=1", headers=FRAME)
         hd = _low(hd)
-        assert st == 200 and b"throway-in" in first and b"UPLOADED" in first, path
+        assert st == 200 and b"UPLOADED" in page and b"comments.js" not in page, path
+        assert hd["content-security-policy"] == "sandbox; form-action 'none'; frame-ancestors 'self'", path
         assert hd["cache-control"] == "no-store" and "etag" not in hd, path
-        assert hd["content-security-policy"].startswith("sandbox "), path
-        plain = srv.get(path, headers={**BROWSER, "Cookie": seen})[2]
-        assert b"throway-in" not in plain and b"UPLOADED" in plain, path
-        # the cookie belongs to one object, and alone it opens nothing
-        assert b"throway-in" not in srv.get(path, headers={**BROWSER, "Cookie": f"{seen}; throway_in={'0' * 16}"})[2]
-        assert WARN in srv.get(path, headers={**BROWSER, "Cookie": reveal})[2]
-    c = f"{_cookie(srv.get(f'/{fid}', headers=BROWSER)[2])['Cookie']}"
-    warn = srv.get(f"/{fid}", headers=BROWSER)[2]
-    c += "; " + re.search(rb"throway_in=[0-9a-f]{16}", warn).group().decode()
-    assert srv.get(f"/{fid}", headers={**BROWSER, "Cookie": c})[2].startswith(b"<!doctype html>")
-    assert srv.get(f"/{fid}?raw=1", headers={**BROWSER, "Cookie": c})[2] == b"<!doctype html>" + PAGE
-    assert srv.get(f"/{fid}", headers={**AGENT, "Cookie": c})[2] == b"<!doctype html>" + PAGE
+        # afterwards the page is the stored one again, with its normal headers
+        hd = _low(srv.get(path, headers={**NAV, **_cookie(warn)})[1])
+        assert "frame-ancestors 'none'" in hd["content-security-policy"], path
+
+
+def test_preview_is_no_way_around_the_warning(fresh):
+    srv = fresh
+    fid = srv.upload_raw(PAGE, name="a.html")[1]["id"]
+    for h in (NAV, BROWSER, {**FRAME, "Sec-Fetch-Site": "cross-site"}, {**FRAME, "Sec-Fetch-Site": "same-site"}):
+        assert WARN in srv.get(f"/{fid}?preview=1", headers=h)[2], h
+    assert WARN in srv.get(f"/{fid}", headers=FRAME)[2]
+    # without Sec-Fetch headers the frame could only show an error: leave it out
+    assert b"<iframe" not in srv.get(f"/{fid}", headers=BROWSER)[2]
+    q = srv.get(f"/{fid}?x='><script>1</script>", headers=NAV)[2]
+    assert b"<script>1" not in q
+    once = srv.jpost("/?name=o.html&once=1", data=PAGE, headers=AGENT)[1]["id"]
+    assert b"<iframe" not in srv.get(f"/{once}", headers=NAV)[2]
+    assert WARN in srv.get(f"/{once}?preview=1", headers=FRAME)[2]
+    assert srv.get(f"/{once}", headers=AGENT)[2] == PAGE          # not burned by the preview
+
+
+def test_preview_does_not_count_as_a_view(fresh):
+    srv = fresh
+    fid = srv.jpost("/?name=a.html&listed=1", data=PAGE, headers=AGENT)[1]["id"]
+
+    def views():
+        return json.loads(srv.get("/browse", headers=AGENT)[2])["items"][0].get("views")
+    before = views()
+    srv.get(f"/{fid}?preview=1", headers=FRAME)
+    assert views() == before

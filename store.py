@@ -218,7 +218,7 @@ def _html_404(msg, hint):
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.88.0"
+VERSION = "1.89.0"
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
 
 # content types browsers render inline (not download)
@@ -1613,13 +1613,8 @@ class _RequestKit:
     def browser_nav(self):
         return self._h._browser_nav()
 
-    def mark_reveal(self):
-        """First view right after the warning page (1.88.0). Bound to the path:
-        the handler lives on for the next request of a kept-alive connection."""
-        self._h._reveal = self._h.path
-
-    def revealing(self):
-        return self._h._revealing()
+    def previewing(self):
+        return self._h._previewing()
 
     def not_text_page(self, fname, back_url):
         return self._h._not_text_page(fname, back_url)
@@ -2165,9 +2160,12 @@ class Handler(BaseHTTPRequestHandler):
         Agent-UA). fetch() schickt */* (oder explizit JSON) -> bleibt JSON."""
         return (not self._is_agent()) and ("text/html" in (self.headers.get("Accept") or ""))
 
-    def _revealing(self):
-        return (getattr(self, "_reveal", None) == self.path
-                and "raw=1" not in self.path.partition("?")[2])
+    def _previewing(self):
+        """1.89.0: der Rahmen hinter der Warnseite. Nur der Browser setzt
+        Sec-Fetch-*; als Link oder auf fremden Seiten greift ?preview=1 nicht."""
+        return ("preview=1" in self.path.partition("?")[2].split("&")
+                and self.headers.get("Sec-Fetch-Dest") == "iframe"
+                and self.headers.get("Sec-Fetch-Site") == "same-origin")
 
     def _gone(self, msg="expired"):
         """404 fuer expirete/entfernte Objekte: Browser-Navigation bekommt
@@ -2447,16 +2445,10 @@ class Handler(BaseHTTPRequestHandler):
             and not (self.headers.get("Range") or "").strip()
             and meta is not None and comments.enabled_for(meta)
         )
-        # 1.88.0: direkt nach der Warnseite blendet die Seite ein. Nur dieser
-        # eine Aufruf, darum ohne ETag und nie im Cache.
-        if (self._revealing() and not force_dl and guard.is_document_html(ctype)
-                and ctype.startswith("text/html") and not self.headers.get("Range")):
-            html = f.read()
-            if _inject_cmt:
-                html = comments.inject_client(html, PREFIX, api_path=f"{PREFIX}/{DIR_NS}/{key}/comments")
-            return self._send(200, warnpage.blur_in(html), "text/html; charset=utf-8", {
-                "Content-Disposition": "inline", "Cache-Control": "no-store", "Vary": "User-Agent, Cookie",
-                **guard.security_headers(ctype, scope=_eff_scope)})
+        # 1.89.0: Vorschau hinter der Warnseite — ohne Skripte, nie im Cache
+        if self._previewing() and not force_dl and guard.is_document_html(ctype):
+            return self._send(200, f.read(), ctype if "charset" in ctype else ctype + "; charset=utf-8",
+                              dict(warnpage.PREVIEW_HEADERS))
         # 1.62.0: starker ETag + If-None-Match -> 304 (Bedingungale GETs)
         raw_etag = _etag_open(f, fp)
         etag = f'"{raw_etag.strip(chr(34))}-cmt"' if _inject_cmt else raw_etag
@@ -2644,15 +2636,12 @@ class Handler(BaseHTTPRequestHandler):
                 description=("HTML bundle hosted on throway — "
                              "opens live in the browser."),
                 url=url))
-        reveal = self._revealing()
-        if reveal:
-            html = warnpage.blur_in(html)
+        if self._previewing():
+            return self._send(200, html, "text/html; charset=utf-8", dict(warnpage.PREVIEW_HEADERS))
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(html)))
         self.send_header("Content-Disposition", "inline")
-        if reveal:
-            self.send_header("Cache-Control", "no-store")
         for k, v in guard.security_headers("text/html", scope="bundle").items():
             self.send_header(k, v)
         # agents get the zip, browsers the page, crawlers injected meta
@@ -2846,7 +2835,7 @@ class Handler(BaseHTTPRequestHandler):
                     ctype = mimetypes.guess_type(fname)[0] or "application/octet-stream"
                 if "thumb=1" in query:
                     return self._serve_thumb(fpath, ctype)
-                if self.command == "GET" and (m or {}).get("listed"):
+                if self.command == "GET" and (m or {}).get("listed") and not self._previewing():
                     browse.record_view(ROOT, "dir" if is_dir else "bundle", fid)
                 if self._maybe_serve_markdown(fpath, ctype, fname, fname):
                     return
@@ -2866,7 +2855,7 @@ class Handler(BaseHTTPRequestHandler):
                 # for browsers with a 500 on the legacy /<dir-id> path
                 return dirs.listing(self._kit(), fid, dirpath, m)
             # bundle root
-            if self.command == "GET" and (m or {}).get("listed"):
+            if self.command == "GET" and (m or {}).get("listed") and not self._previewing():
                 browse.record_view(ROOT, "bundle", fid)
             # 1.71.0: nicht renderables Bundle = Zip fuer alle (kein index.html)
             if force_dl or self._is_agent() or not guard.renderable(m):
@@ -2972,7 +2961,7 @@ class Handler(BaseHTTPRequestHandler):
                                         history_url=f"{PREFIX}/{fid}/history",
                                         markdown=is_md)
             return self._not_text_page(orig or fid, f"{PREFIX}/")
-        if self.command == "GET" and f_listed:
+        if self.command == "GET" and f_listed and not self._previewing():
             browse.record_view(ROOT, "file", fid)
         _edit_url = (f"{PREFIX}/{fid}?edit=1" if not f_meta.get("retain") else None)
         if self._maybe_serve_markdown(fp, ctype, orig, fid, meta=f_meta,

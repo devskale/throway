@@ -238,8 +238,9 @@ WARNING PAGE (since 1.82.0) — when the operator has switched the gate off
 browser sees a warning page first: anonymous upload, not checked, no
 passwords. It opens the page after a 3 second countdown or on "Continue"
 (since 1.88.0; once=1 links wait for the click), and that is remembered per
-link for 7 days. For 10 seconds after that the page blurs in
-through one added <style>; every later view is the stored file. Agents, fetch(),
+link for 7 days. During the countdown the page
+lies blurred behind the warning and gets sharper (since 1.89.0): a preview in
+a frame that runs no scripts and takes no clicks. Agents, fetch(),
 ?download=1 and HTML uploaded with identity never see it; upload responses
 say "warning_page": true.
 
