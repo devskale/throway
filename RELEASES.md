@@ -1,11 +1,16 @@
 # throway — Releases
 
-**Current version:** `1.94.0`
+**Current version:** `1.94.1`
 
 A disposable file store. Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.94.1 — 2027-01-01 — Der Punkt ist wieder blau
+
+- **Geändert:** der Akzent ist Blau statt Orange: Punkt im Logo und im Icon,
+  Fortschritt, Markierungen und Kommentar-Nummern, hell und dunkel.
 
 ## 1.94.0 — 2027-01-01 — Neues Aussehen
 

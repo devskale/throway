@@ -49,6 +49,7 @@ def test_every_page_has_the_shared_look_and_header(srv):
               "/report", "/admin", "/copy_for_agents", "/nope-look", "/d/look-1/m.md", "/d/look-1/n.txt?edit=1"):
         h = srv.get(p, headers=NAV)[2].decode()
         assert theme.TOKENS in h, p
-        assert "#2563eb" not in h and "border-radius:999px" not in h, p          # no second palette, no pills
+        rest = h.replace(theme.TOKENS, "").replace(f"theme-color content='{theme.BRAND}'", "")
+        assert theme.BRAND not in rest and "border-radius:999px" not in h, p     # colours only from the tokens, no pills
         if "look-1/m.md" not in p and "edit" not in p:
             assert h.count("class=logo") == 1, p

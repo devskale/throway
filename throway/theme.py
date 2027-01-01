@@ -1,22 +1,22 @@
 """throway/theme.py — the look of every page of ours (1.94.0).
 
 One source for colours, type, buttons, lists and the site header. Rules:
-ink on paper, orange only as the brand mark and for "something is happening";
+ink on paper, blue only as the brand mark and for "something is happening";
 lines instead of boxes, words instead of pills, one filled button per page.
 Pages add only what is special to them. A filled button is always
 background:var(--accent) with color:var(--on) — white text would vanish in the
 dark theme, where --accent is light."""
 import html as _html
 
-BRAND = "#ff4b1f"
+BRAND = "#2563eb"
 
 TOKENS = (
     ":root{--bg:#fff;--card:#f7f7f5;--card2:#eeeeeb;--ink:#141414;--muted:#62625d;--line:#dcdcd7;"
     "--accent:#141414;--on:#fff;--brand:" + BRAND + ";--danger:#b42318;--ok:#15703c;--r:6px;"
     "--mono:ui-monospace,SFMono-Regular,Menlo,monospace;"
-    "--paper:var(--bg);--cat-1:#b8370f;--radius:6px}"                       # read by comments.css
+    "--paper:var(--bg);--cat-1:#1d4ed8;--radius:6px}"                       # read by comments.css
     "@media (prefers-color-scheme: dark){:root{--bg:#121211;--card:#1b1b1a;--card2:#272725;--ink:#f2f2ef;"
-    "--muted:#a5a59e;--line:#373734;--accent:#f2f2ef;--on:#141414;--brand:#ff6a3d;--danger:#ff8f80;--ok:#6fcf97;--cat-1:#ff6a3d}"
+    "--muted:#a5a59e;--line:#373734;--accent:#f2f2ef;--on:#141414;--brand:#60a5fa;--danger:#ff8f80;--ok:#6fcf97;--cat-1:#60a5fa}"
     "html{color-scheme:dark}}"
 )
 
@@ -29,7 +29,7 @@ CORE = (
     "a{color:inherit;text-decoration-color:var(--muted);text-underline-offset:3px}"
     "a:hover{text-decoration-color:currentColor}"
     ":focus-visible{outline:2px solid var(--brand);outline-offset:2px}"
-    "::selection{background:var(--brand);color:#141414}"
+    "::selection{background:var(--brand);color:var(--on)}"
     "nav.site{display:flex;align-items:center;gap:1.3rem;min-height:44px;margin:0 0 2.6rem;font-size:.95rem}"
     "nav.site a{color:var(--muted);text-decoration:none;display:inline-flex;align-items:center;min-height:44px}"
     "nav.site a:hover{color:var(--ink)}"
