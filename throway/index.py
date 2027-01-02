@@ -168,10 +168,10 @@ def page(stats):
     public_base = (stats.get("public_base") or "https://skale.dev/throway").rstrip("/")
     canonical = public_base + "/"
     og_image = _og.OG_IMAGE
-    seo_title = "throway — " + theme.SLOGAN
+    seo_title = "throway (skale.dev) — " + theme.SLOGAN
     seo_desc = (
-        f"Free disposable file sharing without signup. Upload files, folders, Markdown docs, "
-        f"or event photo galleries for a {ttl_hours}h temp URL — with a plain curl & AI agent API."
+        f"throway by skale.dev: disposable file sharing without signup. "
+        f"Upload files, folders, Markdown or galleries ({ttl_hours}h temp URL) with a curl & AI agent API."
     )
     ld_json = _json.dumps({
         "@context": "https://schema.org",

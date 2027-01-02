@@ -1,9 +1,9 @@
 """Behavior tests: index main pages, NEVER index user throway pages (1.69.2).
 
-Allowlisted main pages (/, /help, /help/<topic>, /api, /write_for_agents,
-/assets/*) return 200 without X-Robots-Tag. Every user-content route
-(uploads, bundles, dirs, dir files, pics galleries/images, query variants,
-and all non-200 responses) carries `X-Robots-Tag: noindex, nofollow`.
+Allowlisted HTML main pages (/, /help, /help/<topic>, /assets/*) return 200
+without X-Robots-Tag. Machine-only endpoints (/api, /write_for_agents) and
+every user-content route (uploads, bundles, dirs, dir files, pics galleries/images,
+query variants, and all non-200 responses) carry `X-Robots-Tag: noindex, nofollow`.
 """
 import pytest
 
@@ -29,14 +29,21 @@ def test_main_pages_stay_indexable(srv):
         "/",
         "/help",
         "/help/files",
-        "/api",
-        "/write_for_agents",
         "/assets/index.css?v=1.69.2",
         "/assets/index.js?v=1.69.2",
     ):
         st, hd, _ = srv.get(path, headers={"User-Agent": "Mozilla/5.0"})
         assert st == 200, path
         assert _xrobots(hd) is None, f"main page {path} should be indexable, got {_xrobots(hd)}"
+
+
+def test_raw_agent_endpoints_are_noindex(srv):
+    """1.99.23: /api (JSON) and /write_for_agents (text/plain) stay 200 for agents
+    but carry X-Robots-Tag: noindex, nofollow so they never outrank / in Google."""
+    for path in ("/api", "/write_for_agents"):
+        st, hd, _ = srv.get(path, headers={"User-Agent": "Googlebot/2.1"})
+        assert st == 200, path
+        assert _xrobots(hd) == "noindex, nofollow", f"{path}: got {_xrobots(hd)}"
 
 
 def test_uploaded_html_and_text_noindex(srv):

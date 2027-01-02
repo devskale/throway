@@ -86,6 +86,8 @@ def test_homepage_jsonld_and_meta_quality(srv):
     assert types == {"WebApplication", "FAQPage"}
     assert "href='https://skale.dev/throway/'" in html
     assert "rel=sitemap" in html
+    assert "<title>throway (skale.dev) — " in html
+    assert "throway by skale.dev:" in html
 
 
 def test_help_topic_has_h1_canonical_breadcrumbs_and_jsonld(srv):
@@ -118,6 +120,7 @@ def test_sitemap_and_robots_list_only_static_pages_never_user_uploads(srv):
     assert "https://skale.dev/throway/help" in locs
     assert "https://skale.dev/throway/help/files" in locs
     assert "https://skale.dev/throway/help/markdown" in locs
+    assert "https://skale.dev/throway/write_for_agents" not in locs
     assert all(f["id"] not in u and "user-leak" not in u for u in locs)
 
     # robots.txt

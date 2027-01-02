@@ -1,11 +1,16 @@
 # throway — Releases
 
-**Current version:** `1.99.22`
+**Current version:** `1.99.23`
 
 **Disposable File Sharing, Temp URLs & Agent API.** Upload a file — or a bundle of files (e.g. a
 website) — and get a short-lived URL. No auth. Nothing permanent.
 
 ---
+
+## 1.99.23 — 2027-01-02 — Bessere Google-Auffindbarkeit (`skale.dev` im Titel, Roh-Endpunkte `noindex`)
+
+- **Geändert:** `<title>` und `<meta name=description>` der Startseite nennen jetzt `skale.dev` (`throway (skale.dev) — Disposable File Sharing, Temp URLs & Agent API`), damit Suchanfragen nach „skale throway“ direkt die App treffen.
+- **Geändert:** `/api` (JSON) und `/write_for_agents` (Plaintext) liefern jetzt `X-Robots-Tag: noindex, nofollow` und `/write_for_agents` steht nicht mehr in `/sitemap.xml` — sie bleiben für Agenten und `curl` unverändert abrufbar, verdrängen aber nicht mehr die HTML-Startseite in Google.
 
 ## 1.99.22 — 2027-01-01 — Galerien löschen
 

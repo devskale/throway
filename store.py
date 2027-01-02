@@ -242,7 +242,7 @@ _RESET_FORM = (
 
 
 # semantic version + single source of truth for release notes
-VERSION = "1.99.22"
+VERSION = "1.99.23"
 _PAGE_IMAGES = ("image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "image/svg+xml")
 TEXT_PAGE_MAX = config.TEXT_PAGE_MAX                       # bigger text opens as the bare file
 RELEASES_FILE = os.path.join(os.path.dirname(__file__), "RELEASES.md")
@@ -1856,10 +1856,11 @@ class Handler(BaseHTTPRequestHandler):
     timeout = SOCKET_TIMEOUT
     def log_message(self, *a): pass
 
-    # 1.69.2 / 1.79.8: Allowlist der indexierbaren Hauptseiten — alles andere
-    # (Uploads, Bundles, Dirs, Pics-Galerien, 404, Query-Varianten) bekommt
-    # zentral X-Robots-Tag: noindex, nofollow.
-    _INDEXABLE_EXACT = frozenset(("/", "/help", "/api", "/llms.txt", "/write_for_agents", "/sitemap.xml", "/robots.txt"))
+    # 1.69.2 / 1.79.8 / 1.99.23: Allowlist der indexierbaren HTML-Hauptseiten —
+    # alles andere (Uploads, Bundles, Dirs, Pics-Galerien, 404, Query-Varianten
+    # sowie Roh-Endpunkte /api und /write_for_agents) bekommt zentral
+    # X-Robots-Tag: noindex, nofollow, damit Google nur HTML-Seiten rankt.
+    _INDEXABLE_EXACT = frozenset(("/", "/help", "/llms.txt", "/sitemap.xml", "/robots.txt"))
     _INDEXABLE_PREFIXES = ("/help/", "/assets/")
 
     def handle_one_request(self):
@@ -4257,7 +4258,6 @@ WHERE TO GET MORE
         entries = [(base + "/", "1.0", "weekly"), (base + "/help", "0.8", "weekly")]
         for k in HELP_ORDER:
             entries.append((f"{base}/help/{quote(k)}", "0.7", "monthly"))
-        entries.append((base + "/write_for_agents", "0.6", "monthly"))
         # 1.99.4: only the homepage has a date, it changes with every release.
         # Help pages do not, and a wrong date makes crawlers ignore all of them.
         day = _release_date()
